@@ -1,10 +1,9 @@
 /*
- * ui.js — весь DOM-интерфейс игры «Lord of Shadows.exe» (Этап 2):
- * главное меню (с «Продолжить» по сейву, подтверждением «Новой игры» и «Полным экраном»),
- * HUD (4 ресурса, дата «2005 · Н1», эра «ЭПОХА CRT», пауза, полный экран, скорость x1/x2/x4),
- * панель паузы с кнопкой «Сохранить», 3 обучающие подсказки, лог (до 50), вкладки,
- * кнопки действий, дерево эволюции, тултипы и модалки.
- * Вся связь с ядром и картой — через шину LOS.bus и публичные методы LOS.
+ * ui.js — весь DOM-интерфейс игры «Lord of Shadows.exe» (Этап 8: Взгляд червя).
+ * Главное меню, HUD (CPU/BTC/Influence/Detection, дата/эра, чип контроля подсетей),
+ * лента топонимов-сводок, SYSTEM LOG, вкладки (Карта/Эволюция/Политика🔒/Армия🔒),
+ * карта (инлайн-SVG через map.js), мини-карта — уменьшенный SVG-граф, попап легенды,
+ * карточки подсетей, модалки, настройки, обучение. Связь с ядром — через LOS.bus.
  */
 (function (global) {
   'use strict';
@@ -19,6 +18,7 @@
   var gameScreen = null;
   var viewMap = null;
   var viewEvo = null;
+  var viewLocked = null;
   var bottomMapPane = null;
   var bottomEvoPane = null;
   var logList = null;
@@ -27,6 +27,7 @@
   var scanlinesEl = null;
   var pauseBanner = null;
   var tutorialBox = null;
+  var minimapSvg = null;
 
   var hudValues = {};
   var hudChips = {};
@@ -37,16 +38,13 @@
   var hudNetBtn = null;
   var mapOverlayLayer = null;
   var legendPopover = null;
+  var legendBtn = null;
   var newsBar = null;
   var newsViewport = null;
   var newsTrack = null;
-  var districtCardTimer = null;
-  var districtCardTrafficEl = null;
-  var districtCardId = null;
-  var newsHover = false;
+  var newsRafId = null;
   var newsOffsetX = 0;
   var newsLastTs = 0;
-  var newsRafId = null;
   var newsLoopWidth = 0;
   var pauseBtn = null;
   var pauseIcon = null;
@@ -62,7 +60,7 @@
   var actionRefs = [];
   var skillRefs = [];
   var linkRefs = [];
-  var speedGroups = [];
+  var speedBtns = [];
 
   var activeTipEl = null;
   var currentTipKey = null;
@@ -70,6 +68,8 @@
   var activeModalType = null;
   var activeModalOverlay = null;
   var settingsModalHooks = null;
+  var settingsRefs = {};
+  var eventModalShown60 = false;
 
   function el(tag, className, text) {
     var node = doc.createElement(tag);
@@ -172,7 +172,7 @@
   }
 
   function onDocPointerMove(event) {
-    if (activeTipEl && tooltipEl.classList.contains('is-visible')) {
+    if (activeTipEl && tooltipEl && tooltipEl.classList.contains('is-visible')) {
       positionTooltip(event.clientX, event.clientY);
     }
   }
@@ -185,129 +185,19 @@
     hideTooltip();
   }
 
+  function onDocKeyDown(event) {
+    if (event.key !== DATA.ui.escKey) return;
+    if (activeModalOverlay) { closeModal(); return; }
+    if (legendPopover && legendPopover.classList.contains('is-open')) {
+      legendPopover.classList.remove('is-open');
+      return;
+    }
+    hideTooltip();
+  }
+
   // ---------------------------------------------------------------------------
-  // HUD: ресурсы, дата «2005 · Н1», эра «ЭПОХА CRT», пауза, полный экран, скорость
+  // Ресурсные чипы и HUD
   // ---------------------------------------------------------------------------
-  function activeSpeedValue() {
-    return LOS.state.screen === 'game' ? LOS.state.speed : LOS.settings.speed;
-  }
-
-  function buildSpeedGroup(extraClass) {
-    var group = el('div', 'speed-group' + (extraClass ? ' ' + extraClass : ''));
-    var buttons = [];
-    DATA.speeds.forEach(function (speed) {
-      var btn = el('button', 'btn speed-btn', speed.label);
-      btn.type = 'button';
-      btn.__speedValue = speed.value;
-      btn.setAttribute('aria-label', DATA.hud.speedBtnPrefix + speed.label);
-      btn.addEventListener('click', function () {
-        LOS.setSpeed(speed.value, false);
-      });
-      group.appendChild(btn);
-      buttons.push(btn);
-    });
-    speedGroups.push(buttons);
-    syncSpeedButtons();
-    return group;
-  }
-
-  function syncSpeedButtons() {
-    var cur = activeSpeedValue();
-    speedGroups.forEach(function (list) {
-      list.forEach(function (btn) {
-        btn.classList.toggle('active', btn.__speedValue === cur);
-      });
-    });
-  }
-
-  function syncFullscreenUi() {
-    var full = LOS.isFullscreen ? LOS.isFullscreen() : false;
-    if (hudFsBtn && hudFsIcon) {
-      hudFsBtn.classList.toggle('is-active', full);
-      hudFsBtn.setAttribute('aria-pressed', full ? 'true' : 'false');
-      hudFsBtn.setAttribute('aria-label', full ? DATA.hud.fullscreenExitTip : DATA.hud.fullscreenEnterTip);
-      hudFsIcon.innerHTML = LOS.util.icon(full ? 'fullscreenExit' : 'fullscreen', C.iconMedium);
-    }
-    if (menuFsBtn && menuFsLabel && menuFsIcon) {
-      menuFsLabel.textContent = full ? DATA.menu.fullscreenExit : DATA.menu.fullscreenEnter;
-      menuFsIcon.innerHTML = LOS.util.icon(full ? 'fullscreenExit' : 'fullscreen', C.iconSmall);
-    }
-  }
-
-  function currentDetectionZone() {
-    var val = LOS.state.resources.detection;
-    var zones = DATA.hud.detectionBar.zones;
-    for (var i = 0; i < zones.length; i += 1) {
-      if (val >= zones[i].from && val <= zones[i].to) return zones[i].tone;
-    }
-    return zones[0].tone;
-  }
-
-  function syncControlChip() {
-    if (!hudControlEl) return;
-    var ctrl = LOS.control;
-    var world = LOS.world;
-    hudControlEl.textContent = LOS.util.template(DATA.hud.controlChip.format, {
-      streets: ctrl ? ctrl.streetsCount : 0,
-      streetsTotal: world ? world.streets.length : 0,
-      sectors: ctrl ? ctrl.districtsCount : 0,
-      sectorsTotal: world ? world.districts.length : 0,
-      city: ctrl ? ctrl.cityPercent : 0
-    });
-  }
-
-  function updateHud() {
-    syncControlChip();
-    DATA.hud.resources.forEach(function (r) {
-      if (hudValues[r.key]) {
-        var amount = LOS.state.resources[r.key];
-        hudValues[r.key].textContent = r.key === 'cpu' ? LOS.formatNumber(amount) : String(amount);
-      }
-    });
-
-    var bar = DATA.hud.detectionBar;
-    var span = bar.max - bar.min;
-    var ratio = Math.max(0, Math.min(1, (LOS.state.resources.detection - bar.min) / span));
-    if (detMarker) {
-      detMarker.style.left = String(ratio * C.percentBase) + '%';
-    }
-    var zone = currentDetectionZone();
-    if (hudChips.detection) {
-      hudChips.detection.classList.toggle('is-zone-amber', zone === 'amber');
-      hudChips.detection.classList.toggle('is-zone-red', zone === 'red');
-    }
-
-    if (hudDateEl) {
-      hudDateEl.textContent = LOS.util.template(DATA.hud.dateFormat, {
-        year: LOS.state.year,
-        week: LOS.state.week
-      });
-    }
-    if (hudEraEl) {
-      var era = LOS.getCurrentEra ? LOS.getCurrentEra() : DATA.eras[0];
-      hudEraEl.textContent = era.name;
-    }
-
-    if (pauseBtn && pauseIcon) {
-      pauseBtn.classList.toggle('is-active', !!LOS.state.paused);
-      pauseBtn.setAttribute('aria-pressed', LOS.state.paused ? 'true' : 'false');
-      pauseIcon.innerHTML = LOS.util.icon(LOS.state.paused ? 'play' : 'pause', C.iconMedium);
-    }
-
-    if (pauseBanner) {
-      pauseBanner.hidden = !(LOS.state.screen === 'game' && LOS.state.paused);
-    }
-
-    if (hudNetBtn) {
-      var netOn = !!LOS.state.networkVisible;
-      hudNetBtn.classList.toggle('is-active', netOn);
-      hudNetBtn.setAttribute('aria-pressed', netOn ? 'true' : 'false');
-    }
-
-    syncSpeedButtons();
-    syncFullscreenUi();
-  }
-
   function buildHud(parent) {
     var hud = el('header', 'hud');
     var resourcesBox = el('div', 'hud__resources');
@@ -369,7 +259,7 @@
 
     hud.appendChild(resourcesBox);
 
-    // HUD-чип иерархии контроля: «УЛИЦЫ 4/12 · РАЙОНЫ 1/3 · ГОРОД 34%»
+    // Чип контроля: «ПОДСЕТИ 1/7 · УЗЛЫ 3/42 · СЕТЬ 7%»
     hudControlEl = el('div', 'hud-control');
     hudControlEl.setAttribute('data-hud-control', '');
     setTip(hudControlEl, function () {
@@ -380,11 +270,9 @@
         titleTone: 'cyan',
         rows: [{
           text: LOS.util.template(DATA.hud.controlChip.tipText, {
-            street: LOS.formatMult(ctrl.streetMultiplier),
-            district: LOS.formatMult(ctrl.districtMultiplier),
+            subnet: LOS.formatMult(ctrl.subnetMultiplier),
             city: LOS.formatMult(ctrl.cityMultiplier),
-            streetBonus: ctrl.streetBonus,
-            districtBonus: ctrl.districtBonus,
+            subnetBonus: ctrl.subnetBonus,
             cityBonus: ctrl.cityBonus
           })
         }]
@@ -392,7 +280,7 @@
     });
     hud.appendChild(hudControlEl);
 
-    // Тумблер «Сеть» (скрывает/возвращает рёбра графа и пакеты распространения)
+    // Тумблер «Сеть» (каналы и пакеты)
     hudNetBtn = el('button', 'btn btn--hud-net');
     hudNetBtn.type = 'button';
     hudNetBtn.setAttribute('data-hud-network', '');
@@ -411,7 +299,7 @@
 
     var controls = el('div', 'hud__controls');
 
-    // Дата «2005 · Н1» + метка эры «ЭПОХА CRT»
+    // Дата «2005 · Н1» + метка эры
     var clockBox = el('div', 'hud-clock');
     var datePart = el('span', 'hud-clock__date');
     var calIcon = el('span', 'hud-clock__icon');
@@ -427,465 +315,284 @@
         rows: [{ text: DATA.hud.dateTipText }]
       };
     });
-
+    clockBox.appendChild(datePart);
     hudEraEl = el('span', 'hud-clock__era');
     setTip(hudEraEl, function () {
-      var era = LOS.getCurrentEra ? LOS.getCurrentEra() : DATA.eras[0];
+      var era = LOS.getCurrentEra();
       return {
-        key: 'hud-era-tip-' + era.name,
+        key: 'hud-era-tip',
         title: DATA.hud.eraTipTitle,
-        titleTone: 'green',
+        titleTone: 'cyan',
         rows: [{ text: LOS.util.template(DATA.hud.eraTipText, { os: era.os }) }]
       };
     });
-
-    clockBox.appendChild(datePart);
     clockBox.appendChild(hudEraEl);
     controls.appendChild(clockBox);
+
+    // Скорость x1/x2/x4
+    var speedGroup = el('div', 'speed-group');
+    setTip(speedGroup, function () {
+      return simpleTip('hud-speed-tip', DATA.hud.speedGroupTip);
+    });
+    DATA.speeds.forEach(function (s) {
+      var btn = el('button', 'speed-btn' + (LOS.state.speed === s.value ? ' active' : ''), s.label);
+      btn.type = 'button';
+      btn.addEventListener('click', function () { LOS.setSpeed(s.value); });
+      speedBtns.push({ value: s.value, btn: btn });
+      speedGroup.appendChild(btn);
+    });
+    controls.appendChild(speedGroup);
+
+    controls.appendChild(el('div', 'hud-sep'));
 
     // Пауза
     pauseBtn = el('button', 'btn btn--icon');
     pauseBtn.type = 'button';
     pauseBtn.setAttribute('data-hud-pause', '');
-    pauseBtn.setAttribute('aria-label', DATA.hud.pauseLabel);
     pauseIcon = el('span');
+    pauseIcon.innerHTML = LOS.util.icon('pause', C.iconSize);
     pauseBtn.appendChild(pauseIcon);
     setTip(pauseBtn, function () {
-      return simpleTip('pause-tip', LOS.state.paused ? DATA.hud.resumeTip : DATA.hud.pauseTip);
+      return simpleTip('hud-pause-tip', LOS.state.paused ? DATA.hud.resumeTip : DATA.hud.pauseTip);
     });
     pauseBtn.addEventListener('click', function () {
       LOS.setPaused(!LOS.state.paused);
     });
     controls.appendChild(pauseBtn);
 
-    // Полный экран (рядом с паузой)
-    hudFsBtn = el('button', 'btn btn--icon btn--cyan');
+    // Сохранить
+    var saveBtn = el('button', 'btn btn--icon');
+    saveBtn.type = 'button';
+    saveBtn.setAttribute('data-hud-save', '');
+    var saveIcon = el('span');
+    saveIcon.innerHTML = LOS.util.icon('save', C.iconSize);
+    saveBtn.appendChild(saveIcon);
+    setTip(saveBtn, function () { return simpleTip('hud-save-tip', DATA.hud.saveTip); });
+    saveBtn.addEventListener('click', function () { LOS.bus.emit('ui:saveGame'); });
+    controls.appendChild(saveBtn);
+
+    // Полный экран
+    hudFsBtn = el('button', 'btn btn--icon');
     hudFsBtn.type = 'button';
     hudFsBtn.setAttribute('data-hud-fullscreen', '');
     hudFsIcon = el('span');
     hudFsBtn.appendChild(hudFsIcon);
     setTip(hudFsBtn, function () {
-      var full = LOS.isFullscreen ? LOS.isFullscreen() : false;
-      return simpleTip('hud-fs-tip', full ? DATA.hud.fullscreenExitTip : DATA.hud.fullscreenEnterTip);
+      return simpleTip('hud-fs-tip', LOS.isFullscreen() ? DATA.hud.fullscreenExitTip : DATA.hud.fullscreenEnterTip);
     });
-    hudFsBtn.addEventListener('click', function () {
-      LOS.bus.emit('ui:toggleFullscreen');
-    });
+    hudFsBtn.addEventListener('click', function () { LOS.bus.emit('ui:toggleFullscreen'); });
     controls.appendChild(hudFsBtn);
 
-    // Скорость x1/x2/x4
-    var speedBox = buildSpeedGroup('');
-    speedBox.setAttribute('data-los-tip', '');
-    speedBox.__losTip = function () {
-      return simpleTip('hud-speed-tip', DATA.hud.speedGroupTip);
-    };
-    controls.appendChild(speedBox);
-
-    controls.appendChild(el('span', 'hud-sep'));
-
     // Настройки
-    var settingsBtn = el('button', 'btn btn--icon btn--cyan');
+    var settingsBtn = el('button', 'btn btn--icon');
     settingsBtn.type = 'button';
-    settingsBtn.innerHTML = LOS.util.icon('gear', C.iconMedium);
     settingsBtn.setAttribute('data-hud-settings', '');
-    settingsBtn.setAttribute('aria-label', DATA.hud.settingsTip);
-    setTip(settingsBtn, simpleTip('hud-settings-tip', DATA.hud.settingsTip));
-    settingsBtn.addEventListener('click', function () {
-      LOS.bus.emit('modal:open', 'settings');
-    });
+    var gearIcon = el('span');
+    gearIcon.innerHTML = LOS.util.icon('gear', C.iconSize);
+    settingsBtn.appendChild(gearIcon);
+    setTip(settingsBtn, function () { return simpleTip('hud-settings-tip', DATA.hud.settingsTip); });
+    settingsBtn.addEventListener('click', function () { openModal('settings'); });
     controls.appendChild(settingsBtn);
 
-    // Возврат в меню
+    // Меню
     var menuBtn = el('button', 'btn btn--hud-menu');
     menuBtn.type = 'button';
+    menuBtn.setAttribute('data-hud-menu', '');
+    var backIcon = el('span');
+    backIcon.innerHTML = LOS.util.icon('back', C.iconSize);
+    menuBtn.appendChild(backIcon);
     menuBtn.appendChild(el('span', null, DATA.hud.menuLabel));
-    setTip(menuBtn, simpleTip('hud-menu-tip', DATA.hud.menuTip));
-    menuBtn.addEventListener('click', function () {
-      LOS.bus.emit('ui:gotoMenu');
-    });
+    setTip(menuBtn, function () { return simpleTip('hud-menu-tip', DATA.hud.menuTip); });
+    menuBtn.addEventListener('click', function () { LOS.bus.emit('ui:gotoMenu'); });
     controls.appendChild(menuBtn);
 
     hud.appendChild(controls);
     parent.appendChild(hud);
-    updateHud();
   }
 
   // ---------------------------------------------------------------------------
-  // Панель паузы (внутри центральной области, не ломает сетку) + кнопка «Сохранить»
+  // Лента сводок (scroll gated by animations)
   // ---------------------------------------------------------------------------
-  function buildPauseBanner(parent) {
-    pauseBanner = el('div', 'pause-banner');
-    pauseBanner.hidden = true;
-
-    pauseBanner.appendChild(el('span', 'pause-banner__title', DATA.hud.pauseBannerTitle));
-
-    var saveBtn = el('button', 'btn btn--sm btn--cyan');
-    saveBtn.type = 'button';
-    saveBtn.setAttribute('data-pause-save', '');
-    var saveIcon = el('span');
-    saveIcon.innerHTML = LOS.util.icon('save', C.iconSmall);
-    saveBtn.appendChild(saveIcon);
-    saveBtn.appendChild(el('span', null, DATA.hud.saveLabel));
-    setTip(saveBtn, simpleTip('pause-save-tip', DATA.hud.saveTip));
-    saveBtn.addEventListener('click', function () {
-      LOS.bus.emit('ui:saveGame');
-    });
-    pauseBanner.appendChild(saveBtn);
-
-    var resumeBtn = el('button', 'btn btn--sm');
-    resumeBtn.type = 'button';
-    resumeBtn.setAttribute('data-pause-resume', '');
-    var playIcon = el('span');
-    playIcon.innerHTML = LOS.util.icon('play', C.iconSmall);
-    resumeBtn.appendChild(playIcon);
-    resumeBtn.appendChild(el('span', null, DATA.hud.resumeLabel));
-    resumeBtn.addEventListener('click', function () {
-      LOS.setPaused(false);
-    });
-    pauseBanner.appendChild(resumeBtn);
-
-    parent.appendChild(pauseBanner);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Новостная лента (28px под HUD над картой)
-  // Hover останавливает; «Анимации: ВЫКЛ» → статичный последний заголовок
-  // ---------------------------------------------------------------------------
-  function stopNewsLoop() {
-    if (newsRafId !== null) {
-      global.cancelAnimationFrame(newsRafId);
-      newsRafId = null;
-    }
-    newsLastTs = 0;
-  }
-
-  function stepNews(nowMs) {
-    if (!LOS.settings.animations || LOS.state.screen !== 'game') {
-      stopNewsLoop();
-      return;
-    }
-    if (!newsHover && newsTrack && newsLoopWidth > 0) {
-      if (newsLastTs > 0) {
-        var dt = Math.min(0.1, (nowMs - newsLastTs) / C.msPerSecond);
-        newsOffsetX += DATA.news.scrollSpeedPxPerSec * dt;
-        if (newsOffsetX >= newsLoopWidth) newsOffsetX -= newsLoopWidth;
-        newsTrack.style.transform = 'translateX(' + (-newsOffsetX).toFixed(1) + 'px)';
-      }
-      newsLastTs = nowMs;
-    } else {
-      newsLastTs = nowMs;
-    }
-    newsRafId = global.requestAnimationFrame(stepNews);
-  }
-
-  function startNewsLoop() {
-    if (newsRafId !== null) return;
-    if (!LOS.settings.animations || LOS.state.screen !== 'game') return;
-    newsLastTs = 0;
-    newsRafId = global.requestAnimationFrame(stepNews);
-  }
-
-  function renderNewsBar() {
-    if (!newsTrack || !newsBar) return;
-    var items = (LOS.state.news && LOS.state.news.length) ? LOS.state.news : DATA.news.pool;
-    clearNode(newsTrack);
-
-    if (!LOS.settings.animations) {
-      stopNewsLoop();
-      newsOffsetX = 0;
-      newsLoopWidth = 0;
-      newsTrack.style.transform = 'none';
-      newsBar.classList.add('is-static');
-      var latest = items[items.length - 1] || '';
-      newsTrack.appendChild(el('span', 'news-item news-item--static', latest));
-      return;
-    }
-
-    newsBar.classList.remove('is-static');
-    var seq = items.join(DATA.news.separator) + DATA.news.separator;
-    var partA = el('span', 'news-item', seq);
-    var partB = el('span', 'news-item', seq);
-    newsTrack.appendChild(partA);
-    newsTrack.appendChild(partB);
-
-    // Вычисляем ширину одного цикла после вставки в DOM
-    global.requestAnimationFrame(function () {
-      if (!partA.isConnected) return;
-      newsLoopWidth = Math.max(200, partA.getBoundingClientRect().width);
-      if (newsOffsetX >= newsLoopWidth) newsOffsetX = newsOffsetX % newsLoopWidth;
-      startNewsLoop();
-    });
-  }
-
   function buildNewsBar(parent) {
     newsBar = el('div', 'news-bar');
-    newsBar.setAttribute('data-news-bar', '');
-    newsBar.appendChild(el('span', 'news-bar__badge', DATA.news.badge));
-
+    var badge = el('div', 'news-bar__badge', DATA.news.badge);
+    newsBar.appendChild(badge);
     newsViewport = el('div', 'news-bar__viewport');
     newsTrack = el('div', 'news-bar__track');
-    newsTrack.setAttribute('data-news-track', '');
     newsViewport.appendChild(newsTrack);
     newsBar.appendChild(newsViewport);
-
-    newsBar.addEventListener('pointerenter', function () {
-      newsHover = true;
-      newsBar.classList.add('is-paused');
-    });
-    newsBar.addEventListener('pointerleave', function () {
-      newsHover = false;
-      newsBar.classList.remove('is-paused');
-    });
-
     parent.appendChild(newsBar);
     renderNewsBar();
   }
 
-  // ---------------------------------------------------------------------------
-  // Обучение: 3 подсказки при первом старте
-  // ---------------------------------------------------------------------------
-  function renderTutorial() {
-    if (!tutorialBox) return;
-    var show = !!(
-      LOS.state.screen === 'game' &&
-      LOS.state.tab === DATA.tabs[0].id &&
-      !LOS.state.tutorialDone &&
-      DATA.tutorial.steps.length > 0
-    );
-    tutorialBox.hidden = !show;
-    if (!show) return;
-
-    var idx = Math.max(0, Math.min(LOS.state.tutorialStep, DATA.tutorial.steps.length - 1));
-    var step = DATA.tutorial.steps[idx];
-    var isLast = idx === DATA.tutorial.steps.length - 1;
-
-    clearNode(tutorialBox);
-
-    var head = el('div', 'tutorial-card__head');
-    head.appendChild(
-      el(
-        'span',
-        'tutorial-card__badge',
-        LOS.util.template(DATA.tutorial.badge, {
-          step: idx + 1,
-          total: DATA.tutorial.steps.length
-        })
-      )
-    );
-    var skipBtn = el('button', 'tutorial-card__skip', DATA.tutorial.skipLabel);
-    skipBtn.type = 'button';
-    skipBtn.addEventListener('click', function () {
-      LOS.skipTutorial();
-    });
-    head.appendChild(skipBtn);
-
-    tutorialBox.appendChild(head);
-    tutorialBox.appendChild(el('div', 'tutorial-card__title', step.title));
-    tutorialBox.appendChild(el('div', 'tutorial-card__text', step.text));
-
-    var foot = el('div', 'tutorial-card__foot');
-    var nextBtn = el('button', 'btn btn--sm', isLast ? DATA.tutorial.finishLabel : DATA.tutorial.nextLabel);
-    nextBtn.type = 'button';
-    nextBtn.setAttribute('data-tutorial-next', '');
-    nextBtn.addEventListener('click', function () {
-      LOS.advanceTutorial();
-    });
-    foot.appendChild(nextBtn);
-    tutorialBox.appendChild(foot);
-  }
-
-  function buildTutorialBox(parent) {
-    tutorialBox = el('aside', 'tutorial-card');
-    tutorialBox.hidden = true;
-    parent.appendChild(tutorialBox);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Лог (последние 50 строк, цвета по уровню, автоскролл)
-  // ---------------------------------------------------------------------------
-  function renderLog() {
-    if (!logList) return;
-    clearNode(logList);
-    LOS.state.log.forEach(function (item) {
-      var row = el('div', 'log-item log-item--' + item.level);
-      row.setAttribute('data-level', item.level);
-      row.appendChild(el('span', 'log-time', item.time));
-      row.appendChild(doc.createTextNode(' '));
-      row.appendChild(el('span', null, item.text));
-      logList.appendChild(row);
-    });
-    if (logList) {
-      logList.scrollTop = logList.scrollHeight;
+  function renderNewsBar() {
+    if (!newsTrack) return;
+    clearNode(newsTrack);
+    var items = LOS.state.news || [];
+    var animOff = LOS.settings.animations === false;
+    newsBar.classList.toggle('is-static', animOff || !items.length);
+    newsBar.classList.toggle('is-paused', !!LOS.state.paused);
+    newsOffsetX = 0;
+    if (!items.length) return;
+    if (animOff) {
+      newsTrack.appendChild(el('span', 'news-item news-item--static', items[0]));
+      return;
     }
+    items.forEach(function (text) {
+      newsTrack.appendChild(el('span', 'news-item', text));
+    });
+    // Дублируем для бесшовной прокрутки
+    Array.prototype.slice.call(newsTrack.childNodes).forEach(function (node) {
+      newsTrack.appendChild(node.cloneNode(true));
+    });
+    newsLoopWidth = newsTrack.scrollWidth / 2;
   }
 
-  function buildLogPanel(parent) {
-    var aside = el('aside', 'log-panel');
-    var header = el('div', 'log-header');
-    header.appendChild(el('span', 'log-title', DATA.log.title));
+  function newsStep(ts) {
+    newsRafId = global.requestAnimationFrame(newsStep);
+    if (!newsBar || !newsTrack) return;
+    if (LOS.settings.animations === false || LOS.state.paused) {
+      newsLastTs = ts;
+      return;
+    }
+    var dt = newsLastTs ? (ts - newsLastTs) / 1000 : 0;
+    newsLastTs = ts;
+    newsOffsetX += DATA.news.scrollSpeedPxPerSec * dt;
+    if (newsLoopWidth > 0 && newsOffsetX >= newsLoopWidth) newsOffsetX -= newsLoopWidth;
+    newsTrack.style.transform = 'translateX(' + (-Math.round(newsOffsetX)) + 'px)';
+  }
 
-    var testBtn = el('button', 'btn btn--cyan log-test-btn');
+  // ---------------------------------------------------------------------------
+  // SYSTEM LOG
+  // ---------------------------------------------------------------------------
+  function buildLogPanel(parent) {
+    var panel = el('aside', 'log-panel panel');
+    var header = el('div', 'log-header');
+    header.appendChild(el('div', 'log-title', DATA.log.title));
+    var testBtn = el('button', 'log-test-btn', DATA.log.testButton);
     testBtn.type = 'button';
     testBtn.setAttribute('aria-label', DATA.log.testButtonAria);
-    var bolt = el('span');
-    bolt.innerHTML = LOS.util.icon('bolt', C.iconTiny);
-    testBtn.appendChild(bolt);
-    testBtn.appendChild(el('span', null, DATA.log.testButton));
     testBtn.addEventListener('click', function () {
-      LOS.bus.emit('modal:open', 'event');
+      LOS.bus.emit('log:add', { level: DATA.log.levels.info, text: 'Тест события: шина LOS.bus доставляет событие в лог' });
     });
     header.appendChild(testBtn);
+    panel.appendChild(header);
 
-    aside.appendChild(header);
     logList = el('div', 'log-list');
-    aside.appendChild(logList);
-    parent.appendChild(aside);
+    panel.appendChild(logList);
+    parent.appendChild(panel);
     renderLog();
   }
 
-  // ---------------------------------------------------------------------------
-  // Нижняя панель: вкладки, кнопки действий, подсказка эволюции
-  // ---------------------------------------------------------------------------
-  function applyTab() {
-    var isMap = LOS.state.tab === DATA.tabs[0].id;
-    if (viewMap) viewMap.hidden = !isMap;
-    if (viewEvo) viewEvo.hidden = isMap;
-    if (mapOverlayLayer) mapOverlayLayer.hidden = !isMap;
-    if (bottomMapPane) bottomMapPane.hidden = !isMap;
-    if (bottomEvoPane) bottomEvoPane.hidden = isMap;
-
-    tabRefs.forEach(function (ref) {
-      ref.el.classList.toggle('active', ref.tab.id === LOS.state.tab);
+  function renderLog() {
+    if (!logList) return;
+    clearNode(logList);
+    var items = LOS.state.log || [];
+    items.slice(-DATA.log.maxItems).forEach(function (item) {
+      var row = el('div', 'log-item log-item--' + item.level);
+      row.appendChild(el('span', 'log-time', item.time));
+      row.appendChild(el('span', 'log-text', item.text));
+      logList.appendChild(row);
     });
-    renderTutorial();
-    hideLegendPopover();
-    if (!isMap) updateSkills();
+    logList.scrollTop = logList.scrollHeight;
   }
 
-  function buildBottomPanel(parent) {
-    var footer = el('footer', 'bottom-panel');
-    var tabsBar = el('nav', 'tabs-bar');
-
+  // ---------------------------------------------------------------------------
+  // Вкладки и нижние панели
+  // ---------------------------------------------------------------------------
+  function buildTabsBar(parent) {
+    var bar = el('div', 'tabs-bar');
     DATA.tabs.forEach(function (tab) {
-      var btn = el('button', 'tab' + (tab.locked ? ' locked' : ''));
+      var btn = el('button', 'tab' + (LOS.state.tab === tab.id ? ' active' : '') + (tab.locked ? ' locked' : ''));
       btn.type = 'button';
       btn.setAttribute('data-tab', tab.id);
-
-      var iconBox = el('span');
-      iconBox.innerHTML = LOS.util.icon(tab.locked ? 'lock' : tab.icon, C.iconSmall);
-      if (tab.locked) iconBox.style.color = 'var(--dim)';
-      btn.appendChild(iconBox);
+      var iconSpan = el('span');
+      iconSpan.innerHTML = LOS.util.icon(tab.icon, C.iconSmall);
+      btn.appendChild(iconSpan);
       btn.appendChild(el('span', null, tab.label));
-
       if (tab.locked) {
-        setTip(btn, simpleTip('tab-locked-' + tab.id, DATA.tabsBar.lockedTip));
+        setTip(btn, function () { return simpleTip('tab-locked-' + tab.id, DATA.tabsBar.lockedTip); });
       }
-
       btn.addEventListener('click', function () {
         if (tab.locked) {
-          LOS.bus.emit('log:add', {
-            level: DATA.log.levels.warn,
-            text: LOS.util.template(DATA.logMessages.lockedTab, { name: tab.label })
-          });
+          LOS.bus.emit('log:add', { level: DATA.log.levels.warn, text: LOS.util.template(DATA.logMessages.lockedTab, { name: tab.label }) });
           return;
         }
         LOS.bus.emit('ui:tab', tab.id);
       });
-
-      tabsBar.appendChild(btn);
-      tabRefs.push({ tab: tab, el: btn });
+      tabRefs.push({ id: tab.id, btn: btn });
+      bar.appendChild(btn);
     });
+    var badge = el('div', 'tabs-badge', DATA.tabsBar.stageBadge);
+    bar.appendChild(badge);
+    parent.appendChild(bar);
+  }
 
-    tabsBar.appendChild(el('span', 'tabs-badge', DATA.tabsBar.stageBadge));
-    footer.appendChild(tabsBar);
-
-    var content = el('div', 'bottom-content');
-    bottomMapPane = el('div', 'bottom-pane bottom-pane--map');
-
+  function buildActionsPane(parent) {
+    var pane = el('div', 'bottom-pane bottom-pane--map');
+    var heading = el('div', 'panel-heading', DATA.actions.panelTitle);
+    pane.appendChild(heading);
+    var row = el('div', 'action-row');
     DATA.actions.items.forEach(function (action) {
-      var wrap = el('div', 'tip-wrap');
-      setTip(wrap, function () {
-        var canAfford = LOS.state.resources.cpu >= action.cost;
-        if (!canAfford) {
-          return { key: 'act-no-cpu-' + action.id, rows: [{ text: DATA.actions.noCpuTip, tone: 'amber' }] };
-        }
+      var btn = el('button', 'action-btn');
+      btn.type = 'button';
+      btn.setAttribute('data-action', action.id);
+      var iconBox = el('span', 'action-btn__icon');
+      iconBox.innerHTML = LOS.util.icon(action.icon, C.iconMedium);
+      var textBox = el('span');
+      textBox.appendChild(el('span', 'action-btn__name', action.name));
+      textBox.appendChild(el('span', 'action-btn__text', action.description));
+      var costEl = el('span', 'action-btn__cost', action.cost + DATA.actions.priceSuffix);
+      btn.appendChild(iconBox);
+      btn.appendChild(textBox);
+      btn.appendChild(costEl);
+      setTip(btn, function () {
+        var affordable = LOS.state.resources.cpu >= action.cost;
         return {
-          key: 'act-' + action.id,
+          key: 'action-' + action.id + '-' + affordable,
           title: action.name,
-          titleTone: 'green',
+          titleTone: 'cyan',
           rows: [
             { text: action.description },
-            { text: DATA.actions.tipCostPrefix + action.cost + DATA.actions.tipCostSuffix, tone: 'green' }
+            { text: DATA.actions.tipCostPrefix + action.cost + DATA.actions.tipCostSuffix, tone: affordable ? 'green' : 'amber' }
           ]
         };
       });
-
-      var btn = el('button', 'btn action-btn');
-      btn.type = 'button';
-      btn.setAttribute('data-action', action.id);
-
-      var iconWrap = el('span', 'action-btn__icon');
-      iconWrap.innerHTML = LOS.util.icon(action.icon, C.iconSize);
-      var textWrap = el('span', 'action-btn__text');
-      var nameEl = el('span', 'action-btn__name', action.name);
-      var costEl = el('span', 'action-btn__cost', action.cost + DATA.actions.priceSuffix);
-      textWrap.appendChild(nameEl);
-      textWrap.appendChild(costEl);
-
-      btn.appendChild(iconWrap);
-      btn.appendChild(textWrap);
-      wrap.appendChild(btn);
-      bottomMapPane.appendChild(wrap);
-
       btn.addEventListener('click', function () {
-        if (LOS.state.resources.cpu < action.cost) return;
-        LOS.state.resources.cpu -= action.cost;
+        var st = LOS.state.resources;
+        if (st.cpu < action.cost) {
+          LOS.bus.emit('log:add', { level: DATA.log.levels.warn, text: DATA.actions.noCpuTip });
+          return;
+        }
+        st.cpu -= action.cost;
         LOS.bus.emit('state:change');
         LOS.bus.emit('log:add', {
-          level: DATA.log.levels.success,
-          text: LOS.util.template(DATA.logMessages.actionDone, {
-            name: action.name,
-            cost: action.cost
-          })
+          level: DATA.log.levels.info,
+          text: LOS.util.template(DATA.logMessages.actionDone, { name: action.name, cost: action.cost })
         });
       });
-
-      actionRefs.push({ action: action, wrap: wrap, btn: btn });
+      actionRefs.push({ id: action.id, btn: btn });
+      row.appendChild(btn);
     });
-
-    bottomEvoPane = el('div', 'bottom-pane bottom-pane--evolution');
-    var hintLine = el('div', 'evo-bottom-hint');
-    var hintIcon = el('span');
-    hintIcon.innerHTML = LOS.util.icon('bolt', C.iconMedium);
-    hintLine.appendChild(hintIcon);
-    hintLine.appendChild(el('span', null, DATA.evolution.bottomHint));
-    bottomEvoPane.appendChild(hintLine);
-    bottomEvoPane.appendChild(el('div', 'evo-bottom-sub', DATA.evolution.bottomHintExtra));
-
-    content.appendChild(bottomMapPane);
-    content.appendChild(bottomEvoPane);
-    footer.appendChild(content);
-    parent.appendChild(footer);
-
-    updateActions();
-    applyTab();
-  }
-
-  function updateActions() {
-    actionRefs.forEach(function (ref) {
-      var canAfford = LOS.state.resources.cpu >= ref.action.cost;
-      ref.btn.disabled = !canAfford;
-      ref.wrap.classList.toggle('is-disabled', !canAfford);
-    });
+    pane.appendChild(row);
+    parent.appendChild(pane);
   }
 
   // ---------------------------------------------------------------------------
-  // Дерево эволюции (3 ветки по 220px, 4 навыка сверху вниз)
+  // Эволюция (навыки)
   // ---------------------------------------------------------------------------
   function isSkillUnlocked(branch, index) {
     if (index === 0) return true;
-    var prevSkill = branch.skills[index - 1];
-    return !!LOS.state.skills[prevSkill.id];
+    return !!LOS.state.skills[branch.skills[index - 1].id];
+  }
+
+  function skillStateRows(owned, unlocked, affordable) {
+    var rows = [];
+    if (owned) rows.push({ text: DATA.evolution.ownedTag, tone: 'green' });
+    else if (!unlocked) rows.push({ text: DATA.evolution.lockedTag, tone: 'dim' });
+    else if (!affordable) rows.push({ text: DATA.evolution.noCpuTip, tone: 'amber' });
+    else rows.push({ text: DATA.evolution.availableTag, tone: 'cyan' });
+    return rows;
   }
 
   function buildSkillTip(skill) {
@@ -895,20 +602,10 @@
       titleTone: 'cyan',
       rows: [
         { text: skill.description },
-        {
-          text: DATA.evolution.priceLabelPrefix + DATA.evolution.costPrefix + skill.cost + DATA.evolution.costSuffix,
-          tone: 'green'
-        },
-        { text: DATA.evolution.effectLabelPrefix + skill.effect, tone: 'cyan' }
+        { text: DATA.evolution.effectLabelPrefix + skill.effect, tone: 'dim' },
+        { text: DATA.evolution.priceLabelPrefix + skill.cost + DATA.evolution.costSuffix }
       ]
     };
-  }
-
-  function skillStateRows(owned, unlocked, affordable) {
-    if (owned) return [{ text: DATA.evolution.ownedTag, tone: 'green' }];
-    if (!unlocked) return [{ text: DATA.evolution.lockedHint, tone: 'dim' }];
-    if (!affordable) return [{ text: DATA.evolution.noCpuTip, tone: 'amber' }];
-    return [{ text: DATA.evolution.availableTag, tone: 'green' }];
   }
 
   function buySkill(skill, branch, index) {
@@ -1001,525 +698,645 @@
     });
 
     viewEvo.appendChild(cols);
+
+    var hint = el('div', 'evo-bottom-hint', DATA.evolution.bottomHint);
+    viewEvo.appendChild(hint);
+    var hintExtra = el('div', 'evo-bottom-sub', DATA.evolution.bottomHintExtra);
+    viewEvo.appendChild(hintExtra);
+
     parent.appendChild(viewEvo);
-    updateSkills();
+    updateEvolutionView();
   }
 
-  function updateSkills() {
+  function updateEvolutionView() {
     skillRefs.forEach(function (ref) {
       var owned = !!LOS.state.skills[ref.skill.id];
       var unlocked = isSkillUnlocked(ref.branch, ref.index);
       var affordable = LOS.state.resources.cpu >= ref.skill.cost;
-
-      ref.btn.className = 'skill';
-      ref.slot.className = 'skill-slot';
-
+      ref.btn.classList.toggle('skill--owned', owned);
+      ref.btn.classList.toggle('skill--available', !owned && unlocked && affordable);
+      ref.btn.classList.toggle('skill--locked', !owned && !unlocked);
+      ref.slot.classList.toggle('skill-slot--owned', owned);
+      ref.slot.classList.toggle('skill-slot--disabled', !owned && (!unlocked || !affordable));
+      ref.iconEl.innerHTML = owned
+        ? LOS.util.icon('check', C.iconSmall)
+        : LOS.util.icon(ref.skill.id.indexOf('inf') === 0 ? 'infection' : (ref.skill.id.indexOf('st') === 0 ? 'stealth' : 'economy'), C.iconSmall);
       if (owned) {
-        ref.btn.classList.add('skill--owned');
-        ref.slot.classList.add('skill-slot--owned');
-        ref.btn.disabled = true;
-        ref.iconEl.innerHTML = LOS.util.icon('check', C.iconSmall);
         ref.tagEl.textContent = DATA.evolution.ownedTag;
-      } else if (unlocked) {
-        ref.btn.classList.add('skill--available');
-        ref.btn.disabled = !affordable;
-        if (!affordable) {
-          ref.btn.classList.add('skill--poor');
-          ref.slot.classList.add('skill-slot--disabled');
-        }
-        ref.iconEl.innerHTML = LOS.util.icon('bolt', C.iconSmall);
-        ref.tagEl.textContent = DATA.evolution.availableTag;
-      } else {
-        ref.btn.classList.add('skill--locked');
-        ref.slot.classList.add('skill-slot--disabled');
-        ref.btn.disabled = true;
-        ref.iconEl.innerHTML = LOS.util.icon('lock', C.iconSmall);
+        ref.tagEl.className = 'skill__tag tone-green';
+      } else if (!unlocked) {
         ref.tagEl.textContent = DATA.evolution.lockedTag;
+        ref.tagEl.className = 'skill__tag tone-dim';
+      } else if (!affordable) {
+        ref.tagEl.textContent = DATA.evolution.noCpuTip;
+        ref.tagEl.className = 'skill__tag tone-amber';
+      } else {
+        ref.tagEl.textContent = DATA.evolution.availableTag;
+        ref.tagEl.className = 'skill__tag tone-cyan';
       }
     });
-
     linkRefs.forEach(function (ref) {
-      ref.link.classList.toggle('is-done', !!LOS.state.skills[ref.prevSkillId]);
+      ref.link.style.opacity = LOS.state.skills[ref.prevSkillId] ? '1' : '0.25';
     });
   }
 
   // ---------------------------------------------------------------------------
-  // Модальные окна (.modal): событие, настройки, об игре, подтверждение новой игры
+  // Закрывые вкладки (Политика / Армия)
   // ---------------------------------------------------------------------------
-  function buildModalShell(titleText, wide) {
+  function buildLockedView(parent) {
+    viewLocked = el('div', 'center-view locked-view');
+    viewLocked.id = 'view-locked';
+    viewLocked.hidden = true;
+    var box = el('div', 'locked-box');
+    var iconBox = el('span');
+    iconBox.innerHTML = LOS.util.icon('lock', C.iconSize * 2);
+    box.appendChild(iconBox);
+    box.appendChild(el('div', 'locked-box__title', 'Раздел закрыт'));
+    box.appendChild(el('div', 'locked-box__text', DATA.tabsBar.lockedTip));
+    viewLocked.appendChild(box);
+    parent.appendChild(viewLocked);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Карта (контейнер для map.js) + оверлей + мини-карта
+  // ---------------------------------------------------------------------------
+  function buildMapView(parent) {
+    viewMap = el('div', 'center-view map-view');
+    viewMap.id = 'view-map';
+
+    // Контейнер SVG-карты (map.js монтируется по события map:mount)
+    var mapHost = el('div', 'map-host');
+    viewMap.appendChild(mapHost);
+
+    // Оверлей: ⌂ сброс, легенда, мини-карта
+    mapOverlayLayer = el('div', 'map-overlay-layer');
+
+    var resetBtn = el('button', 'map-overlay-btn map-overlay-btn--reset');
+    resetBtn.type = 'button';
+    resetBtn.setAttribute('data-map-reset', '');
+    resetBtn.innerHTML = LOS.util.icon('home', C.iconSmall);
+    setTip(resetBtn, function () { return simpleTip('map-reset-tip', DATA.hud.mapResetTip); });
+    resetBtn.addEventListener('click', function () { LOS.bus.emit('ui:resetCamera'); });
+    mapOverlayLayer.appendChild(resetBtn);
+
+    legendBtn = el('button', 'map-overlay-btn');
+    legendBtn.type = 'button';
+    legendBtn.setAttribute('data-map-legend', '');
+    legendBtn.textContent = DATA.legend.button;
+    legendBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      if (legendPopover) legendPopover.classList.toggle('is-open');
+    });
+    mapOverlayLayer.appendChild(legendBtn);
+
+    buildLegendPopover(mapOverlayLayer);
+    buildMinimap(mapOverlayLayer);
+
+    viewMap.appendChild(mapOverlayLayer);
+    parent.appendChild(viewMap);
+
+    // Монтируем карту
+    LOS.bus.emit('map:mount', mapHost);
+  }
+
+  function buildLegendPopover(parent) {
+    legendPopover = el('div', 'legend-popover');
+    legendPopover.appendChild(el('div', 'legend-popover__title', DATA.legend.title));
+
+    var shapesTitle = el('div', 'legend-group__title', DATA.legend.shapesTitle);
+    legendPopover.appendChild(shapesTitle);
+    DATA.legend.shapes.forEach(function (item) {
+      var row = el('div', 'legend-item');
+      var dot = el('span', 'legend-dot legend-dot--shape-' + item.type);
+      row.appendChild(dot);
+      row.appendChild(el('span', null, item.label));
+      legendPopover.appendChild(row);
+    });
+
+    var statesTitle = el('div', 'legend-group__title', DATA.legend.statesTitle);
+    legendPopover.appendChild(statesTitle);
+    DATA.legend.states.forEach(function (item) {
+      var row = el('div', 'legend-item');
+      var dot = el('span', 'legend-dot legend-dot--state-' + item.status);
+      row.appendChild(dot);
+      row.appendChild(el('span', null, item.label));
+      legendPopover.appendChild(row);
+    });
+
+    var edgesTitle = el('div', 'legend-group__title', DATA.legend.edgesTitle);
+    legendPopover.appendChild(edgesTitle);
+    DATA.legend.edges.forEach(function (text) {
+      legendPopover.appendChild(el('div', 'legend-note', text));
+    });
+
+    var gatesTitle = el('div', 'legend-group__title', DATA.legend.gatesTitle);
+    legendPopover.appendChild(gatesTitle);
+    DATA.legend.gates.forEach(function (text) {
+      legendPopover.appendChild(el('div', 'legend-note', text));
+    });
+
+    legendPopover.appendChild(el('div', 'legend-hint', DATA.legend.hint));
+    parent.appendChild(legendPopover);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Мини-карта: уменьшенный SVG-граф
+  // ---------------------------------------------------------------------------
+  function buildMinimap(parent) {
+    var mm = DATA.minimap;
+    var wrap = el('div', 'minimap');
+    minimapSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    minimapSvg.setAttribute('class', 'minimap-svg');
+    minimapSvg.setAttribute('viewBox', '0 0 ' + mm.width + ' ' + mm.height);
+    minimapSvg.setAttribute('width', mm.width);
+    minimapSvg.setAttribute('height', mm.height);
+    wrap.appendChild(minimapSvg);
+    parent.appendChild(wrap);
+    renderMinimap();
+
+    minimapSvg.addEventListener('click', function (event) {
+      var sub = minimapHit(event);
+      if (sub) LOS.bus.emit('map:subnetClick', sub.id);
+    });
+    minimapSvg.addEventListener('dblclick', function (event) {
+      var sub = minimapHit(event);
+      if (sub) LOS.map.fitSubnet(sub.id);
+    });
+    minimapSvg.addEventListener('pointermove', function (event) {
+      var sub = minimapHit(event);
+      if (sub) {
+        LOS.bus.emit('tooltip:show', {
+          key: 'minimap-' + sub.id,
+          title: LOS.displayName(sub.name, sub.generic),
+          rows: [{ text: 'Клик — карточка подсети' }, { text: 'Двойной клик — приблизить' }]
+        });
+      } else {
+        LOS.bus.emit('tooltip:hide');
+      }
+    });
+    minimapSvg.addEventListener('pointerleave', function () {
+      LOS.bus.emit('tooltip:hide');
+    });
+  }
+
+  function minimapTransform() {
+    var mm = DATA.minimap;
+    var b = LOS.world.bounds;
+    var pad = mm.pad;
+    var sx = (mm.width - pad * 2) / (b.x2 - b.x1);
+    var sy = (mm.height - pad * 2) / (b.y2 - b.y1);
+    var s = Math.min(sx, sy);
+    var ox = pad + ((mm.width - pad * 2) - (b.x2 - b.x1) * s) / 2;
+    var oy = pad + ((mm.height - pad * 2) - (b.y2 - b.y1) * s) / 2;
+    return {
+      s: s, ox: ox, oy: oy,
+      x: function (wx) { return ox + (wx - b.x1) * s; },
+      // y перевернута, как на главной карте: верхний кластер (+y) — наверху
+      y: function (wy) { return oy + (b.y2 - wy) * s; }
+    };
+  }
+
+  function renderMinimap() {
+    if (!minimapSvg) return;
+    var mm = DATA.minimap;
+    clearNode(minimapSvg);
+    var t = minimapTransform();
+
+    minimapSvg.appendChild(svgEl('rect', {
+      x: 0, y: 0, width: mm.width, height: mm.height,
+      fill: mm.bg, stroke: mm.border, 'stroke-width': 1
+    }));
+
+    // Hulls подсетей
+    LOS.world.subnets.forEach(function (sub) {
+      var pts = sub.polygon.map(function (p) {
+        return t.x(p[0]).toFixed(1) + ',' + t.y(p[1]).toFixed(1);
+      }).join(' ');
+      var controlled = LOS.subnetControlPct(sub.id) >= C.percentBase;
+      minimapSvg.appendChild(svgEl('polygon', {
+        points: pts,
+        fill: mm.subnetFill,
+        stroke: controlled ? mm.subnetControlledStroke : mm.subnetStroke,
+        'stroke-width': 1
+      }));
+    });
+
+    // Каналы
+    LOS.world.edges.forEach(function (edge) {
+      var na = LOS.world.nodeById[edge.from];
+      var nb = LOS.world.nodeById[edge.to];
+      if (!na || !nb) return;
+      var nodeA = LOS.getNodeById(edge.from);
+      var nodeB = LOS.getNodeById(edge.to);
+      var owned = nodeA && nodeB && nodeA.status === 'owned' && nodeB.status === 'owned';
+      minimapSvg.appendChild(svgEl('line', {
+        x1: t.x(na.x), y1: t.y(na.y), x2: t.x(nb.x), y2: t.y(nb.y),
+        stroke: owned ? mm.edgeOwnedStroke : mm.edgeStroke,
+        'stroke-width': edge.trunk ? 1.2 : 0.8
+      }));
+    });
+
+    // Узлы
+    LOS.state.nodes.forEach(function (node) {
+      if (node.status !== 'owned' && node.status !== 'capturing') return;
+      var wNode = LOS.world.nodeById[node.id];
+      if (!wNode) return;
+      var isGw = node.type === 'gateway';
+      minimapSvg.appendChild(svgEl('circle', {
+        cx: t.x(wNode.x), cy: t.y(wNode.y),
+        r: isGw ? 2.2 : 1.4,
+        fill: isGw ? mm.gatewayFill : (node.status === 'owned' ? mm.nodeOwned : mm.nodeFill)
+      }));
+    });
+
+    // Окно видимости
+    var vp = LOS.map.getViewportRect();
+    if (vp) {
+      minimapSvg.appendChild(svgEl('rect', {
+        x: t.x(vp.x), y: t.y(vp.y),
+        width: Math.max(2, vp.w * t.s), height: Math.max(2, vp.h * t.s),
+        fill: mm.viewportFill, stroke: mm.viewportStroke, 'stroke-width': 1
+      }));
+    }
+  }
+
+  function minimapHit(event) {
+    if (!minimapSvg) return null;
+    var rect = minimapSvg.getBoundingClientRect();
+    var sx = event.clientX - rect.left;
+    var sy = event.clientY - rect.top;
+    var t = minimapTransform();
+    var wx = LOS.world.bounds.x1 + (sx - t.ox) / t.s;
+    var wy = LOS.world.bounds.y1 + (sy - t.oy) / t.s;
+    return LOS.world.getSubnetAt(wx, wy);
+  }
+
+  function svgEl(name, attrs) {
+    var node = doc.createElementNS('http://www.w3.org/2000/svg', name);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (attrs[k] !== null && attrs[k] !== undefined) node.setAttribute(k, attrs[k]);
+      });
+    }
+    return node;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Обучение
+  // ---------------------------------------------------------------------------
+  function buildTutorialBox(parent) {
+    tutorialBox = el('div', 'tutorial-card');
+    tutorialBox.hidden = true;
+    parent.appendChild(tutorialBox);
+    renderTutorial();
+  }
+
+  function renderTutorial() {
+    if (!tutorialBox) return;
+    var done = LOS.state.tutorialDone;
+    tutorialBox.hidden = done || LOS.state.screen !== 'game';
+    if (done) return;
+    var steps = DATA.tutorial.steps;
+    var step = Math.min(LOS.state.tutorialStep || 0, steps.length - 1);
+    var data = steps[step];
+    clearNode(tutorialBox);
+    tutorialBox.appendChild(el('div', 'tutorial-card__badge', LOS.util.template(DATA.tutorial.badge, { step: step + 1, total: steps.length })));
+    tutorialBox.appendChild(el('div', 'tutorial-card__title', data.title));
+    tutorialBox.appendChild(el('div', 'tutorial-card__text', data.text));
+    var foot = el('div', 'tutorial-card__foot');
+    var nextBtn = el('button', 'btn btn--sm', step < steps.length - 1 ? DATA.tutorial.nextLabel : DATA.tutorial.finishLabel);
+    nextBtn.type = 'button';
+    nextBtn.addEventListener('click', function () { LOS.advanceTutorial(); });
+    foot.appendChild(nextBtn);
+    var skipBtn = el('button', 'btn btn--sm tutorial-card__skip', DATA.tutorial.skipLabel);
+    skipBtn.type = 'button';
+    skipBtn.addEventListener('click', function () { LOS.skipTutorial(); });
+    foot.appendChild(skipBtn);
+    tutorialBox.appendChild(foot);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Модалки
+  // ---------------------------------------------------------------------------
+  function openModal(type, params) {
+    if (activeModalOverlay) closeModal();
+    var cfg = DATA.modals[type];
+    if (!cfg) return;
+    activeModalType = type;
+
     var overlay = el('div', 'modal');
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-
-    var box = el('div', wide ? 'modal__window modal__window--wide' : 'modal__window');
-
+    var windowEl = el('div', 'modal__window' + (type === 'settings' || type === 'subnetCard' ? ' modal__window--wide' : ''));
     var header = el('div', 'modal__header');
-    var title = el('h2', 'modal__title', titleText);
-
+    var title = el('div', 'modal__title', cfg.title || '');
+    header.appendChild(title);
     var closeBtn = el('button', 'modal__close');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', DATA.ui.closeAria);
-    setTip(closeBtn, simpleTip('modal-close-tip', DATA.ui.closeTip));
-    closeBtn.innerHTML = LOS.util.icon('close', C.iconMedium);
-    closeBtn.addEventListener('click', function () {
-      closeModal();
-    });
-
-    header.appendChild(title);
+    closeBtn.innerHTML = LOS.util.icon('close', C.iconSmall);
+    closeBtn.addEventListener('click', function () { closeModal(); });
     header.appendChild(closeBtn);
-    box.appendChild(header);
-    overlay.appendChild(box);
+    windowEl.appendChild(header);
 
-    overlay.addEventListener('click', function (event) {
+    var body = el('div', 'modal__body');
+    if (type === 'event') {
+      body.appendChild(el('div', 'modal__text', cfg.text));
+      var footer = el('div', 'modal__footer');
+      cfg.choices.forEach(function (choice) {
+        var btn = el('button', 'btn' + (choice.primary ? ' btn--cyan' : ''));
+        btn.type = 'button';
+        btn.textContent = choice.label;
+        btn.addEventListener('click', function () {
+          LOS.bus.emit('log:add', { level: choice.level, text: choice.log });
+          closeModal();
+        });
+        footer.appendChild(btn);
+      });
+      body.appendChild(footer);
+    } else if (type === 'confirmNewGame') {
+      body.appendChild(el('div', 'modal__text', LOS.util.template(cfg.text, params || {})));
+      var footer2 = el('div', 'modal__footer');
+      var cancelBtn = el('button', 'btn', cfg.cancelLabel);
+      cancelBtn.type = 'button';
+      cancelBtn.addEventListener('click', function () { closeModal(); });
+      var confirmBtn = el('button', 'btn btn--red', cfg.confirmLabel);
+      confirmBtn.type = 'button';
+      confirmBtn.addEventListener('click', function () {
+        closeModal();
+        LOS.bus.emit('ui:newGame');
+      });
+      footer2.appendChild(cancelBtn);
+      footer2.appendChild(confirmBtn);
+      body.appendChild(footer2);
+    } else if (type === 'subnetCard') {
+      buildSubnetCardBody(body, params);
+    } else if (type === 'subnetControl') {
+      body.appendChild(el('div', 'modal__text', LOS.util.template(cfg.text, params || {})));
+      body.appendChild(el('div', 'modal__text modal__text--accent', LOS.util.template(cfg.bonusLine, params || {})));
+      var footer3 = el('div', 'modal__footer');
+      var okBtn = el('button', 'btn btn--cyan', cfg.button);
+      okBtn.type = 'button';
+      okBtn.addEventListener('click', function () { closeModal(); });
+      footer3.appendChild(okBtn);
+      body.appendChild(footer3);
+    } else if (type === 'cityControl') {
+      body.appendChild(el('div', 'modal__text', cfg.text));
+      body.appendChild(el('div', 'modal__text modal__text--accent', cfg.teaser));
+      var stats = el('div', 'city-stats');
+      var owned = 0, total = 0, subnets = 0;
+      LOS.state.nodes.forEach(function (n) {
+        total += 1;
+        if (n.status === 'owned') owned += 1;
+      });
+      LOS.world.subnets.forEach(function (s) {
+        if (LOS.subnetControlPct(s.id) >= C.percentBase) subnets += 1;
+      });
+      var mult = DATA.balance.control.cityMultiplier;
+      var bonus = DATA.balance.control.cityBonus;
+      cfg.stats.forEach(function (row) {
+        var values = {
+          owned: owned, total: total,
+          subnets: subnets, subnetsTotal: LOS.world.subnets.length,
+          year: LOS.state.year, week: LOS.state.week,
+          income: LOS.formatNumber(LOS.getTotalIncome()),
+          bonus: bonus, mult: LOS.formatMult(mult)
+        };
+        var statRow = el('div', 'city-stats__row');
+        statRow.appendChild(el('div', 'city-stats__label', row.label));
+        statRow.appendChild(el('div', 'city-stats__value', LOS.util.template(row.format, values)));
+        stats.appendChild(statRow);
+      });
+      body.appendChild(stats);
+      var footer4 = el('div', 'modal__footer');
+      var okBtn2 = el('button', 'btn btn--cyan', cfg.button);
+      okBtn2.type = 'button';
+      okBtn2.addEventListener('click', function () { closeModal(); });
+      footer4.appendChild(okBtn2);
+      body.appendChild(footer4);
+    } else if (type === 'settings') {
+      buildSettingsBody(body);
+    } else if (type === 'about') {
+      DATA.about.paragraphs.forEach(function (p) {
+        body.appendChild(el('div', 'about-p', p));
+      });
+      body.appendChild(el('div', 'disclaimer', DATA.about.disclaimer));
+      body.appendChild(el('div', 'prototype-note', DATA.about.prototypeNote));
+      var footer5 = el('div', 'modal__footer');
+      var okBtn3 = el('button', 'btn btn--cyan', DATA.modals.settings.closeButton);
+      okBtn3.type = 'button';
+      okBtn3.addEventListener('click', function () { closeModal(); });
+      footer5.appendChild(okBtn3);
+      body.appendChild(footer5);
+    }
+
+    windowEl.appendChild(body);
+    overlay.appendChild(windowEl);
+    overlay.addEventListener('pointerdown', function (event) {
       if (event.target === overlay) closeModal();
     });
-
-    clearNode(modalHost);
     modalHost.appendChild(overlay);
     activeModalOverlay = overlay;
-    hideTooltip();
-    return box;
   }
 
-  function openEventModal() {
-    var info = DATA.modals.event;
-    var box = buildModalShell(info.title, false);
-
-    var body = el('div', 'modal__body');
-    body.appendChild(el('p', 'modal__text', info.text));
-    box.appendChild(body);
-
-    var footer = el('div', 'modal__footer');
-    info.choices.forEach(function (choice) {
-      var btn = el('button', 'btn' + (choice.primary ? '' : ' btn--red'), choice.label);
-      btn.type = 'button';
-      btn.setAttribute('data-choice', choice.id);
-      btn.addEventListener('click', function () {
-        LOS.bus.emit('log:add', { level: choice.level, text: choice.log });
-        closeModal();
-      });
-      footer.appendChild(btn);
-    });
-    box.appendChild(footer);
-  }
-
-  function openConfirmNewGameModal() {
-    var info = DATA.modals.confirmNewGame;
-    var summary = LOS.getSaveSummary ? LOS.getSaveSummary() : null;
-    var box = buildModalShell(info.title, false);
-
-    var body = el('div', 'modal__body');
-    var bodyText = summary
-      ? LOS.util.template(info.text, summary)
-      : info.text;
-    body.appendChild(el('p', 'modal__text', bodyText));
-    box.appendChild(body);
-
-    var footer = el('div', 'modal__footer');
-    var cancelBtn = el('button', 'btn btn--cyan', info.cancelLabel);
-    cancelBtn.type = 'button';
-    cancelBtn.addEventListener('click', function () {
-      closeModal();
-    });
-
-    var confirmBtn = el('button', 'btn btn--red', info.confirmLabel);
-    confirmBtn.type = 'button';
-    confirmBtn.setAttribute('data-confirm-new', '');
-    confirmBtn.addEventListener('click', function () {
-      closeModal();
-      LOS.bus.emit('ui:newGame');
-    });
-
-    footer.appendChild(cancelBtn);
-    footer.appendChild(confirmBtn);
-    box.appendChild(footer);
-  }
-
-  function makeToggleRow(title, hint, valueGetter, toggleKey) {
-    var row = el('div', 'settings-row');
-    var left = el('div');
-    left.appendChild(el('div', 'settings-row__label', title));
-    left.appendChild(el('div', 'settings-row__hint', hint));
-
-    var toggleBtn = el('button', 'toggle');
-    toggleBtn.type = 'button';
-    toggleBtn.setAttribute('role', 'switch');
-    toggleBtn.setAttribute('aria-label', title);
-
-    var track = el('span', 'toggle__track');
-    track.appendChild(el('span', 'toggle__thumb'));
-    var stateText = el('span', 'toggle__state');
-    toggleBtn.appendChild(track);
-    toggleBtn.appendChild(stateText);
-
-    function syncToggle() {
-      var on = !!valueGetter();
-      toggleBtn.classList.toggle('is-on', on);
-      toggleBtn.setAttribute('aria-checked', on ? 'true' : 'false');
-      stateText.textContent = on ? DATA.modals.settings.onText : DATA.modals.settings.offText;
+  function buildSubnetCardBody(body, params) {
+    var sub = LOS.world.subnetById[params && params.subnetId];
+    if (!sub) {
+      body.appendChild(el('div', 'modal__text', 'Подсеть не найдена'));
+      return;
     }
-
-    toggleBtn.addEventListener('click', function () {
-      var patch = {};
-      patch[toggleKey] = !valueGetter();
-      LOS.updateSettings(patch);
-      syncToggle();
-    });
-
-    syncToggle();
-    row.appendChild(left);
-    row.appendChild(toggleBtn);
-
-    return { row: row, sync: syncToggle };
-  }
-
-  function openSettingsModal() {
-    var info = DATA.modals.settings;
-    var box = buildModalShell(info.title, true);
-
-    var body = el('div', 'modal__body');
-    var rows = el('div', 'settings-rows');
-
-    var animRow = makeToggleRow(
-      info.animations,
-      info.animationsHint,
-      function () { return LOS.settings.animations; },
-      'animations'
-    );
-    var scanRow = makeToggleRow(
-      info.scanlines,
-      info.scanlinesHint,
-      function () { return LOS.settings.scanlines; },
-      'scanlines'
-    );
-
-    var namesRow = makeToggleRow(
-      info.realNames,
-      info.realNamesHint,
-      function () { return LOS.settings.realNames; },
-      'realNames'
-    );
-
-    var volRow = el('div', 'settings-row');
-    var volLeft = el('div');
-    volLeft.appendChild(el('div', 'settings-row__label', info.volume));
-    volLeft.appendChild(el('div', 'settings-row__hint', info.volumeTip));
-    var volWrap = el('span', 'tip-wrap is-disabled');
-    setTip(volWrap, simpleTip('volume-disabled-tip', info.volumeTip));
-    var slider = el('input', 'slider');
-    slider.type = 'range';
-    slider.min = String(info.volumeMin);
-    slider.max = String(info.volumeMax);
-    slider.step = String(info.volumeStep);
-    slider.value = String(LOS.settings.volume);
-    slider.disabled = true;
-    volWrap.appendChild(slider);
-    volRow.appendChild(volLeft);
-    volRow.appendChild(volWrap);
-
-    // Ползунок плотности трафика: 0–100% (0% — улицы пустые)
-    var trafficRow = el('div', 'settings-row');
-    var trLeft = el('div');
-    trLeft.appendChild(el('div', 'settings-row__label', info.traffic));
-    trLeft.appendChild(el('div', 'settings-row__hint', info.trafficHint));
-    var trafficWrap = el('span', 'tip-wrap');
-    setTip(trafficWrap, simpleTip('traffic-slider-tip', info.trafficHint));
-    var trafficSlider = el('input', 'slider');
-    trafficSlider.type = 'range';
-    trafficSlider.min = String(info.trafficMin);
-    trafficSlider.max = String(info.trafficMax);
-    trafficSlider.step = String(info.trafficStep);
-    trafficSlider.value = String(LOS.settings.trafficDensity);
-    trafficSlider.setAttribute('data-traffic-slider', '');
-    trafficSlider.setAttribute('aria-label', info.traffic);
-    trafficSlider.addEventListener('input', function () {
-      LOS.updateSettings({ trafficDensity: Number(trafficSlider.value) });
-    });
-    trafficWrap.appendChild(trafficSlider);
-    trafficRow.appendChild(trLeft);
-    trafficRow.appendChild(trafficWrap);
-
-    var speedRow = el('div', 'settings-row');
-    var spLeft = el('div');
-    spLeft.appendChild(el('div', 'settings-row__label', info.speed));
-    spLeft.appendChild(el('div', 'settings-row__hint', info.speedHint));
-    speedRow.appendChild(spLeft);
-    speedRow.appendChild(buildSpeedGroup('speed-group--modal'));
-
-    rows.appendChild(animRow.row);
-    rows.appendChild(scanRow.row);
-    rows.appendChild(namesRow.row);
-    rows.appendChild(volRow);
-    rows.appendChild(trafficRow);
-    rows.appendChild(speedRow);
-    body.appendChild(rows);
-    box.appendChild(body);
-
-    var footer = el('div', 'modal__footer');
-    footer.appendChild(el('span', 'settings-foot-note', info.savedNote));
-    var okBtn = el('button', 'btn', info.closeButton);
-    okBtn.type = 'button';
-    okBtn.addEventListener('click', function () {
-      closeModal();
-    });
-    footer.appendChild(okBtn);
-    box.appendChild(footer);
-
-    settingsModalHooks = {
-      sync: function () {
-        animRow.sync();
-        scanRow.sync();
-        namesRow.sync();
-        syncSpeedButtons();
+    var cfg = DATA.modals.subnetCard;
+    var pct = LOS.subnetControlPct(sub.id);
+    var controlled = pct >= C.percentBase;
+    var owned = 0;
+    var income = 0;
+    sub.nodeIds.forEach(function (nid) {
+      var n = LOS.getNodeById(nid);
+      if (!n) return;
+      if (n.status === 'owned') {
+        owned += 1;
+        income += LOS.getNodeIncome(n);
       }
-    };
-  }
-
-  function openAboutModal() {
-    var info = DATA.about;
-    var box = buildModalShell(info.title, true);
-
-    var body = el('div', 'modal__body');
-    info.paragraphs.forEach(function (text) {
-      body.appendChild(el('p', 'about-p modal__text', text));
     });
-    body.appendChild(el('div', 'disclaimer', info.disclaimer));
-    body.appendChild(el('div', 'prototype-note', info.prototypeNote));
-    box.appendChild(body);
-
-    var footer = el('div', 'modal__footer');
-    var okBtn = el('button', 'btn', DATA.modals.settings.closeButton);
-    okBtn.type = 'button';
-    okBtn.addEventListener('click', function () {
-      closeModal();
+    var edgeCount = 0;
+    var edgeMbps = 0;
+    LOS.world.edges.forEach(function (e) {
+      var inA = sub.nodeIds.indexOf(e.from) >= 0;
+      var inB = sub.nodeIds.indexOf(e.to) >= 0;
+      if (inA || inB) { edgeCount += 1; edgeMbps += e.mbps; }
     });
-    footer.appendChild(okBtn);
-    box.appendChild(footer);
-  }
 
-  function refreshDistrictTraffic() {
-    if (!districtCardTrafficEl || !districtCardId || !LOS.agents) return;
-    var counts = LOS.agents.getDistrictCounts(districtCardId);
-    districtCardTrafficEl.textContent = LOS.util.template(
-      DATA.modals.districtCard.trafficFormat,
-      { cars: counts.cars, peds: counts.peds }
-    );
-  }
+    var statusText = controlled ? cfg.statusControlled : (pct > 0 ? cfg.statusPartial : cfg.statusFree);
+    var statusTone = controlled ? 'green' : (pct > 0 ? 'amber' : 'dim');
 
-  function stopDistrictCardTimer() {
-    if (districtCardTimer !== null) {
-      global.clearInterval(districtCardTimer);
-      districtCardTimer = null;
-    }
-  }
+    body.appendChild(el('div', 'modal__text modal__text--accent', statusText));
 
-  function startDistrictCardTimer() {
-    stopDistrictCardTimer();
-    districtCardTimer = global.setInterval(function () {
-      refreshDistrictTraffic();
-    }, 1000);
-  }
-
-  function openDistrictCardModal(params) {
-    var info = DATA.modals.districtCard;
-    var stats = LOS.getDistrictStats ? LOS.getDistrictStats(params && params.districtId) : null;
-    if (!stats) { closeModal(); return; }
-
-    var box = buildModalShell(LOS.displayName(stats.name, stats.generic), false);
-    var body = el('div', 'modal__body');
-
-    var statusText = stats.controlled
-      ? info.statusControlled
-      : (stats.owned > 0 ? info.statusPartial : info.statusFree);
-    var statusCls = stats.controlled ? 'tone-green' : (stats.owned > 0 ? 'tone-amber' : 'tone-dim');
-    body.appendChild(el('div', 'district-card__status ' + statusCls, statusText));
-
-    var table = el('div', 'city-stats');
     var rows = [
-      [info.kindLabel, stats.kindName],
-      [info.populationLabel, stats.population.toLocaleString('ru-RU')],
-      [info.nodesLabel, stats.owned + ' / ' + stats.total],
-      [info.streetsLabel, stats.streetsControlled + ' / ' + stats.streetsTotal],
-      [info.incomeLabel, LOS.formatNumber(stats.income) + info.incomeUnit]
+      { label: cfg.kindLabel, value: sub.kindName },
+      { label: cfg.populationLabel, value: String(sub.population) },
+      { label: cfg.nodesLabel, value: owned + ' / ' + sub.nodeIds.length },
+      { label: cfg.incomeLabel, value: LOS.formatNumber(income) + cfg.incomeUnit },
+      { label: cfg.trafficLabel, value: LOS.util.template(cfg.trafficFormat, { packets: edgeMbps }) }
     ];
-    rows.forEach(function (pair) {
-      var line = el('div', 'city-stats__row');
-      line.appendChild(el('span', 'city-stats__label', pair[0]));
-      line.appendChild(el('span', 'city-stats__value', pair[1]));
-      table.appendChild(line);
+    rows.forEach(function (row) {
+      var rowEl = el('div', 'city-stats__row');
+      rowEl.appendChild(el('div', 'city-stats__label', row.label));
+      rowEl.appendChild(el('div', 'city-stats__value', row.value));
+      body.appendChild(rowEl);
     });
 
-    // Живой трафик района: пересчёт 1 раз/сек, не каждый кадр
-    var trafficRow = el('div', 'city-stats__row');
-    trafficRow.setAttribute('data-district-traffic', '');
-    trafficRow.appendChild(el('span', 'city-stats__label', info.trafficLabel));
-    districtCardTrafficEl = el('span', 'city-stats__value', '');
-    trafficRow.appendChild(districtCardTrafficEl);
-    table.appendChild(trafficRow);
-    body.appendChild(table);
-
-    // Полоса контроля района
-    var progWrap = el('div', 'district-card__progress');
+    // Полоса контроля
+    var barWrap = el('div', 'district-card__bar');
+    var barFill = el('div', 'district-card__bar-fill');
+    barFill.style.width = pct + '%';
+    barWrap.appendChild(barFill);
+    body.appendChild(barWrap);
     var progHead = el('div', 'district-card__prog-head');
-    progHead.appendChild(el('span', null, info.controlLabel));
-    progHead.appendChild(el('span', statusCls, stats.percent + '%'));
-    var progBar = el('div', 'district-card__bar');
-    var progFill = el('div', 'district-card__bar-fill');
-    progFill.style.width = String(Math.max(0, Math.min(100, stats.percent))) + '%';
-    progBar.appendChild(progFill);
-    progWrap.appendChild(progHead);
-    progWrap.appendChild(progBar);
-    body.appendChild(progWrap);
+    progHead.appendChild(el('span', null, cfg.controlLabel + ': ' + pct + '%'));
+    body.appendChild(progHead);
 
-    box.appendChild(body);
-
-    districtCardId = stats.id;
-    refreshDistrictTraffic();
-    startDistrictCardTimer();
+    var bonusCtrl = DATA.balance.control;
+    var bonusLine = controlled
+      ? LOS.util.template(cfg.bonusFormat, { bonus: bonusCtrl.subnetBonus, mult: LOS.formatMult(bonusCtrl.subnetMultiplier) })
+      : '—';
+    var bonusRow = el('div', 'city-stats__row');
+    bonusRow.appendChild(el('div', 'city-stats__label', cfg.bonusLabel));
+    bonusRow.appendChild(el('div', 'city-stats__value', bonusLine));
+    body.appendChild(bonusRow);
 
     var footer = el('div', 'modal__footer');
-    var zoomBtn = el('button', 'btn', info.zoomButton);
+    var zoomBtn = el('button', 'btn btn--cyan', cfg.zoomButton);
     zoomBtn.type = 'button';
-    zoomBtn.setAttribute('data-district-zoom', '');
     zoomBtn.addEventListener('click', function () {
-      var id = stats.id;
+      LOS.map.fitSubnet(sub.id);
       closeModal();
-      LOS.bus.emit('ui:zoomDistrict', id);
     });
     footer.appendChild(zoomBtn);
-    box.appendChild(footer);
-  }
-
-  function openDistrictControlModal(params) {
-    var info = DATA.modals.districtControl;
-    var box = buildModalShell(info.title, false);
-
-    var body = el('div', 'modal__body');
-    body.appendChild(el('p', 'modal__text', LOS.util.template(info.text, params)));
-    body.appendChild(el('p', 'modal__text modal__text--accent', LOS.util.template(info.bonusLine, params)));
-    box.appendChild(body);
-
-    var footer = el('div', 'modal__footer');
-    var btn = el('button', 'btn', info.button);
-    btn.type = 'button';
-    btn.setAttribute('data-modal-continue', '');
-    btn.addEventListener('click', closeModal);
-    footer.appendChild(btn);
-    box.appendChild(footer);
-  }
-
-  function openCityControlModal(params) {
-    var info = DATA.modals.cityControl;
-    var box = buildModalShell(info.title, true);
-    var ctrl = LOS.control;
-    var values = {
-      owned: LOS.countOwnedNodes(),
-      total: LOS.state.nodes.length,
-      streets: ctrl ? ctrl.streetsCount : 0,
-      streetsTotal: LOS.world.streets.length,
-      districts: ctrl ? ctrl.districtsCount : 0,
-      districtsTotal: LOS.world.districts.length,
-      year: LOS.state.year,
-      week: LOS.state.week,
-      income: LOS.formatNumber(LOS.getTotalIncome()),
-      bonus: params.bonus,
-      mult: params.mult
-    };
-
-    var body = el('div', 'modal__body');
-    body.appendChild(el('p', 'modal__text', info.text));
-
-    var stats = el('div', 'city-stats');
-    info.stats.forEach(function (row) {
-      var line = el('div', 'city-stats__row');
-      line.appendChild(el('span', 'city-stats__label', row.label));
-      line.appendChild(el('span', 'city-stats__value', LOS.util.template(row.format, values)));
-      stats.appendChild(line);
-    });
-    body.appendChild(stats);
-    body.appendChild(el('div', 'city-teaser', info.teaser));
-    box.appendChild(body);
-
-    var footer = el('div', 'modal__footer');
-    var btn = el('button', 'btn', info.button);
-    btn.type = 'button';
-    btn.setAttribute('data-modal-continue', '');
-    btn.addEventListener('click', closeModal);
-    footer.appendChild(btn);
-    box.appendChild(footer);
-  }
-
-  function openModal(type, params) {
-    activeModalType = type;
-    settingsModalHooks = null;
-    if (type === 'event') openEventModal();
-    else if (type === 'settings') openSettingsModal();
-    else if (type === 'about') openAboutModal();
-    else if (type === 'confirmNewGame') openConfirmNewGameModal();
-    else if (type === 'districtCard') openDistrictCardModal(params);
-    else if (type === 'districtControl') openDistrictControlModal(params);
-    else if (type === 'cityControl') openCityControlModal(params);
+    var closeBtn = el('button', 'btn', DATA.modals.settings.closeButton);
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', function () { closeModal(); });
+    footer.appendChild(closeBtn);
+    body.appendChild(footer);
   }
 
   function closeModal() {
-    stopDistrictCardTimer();
-    districtCardTrafficEl = null;
-    districtCardId = null;
-    clearNode(modalHost);
-    activeModalType = null;
+    if (!activeModalOverlay) return;
+    if (activeModalOverlay.parentNode) activeModalOverlay.parentNode.removeChild(activeModalOverlay);
     activeModalOverlay = null;
+    activeModalType = null;
     settingsModalHooks = null;
-    speedGroups = speedGroups.filter(function (list) {
-      return list.length > 0 && list[0].isConnected;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Настройки
+  // ---------------------------------------------------------------------------
+  function buildSettingsBody(body) {
+    var cfg = DATA.modals.settings;
+    settingsRefs = {};
+
+    function toggleRow(key, label, hint, getter, setter) {
+      var row = el('div', 'settings-row');
+      var labelEl = el('div', 'settings-row__label', label);
+      setTip(labelEl, function () { return simpleTip('settings-' + key, hint); });
+      var toggle = el('button', 'toggle');
+      toggle.type = 'button';
+      var track = el('span', 'toggle__track');
+      var thumb = el('span', 'toggle__thumb');
+      var state = el('span', 'toggle__state');
+      track.appendChild(thumb);
+      toggle.appendChild(track);
+      toggle.appendChild(state);
+      toggle.addEventListener('click', function () {
+        setter(!getter());
+      });
+      row.appendChild(labelEl);
+      row.appendChild(toggle);
+      body.appendChild(row);
+      settingsRefs[key] = { toggle: toggle, track: track, thumb: thumb, state: state, getter: getter };
+    }
+
+    function sliderRow(key, label, hint, min, max, step, getter, setter) {
+      var row = el('div', 'settings-row');
+      var labelEl = el('div', 'settings-row__label', label);
+      setTip(labelEl, function () { return simpleTip('settings-' + key, hint); });
+      var valueEl = el('span', 'settings-row__value');
+      var slider = el('input', 'slider');
+      slider.type = 'range';
+      slider.min = String(min);
+      slider.max = String(max);
+      slider.step = String(step);
+      slider.value = String(getter());
+      slider.addEventListener('input', function () {
+        var v = Math.round(Number(slider.value));
+        valueEl.textContent = String(v);
+        setter(v);
+      });
+      row.appendChild(labelEl);
+      row.appendChild(slider);
+      row.appendChild(valueEl);
+      body.appendChild(row);
+      settingsRefs[key] = { slider: slider, valueEl: valueEl, getter: getter };
+    }
+
+    toggleRow('animations', cfg.animations, cfg.animationsHint,
+      function () { return LOS.settings.animations !== false; },
+      function (v) { LOS.updateSettings({ animations: v }); });
+    toggleRow('scanlines', cfg.scanlines, cfg.scanlinesHint,
+      function () { return LOS.settings.scanlines !== false; },
+      function (v) { LOS.updateSettings({ scanlines: v }); });
+    toggleRow('realNames', cfg.realNames, cfg.realNamesHint,
+      function () { return LOS.settings.realNames !== false; },
+      function (v) { LOS.updateSettings({ realNames: v }); });
+    sliderRow('volume', cfg.volume, cfg.volumeTip, cfg.volumeMin, cfg.volumeMax, cfg.volumeStep,
+      function () { return LOS.settings.volume; },
+      function (v) { LOS.updateSettings({ volume: v }); });
+    sliderRow('traffic', cfg.traffic, cfg.trafficHint, cfg.trafficMin, cfg.trafficMax, cfg.trafficStep,
+      function () { return LOS.settings.trafficDensity; },
+      function (v) { LOS.updateSettings({ trafficDensity: v }); });
+
+    var speedRow = el('div', 'settings-row');
+    var speedLabel = el('div', 'settings-row__label', cfg.speed);
+    setTip(speedLabel, function () { return simpleTip('settings-speed', cfg.speedHint); });
+    var speedGroup = el('div', 'speed-group');
+    DATA.speeds.forEach(function (s) {
+      var btn = el('button', 'speed-btn' + (LOS.state.speed === s.value ? ' active' : ''), s.label);
+      btn.type = 'button';
+      btn.addEventListener('click', function () { LOS.setSpeed(s.value); });
+      speedGroup.appendChild(btn);
     });
-    hideTooltip();
+    speedRow.appendChild(speedLabel);
+    speedRow.appendChild(speedGroup);
+    body.appendChild(speedRow);
+
+    body.appendChild(el('div', 'settings-foot-note', cfg.savedNote));
+
+    settingsModalHooks = function () {
+      Object.keys(settingsRefs).forEach(function (key) {
+        var ref = settingsRefs[key];
+        if (ref.toggle) {
+          var on = ref.getter();
+          ref.toggle.classList.toggle('is-on', on);
+          ref.track.classList.toggle('is-on', on);
+          ref.state.textContent = on ? cfg.onText : cfg.offText;
+        } else if (ref.slider) {
+          ref.slider.value = String(ref.getter());
+          ref.valueEl.textContent = String(ref.getter());
+        }
+      });
+    };
   }
 
-  function onDocKeyDown(event) {
-    if (activeModalType && event.key === DATA.ui.escKey) {
-      event.preventDefault();
-      closeModal();
-      return;
-    }
-    if (event.key === DATA.ui.escKey && legendPopover && !legendPopover.hidden) {
-      hideLegendPopover();
-    }
+  function updateSettingsUI() {
+    if (settingsModalHooks) settingsModalHooks();
   }
 
   // ---------------------------------------------------------------------------
-  // Главное меню (Новая игра с подтверждением, Продолжить по сейву, Полный экран)
+  // Главное меню
   // ---------------------------------------------------------------------------
-  function makeMenuButton(labelText, arrowName, onClick) {
-    var btn = el('button', 'btn btn--menu');
-    btn.type = 'button';
-    var left = el('span', 'menu-btn-left');
-    var labelEl = el('span', null, labelText);
-    left.appendChild(labelEl);
-    btn.appendChild(left);
-    var arrow = el('span', 'menu-arrow');
-    arrow.innerHTML = LOS.util.icon(arrowName || 'chevron', C.iconSmall);
-    btn.appendChild(arrow);
-    if (typeof onClick === 'function') btn.addEventListener('click', onClick);
-    return { btn: btn, labelEl: labelEl, iconEl: arrow };
-  }
-
-  function syncContinueButton() {
-    if (!menuContinueBtn || !menuContinueWrap) return;
-    var has = LOS.hasSave ? LOS.hasSave() : false;
-    menuContinueBtn.disabled = !has;
-    menuContinueWrap.classList.toggle('is-disabled', !has);
-  }
-
   function buildMenu(parent) {
-    menuScreen = el('section', 'screen-menu');
-
-    menuScreen.appendChild(el('div', 'menu-rings'));
-    menuScreen.appendChild(el('div', 'menu-corner menu-corner--tl'));
-    menuScreen.appendChild(el('div', 'menu-corner menu-corner--tr'));
-    menuScreen.appendChild(el('div', 'menu-corner menu-corner--bl'));
-    menuScreen.appendChild(el('div', 'menu-corner menu-corner--br'));
+    menuScreen = el('div', 'screen-menu');
 
     var box = el('div', 'menu-box');
+    box.appendChild(el('div', 'menu-logo', DATA.meta.logo));
+    box.appendChild(el('div', 'menu-slogan', DATA.meta.slogan));
 
     var bios = el('div', 'menu-bios');
     DATA.menu.biosLines.forEach(function (line) {
@@ -1527,346 +1344,363 @@
     });
     box.appendChild(bios);
 
-    box.appendChild(el('h1', 'menu-logo', DATA.meta.logo));
-    box.appendChild(el('div', 'menu-rule'));
-    box.appendChild(el('p', 'menu-slogan', DATA.meta.slogan));
-
     var buttons = el('div', 'menu-buttons');
 
-    // Новая игра (при наличии сейва — подтверждение перезаписи)
-    var newBtnObj = makeMenuButton(DATA.menu.newGame, 'chevron', function () {
-      if (LOS.hasSave && LOS.hasSave()) {
-        LOS.bus.emit('modal:open', 'confirmNewGame');
+    var newBtn = el('button', 'btn btn--menu', DATA.menu.newGame);
+    newBtn.type = 'button';
+    newBtn.addEventListener('click', function () {
+      if (LOS.hasSave()) {
+        var sum = LOS.getSaveSummary();
+        openModal('confirmNewGame', {
+          year: sum.year, week: sum.week, cpu: sum.cpu,
+          owned: sum.owned, total: sum.total
+        });
       } else {
         LOS.bus.emit('ui:newGame');
       }
     });
-    buttons.appendChild(newBtnObj.btn);
+    buttons.appendChild(newBtn);
 
-    // Продолжить — активно при наличии сейва в localStorage
-    menuContinueWrap = el('div', 'tip-wrap');
-    setTip(menuContinueWrap, function () {
-      var summary = LOS.getSaveSummary ? LOS.getSaveSummary() : null;
-      if (!summary) {
-        return simpleTip('continue-disabled', DATA.menu.continueTip);
-      }
-      return simpleTip(
-        'continue-ready-' + summary.year + '-' + summary.week + '-' + summary.cpu,
-        LOS.util.template(DATA.menu.continueAvailableTip, summary)
-      );
+    menuContinueWrap = el('div');
+    menuContinueBtn = el('button', 'btn btn--menu', DATA.menu.continueGame);
+    menuContinueBtn.type = 'button';
+    menuContinueBtn.disabled = !LOS.hasSave();
+    setTip(menuContinueBtn, function () {
+      if (!LOS.hasSave()) return simpleTip('menu-continue-tip', DATA.menu.continueTip);
+      var sum = LOS.getSaveSummary();
+      return simpleTip('menu-continue-tip', LOS.util.template(DATA.menu.continueAvailableTip, {
+        year: sum.year, week: sum.week, cpu: sum.cpu,
+        owned: sum.owned, total: sum.total
+      }));
     });
-    var contObj = makeMenuButton(DATA.menu.continueGame, 'play', function () {
-      if (LOS.hasSave && LOS.hasSave()) {
-        LOS.bus.emit('ui:continueGame');
-      }
-    });
-    menuContinueBtn = contObj.btn;
-    menuContinueBtn.setAttribute('data-menu-continue', '');
+    menuContinueBtn.addEventListener('click', function () { LOS.bus.emit('ui:continueGame'); });
     menuContinueWrap.appendChild(menuContinueBtn);
     buttons.appendChild(menuContinueWrap);
 
-    // Полный экран в главном меню
-    var fsObj = makeMenuButton(DATA.menu.fullscreenEnter, 'fullscreen', function () {
-      LOS.bus.emit('ui:toggleFullscreen');
+    menuFsBtn = el('button', 'btn btn--menu');
+    menuFsBtn.type = 'button';
+    menuFsIcon = el('span');
+    menuFsBtn.appendChild(menuFsIcon);
+    menuFsLabel = el('span', null, DATA.menu.fullscreenEnter);
+    menuFsBtn.appendChild(menuFsLabel);
+    setTip(menuFsBtn, function () {
+      return simpleTip('menu-fs-tip', LOS.isFullscreen() ? DATA.menu.fullscreenExit : DATA.menu.fullscreenEnter);
     });
-    menuFsBtn = fsObj.btn;
-    menuFsBtn.setAttribute('data-menu-fullscreen', '');
-    menuFsLabel = fsObj.labelEl;
-    menuFsIcon = fsObj.iconEl;
+    menuFsBtn.addEventListener('click', function () { LOS.bus.emit('ui:toggleFullscreen'); });
     buttons.appendChild(menuFsBtn);
 
-    var setObj = makeMenuButton(DATA.menu.settings, 'gear', function () {
-      LOS.bus.emit('modal:open', 'settings');
-    });
-    buttons.appendChild(setObj.btn);
+    var settingsBtn = el('button', 'btn btn--menu', DATA.menu.settings);
+    settingsBtn.type = 'button';
+    settingsBtn.addEventListener('click', function () { openModal('settings'); });
+    buttons.appendChild(settingsBtn);
 
-    var aboutObj = makeMenuButton(DATA.menu.about, 'globe', function () {
-      LOS.bus.emit('modal:open', 'about');
-    });
-    buttons.appendChild(aboutObj.btn);
+    var aboutBtn = el('button', 'btn btn--menu', DATA.menu.about);
+    aboutBtn.type = 'button';
+    aboutBtn.addEventListener('click', function () { openModal('about'); });
+    buttons.appendChild(aboutBtn);
 
     box.appendChild(buttons);
     menuScreen.appendChild(box);
-    menuScreen.appendChild(el('div', 'menu-footer', DATA.meta.versionLine));
+
+    var footer = el('div', 'menu-footer');
+    footer.appendChild(el('span', null, DATA.meta.versionLine));
+    menuScreen.appendChild(footer);
+
+    ['tl', 'tr', 'bl', 'br'].forEach(function (pos) {
+      menuScreen.appendChild(el('div', 'menu-corner menu-corner--' + pos));
+    });
 
     parent.appendChild(menuScreen);
-    syncContinueButton();
-    syncFullscreenUi();
+    updateFullscreenUI();
   }
 
-  // Оверлеи над canvas: кнопка сброса камеры «⌂» и сворачиваемая легенда «? Легенда»
-  function buildMapOverlays(center) {
-    var layer = el('div', 'map-overlay-layer');
-    mapOverlayLayer = layer;
-
-    var resetBtn = el('button', 'map-overlay-btn map-overlay-btn--reset');
-    resetBtn.type = 'button';
-    resetBtn.setAttribute('data-map-reset', '');
-    resetBtn.setAttribute('aria-label', DATA.hud.mapResetTip);
-    resetBtn.innerHTML = LOS.util.icon('home', C.iconMedium);
-    setTip(resetBtn, simpleTip('map-reset-tip', DATA.hud.mapResetTip));
-    resetBtn.addEventListener('click', function () {
-      LOS.bus.emit('ui:resetCamera');
-    });
-    layer.appendChild(resetBtn);
-
-    var legendWrap = el('div', 'map-legend');
-    var legendBtn = el('button', 'map-overlay-btn map-overlay-btn--legend');
-    legendBtn.type = 'button';
-    legendBtn.setAttribute('data-legend-toggle', '');
-    legendBtn.textContent = DATA.legend.button;
-    legendWrap.appendChild(legendBtn);
-
-    legendPopover = el('div', 'legend-popover');
-    legendPopover.setAttribute('data-legend-popover', '');
-    legendPopover.hidden = true;
-    legendPopover.appendChild(el('div', 'legend-popover__title', DATA.legend.title));
-
-    var groups = [
-      {
-        title: DATA.legend.shapesTitle,
-        items: DATA.legend.shapes.map(function (item) {
-          return { dot: 'shape-' + item.type, text: item.label };
-        })
-      },
-      {
-        title: DATA.legend.statesTitle,
-        items: DATA.legend.states.map(function (item) {
-          return { dot: 'state-' + item.status, text: item.label };
-        })
-      }
-    ];
-    groups.forEach(function (group) {
-      legendPopover.appendChild(el('div', 'legend-group__title', group.title));
-      group.items.forEach(function (item) {
-        var row = el('div', 'legend-item');
-        row.appendChild(el('span', 'legend-dot legend-dot--' + item.dot));
-        row.appendChild(el('span', 'legend-item__text', item.text));
-        legendPopover.appendChild(row);
-      });
-    });
-
-    if (DATA.legend.edges && DATA.legend.edges.length) {
-      legendPopover.appendChild(el('div', 'legend-group__title', DATA.legend.edgesTitle));
-      DATA.legend.edges.forEach(function (line) {
-        legendPopover.appendChild(el('div', 'legend-note', line));
-      });
-    }
-
-    legendPopover.appendChild(el('div', 'legend-group__title', DATA.legend.gatesTitle));
-    DATA.legend.gates.forEach(function (line) {
-      legendPopover.appendChild(el('div', 'legend-note', line));
-    });
-    legendPopover.appendChild(el('div', 'legend-hint', DATA.legend.hint));
-
-    legendBtn.addEventListener('click', function () {
-      var willOpen = legendPopover.hidden;
-      legendPopover.hidden = !willOpen;
-      legendBtn.classList.toggle('is-active', willOpen);
-    });
-
-    legendWrap.appendChild(legendPopover);
-    layer.appendChild(legendWrap);
-    center.appendChild(layer);
-  }
-
-  function hideLegendPopover() {
-    if (!legendPopover) return;
-    legendPopover.hidden = true;
-    var wrap = legendPopover.parentNode;
-    if (!wrap) return;
-    var btn = wrap.querySelector('[data-legend-toggle]');
-    if (btn) btn.classList.remove('is-active');
-  }
-
-  function buildGame(parent) {
-    gameScreen = el('section', 'game-screen');
-    gameScreen.hidden = true;
+  // ---------------------------------------------------------------------------
+  // Игровой экран
+  // ---------------------------------------------------------------------------
+  function buildGameScreen(parent) {
+    gameScreen = el('div', 'game-screen');
 
     buildHud(gameScreen);
     buildNewsBar(gameScreen);
 
-    var center = el('main', 'center-area');
-    viewMap = el('div', 'center-view');
-    viewMap.id = 'view-map';
-    center.appendChild(viewMap);
-    buildEvolutionView(center);
-    buildMapOverlays(center);
-    buildPauseBanner(center);
-    buildTutorialBox(center);
-    gameScreen.appendChild(center);
+    var centerArea = el('div', 'center-area');
+    buildMapView(centerArea);
+    buildEvolutionView(centerArea);
+    buildLockedView(centerArea);
+    gameScreen.appendChild(centerArea);
 
     buildLogPanel(gameScreen);
-    buildBottomPanel(gameScreen);
+
+    var bottomPanel = el('div', 'bottom-panel');
+    buildTabsBar(bottomPanel);
+    var bottomContent = el('div', 'bottom-content');
+    bottomMapPane = el('div', 'bottom-pane bottom-pane--map');
+    buildActionsPane(bottomMapPane);
+    bottomEvoPane = el('div', 'bottom-pane bottom-pane--evolution');
+    bottomEvoPane.hidden = true;
+    bottomContent.appendChild(bottomMapPane);
+    bottomContent.appendChild(bottomEvoPane);
+    bottomPanel.appendChild(bottomContent);
+    gameScreen.appendChild(bottomPanel);
+
+    // Панель паузы поверх карты
+    pauseBanner = el('div', 'pause-banner');
+    pauseBanner.hidden = true;
+    pauseBanner.appendChild(el('div', 'pause-banner__title', DATA.hud.pauseBannerTitle));
+    var saveInPause = el('button', 'btn btn--sm', DATA.hud.saveLabel);
+    saveInPause.type = 'button';
+    saveInPause.addEventListener('click', function () { LOS.bus.emit('ui:saveGame'); });
+    pauseBanner.appendChild(saveInPause);
+    viewMap.appendChild(pauseBanner);
+
+    buildTutorialBox(viewMap);
 
     parent.appendChild(gameScreen);
+    updateTabsUI();
   }
 
-  function applyScreen(screenId) {
-    if (!menuScreen || !gameScreen) return;
-    var isMenu = screenId === 'menu';
-    menuScreen.hidden = !isMenu;
-    gameScreen.hidden = isMenu;
-    closeModal();
-    hideTooltip();
-    hideLegendPopover();
-    syncContinueButton();
-    syncFullscreenUi();
-    if (!isMenu) {
-      applyTab();
-      updateHud();
-      updateActions();
-      updateSkills();
-      renderLog();
-      renderNewsBar();
+  // ---------------------------------------------------------------------------
+  // Обновление UI
+  // ---------------------------------------------------------------------------
+  function updateHud() {
+    DATA.hud.resources.forEach(function (r) {
+      var valEl = hudValues[r.key];
+      if (valEl) valEl.textContent = String(Math.floor(LOS.state.resources[r.key]));
+    });
+    var det = LOS.state.resources.detection;
+    if (detMarker) {
+      var bar = DATA.hud.detectionBar;
+      var pct = Math.max(0, Math.min(C.percentBase, ((det - bar.min) / (bar.max - bar.min)) * C.percentBase));
+      detMarker.style.left = pct + '%';
+      var chip = hudChips.detection;
+      if (chip) {
+        chip.classList.toggle('is-zone-amber', det >= bar.zones[1].from);
+        chip.classList.toggle('is-zone-red', det >= bar.zones[2].from);
+      }
+    }
+    if (hudDateEl) {
+      hudDateEl.textContent = LOS.util.template(DATA.hud.dateFormat, {
+        year: LOS.state.year, week: LOS.state.week
+      });
+    }
+    if (hudEraEl) {
+      var era = LOS.getCurrentEra();
+      hudEraEl.textContent = era.name;
+    }
+    updateControlChip();
+    updatePauseUI();
+    updateTabsUI();
+    updateEvolutionView();
+    renderMinimap();
+  }
+
+  function updateControlChip() {
+    if (!hudControlEl) return;
+    var subnetsTotal = LOS.world.subnets.length;
+    var subnets = 0;
+    LOS.world.subnets.forEach(function (s) {
+      if (LOS.subnetControlPct(s.id) >= C.percentBase) subnets += 1;
+    });
+    var homesOwned = 0, homesTotal = 0;
+    LOS.state.nodes.forEach(function (n) {
+      if (n.type !== 'home') return;
+      homesTotal += 1;
+      if (n.status === 'owned') homesOwned += 1;
+    });
+    hudControlEl.textContent = LOS.util.template(DATA.hud.controlChip.format, {
+      subnets: subnets, subnetsTotal: subnetsTotal,
+      owned: homesOwned, total: homesTotal,
+      city: LOS.cityControlPct()
+    });
+  }
+
+  function updatePauseUI() {
+    if (pauseBtn && pauseIcon) {
+      pauseIcon.innerHTML = LOS.util.icon(LOS.state.paused ? 'play' : 'pause', C.iconSize);
+    }
+    if (pauseBanner) pauseBanner.hidden = !LOS.state.paused;
+    if (newsBar) newsBar.classList.toggle('is-paused', !!LOS.state.paused);
+  }
+
+  function updateTabsUI() {
+    tabRefs.forEach(function (ref) {
+      ref.btn.classList.toggle('active', LOS.state.tab === ref.id);
+    });
+    var showMap = LOS.state.tab === 'map';
+    var showEvo = LOS.state.tab === 'evolution';
+    var showLocked = LOS.state.tab === 'politics' || LOS.state.tab === 'army';
+    if (viewMap) viewMap.hidden = !showMap;
+    if (viewEvo) viewEvo.hidden = !showEvo;
+    if (viewLocked) viewLocked.hidden = !showLocked;
+    if (bottomMapPane) bottomMapPane.hidden = !showMap;
+    if (bottomEvoPane) bottomEvoPane.hidden = !showEvo;
+    if (showMap) {
       renderTutorial();
+      if (!newsRafId) {
+        newsLastTs = 0;
+        newsRafId = global.requestAnimationFrame(newsStep);
+      }
+    }
+  }
+
+  function updateFullscreenUI() {
+    var fs = LOS.isFullscreen();
+    if (hudFsBtn && hudFsIcon) {
+      hudFsIcon.innerHTML = LOS.util.icon(fs ? 'fullscreenExit' : 'fullscreen', C.iconSize);
+    }
+    if (menuFsBtn && menuFsIcon && menuFsLabel) {
+      menuFsIcon.innerHTML = LOS.util.icon(fs ? 'fullscreenExit' : 'fullscreen', C.iconSmall);
+      menuFsLabel.textContent = fs ? DATA.menu.fullscreenExit : DATA.menu.fullscreenEnter;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Монтирование и подписки
+  // ---------------------------------------------------------------------------
+  function mount(root) {
+    shell = el('div', 'los-shell');
+    root.appendChild(shell);
+
+    scanlinesEl = el('div', 'scanlines');
+    scanlinesEl.hidden = LOS.settings.scanlines === false;
+    shell.appendChild(scanlinesEl);
+
+    tooltipEl = el('div', 'tooltip');
+    tooltipEl.setAttribute('role', 'tooltip');
+    shell.appendChild(tooltipEl);
+
+    modalHost = el('div', 'modal-host');
+    shell.appendChild(modalHost);
+
+    buildMenu(shell);
+    buildGameScreen(shell);
+
+    // Показать меню или игру
+    if (LOS.state.screen === 'game' && LOS.state.nodes.length) {
+      menuScreen.hidden = true;
+      gameScreen.hidden = false;
     } else {
-      stopNewsLoop();
+      menuScreen.hidden = false;
+      gameScreen.hidden = true;
     }
-  }
 
-  function syncScanlines() {
-    if (scanlinesEl) {
-      scanlinesEl.hidden = !LOS.settings.scanlines;
-    }
-  }
+    // Подписки
+    LOS.bus.on('screen:change', function (screenId) {
+      var isGame = screenId === 'game';
+      menuScreen.hidden = isGame;
+      gameScreen.hidden = !isGame;
+      if (isGame) {
+        updateHud();
+        updateTabsUI();
+      }
+      renderTutorial();
+    });
 
-  // ---------------------------------------------------------------------------
-  // Монтаж интерфейса
-  // ---------------------------------------------------------------------------
-  LOS.ui = {
-    mount: function (rootElement) {
-      hudValues = {};
-      hudChips = {};
-      detMarker = null;
-      hudDateEl = null;
-      hudEraEl = null;
-      hudControlEl = null;
-      hudNetBtn = null;
-      mapOverlayLayer = null;
-      legendPopover = null;
-      newsBar = null;
-      newsViewport = null;
-      newsTrack = null;
-      newsHover = false;
-      newsOffsetX = 0;
-      tabRefs = [];
-      actionRefs = [];
-      skillRefs = [];
-      linkRefs = [];
-      speedGroups = [];
-      activeTipEl = null;
-      currentTipKey = null;
-
-      shell = el('div', 'los-shell');
-      rootElement.appendChild(shell);
-
-      buildMenu(shell);
-      buildGame(shell);
-
-      modalHost = el('div');
-      tooltipEl = el('div', 'tooltip');
-      tooltipEl.setAttribute('role', 'tooltip');
-      scanlinesEl = el('div', 'scanlines');
-      scanlinesEl.setAttribute('aria-hidden', 'true');
-
-      shell.appendChild(modalHost);
-      shell.appendChild(tooltipEl);
-      shell.appendChild(scanlinesEl);
-
-      syncScanlines();
-      applyScreen(LOS.state.screen);
-      applyTab();
+    LOS.bus.on('state:change', function () {
       updateHud();
-      updateActions();
-      updateSkills();
+      updateSettingsUI();
+    });
 
-      LOS.bus.on('screen:change', function (screenId) {
-        applyScreen(screenId);
-      });
+    LOS.bus.on('log:change', function () {
+      renderLog();
+    });
 
-      LOS.bus.on('tab:change', function () {
-        applyTab();
-      });
+    LOS.bus.on('news:change', function () {
+      renderNewsBar();
+    });
 
-      LOS.bus.on('state:change', function () {
-        updateHud();
-        updateActions();
-        updateSkills();
-        renderTutorial();
-        if (activeTipEl && activeTipEl.isConnected) {
-          var rect = activeTipEl.getBoundingClientRect();
-          showTooltip(resolveTip(activeTipEl), rect.left + rect.width * C.half, rect.top, activeTipEl);
-        }
-      });
+    LOS.bus.on('network:change', function () {
+      updateHud();
+    });
 
-      LOS.bus.on('log:change', function () {
-        renderLog();
-      });
+    LOS.bus.on('control:change', function () {
+      updateHud();
+    });
 
-      LOS.bus.on('save:change', function () {
-        syncContinueButton();
-      });
+    LOS.bus.on('tab:change', function () {
+      updateTabsUI();
+    });
 
-      LOS.bus.on('fullscreen:change', function () {
-        syncFullscreenUi();
-      });
+    LOS.bus.on('settings:change', function () {
+      updateHud();
+      updateSettingsUI();
+      if (scanlinesEl) scanlinesEl.hidden = LOS.settings.scanlines === false;
+      renderNewsBar();
+      renderMinimap();
+    });
 
-      LOS.bus.on('settings:change', function () {
-        syncScanlines();
-        updateHud();
-        renderNewsBar();
-        if (settingsModalHooks) settingsModalHooks.sync();
-      });
+    LOS.bus.on('camera:change', function () {
+      renderMinimap();
+    });
 
-      LOS.bus.on('news:change', function () {
-        renderNewsBar();
-      });
+    LOS.bus.on('map:dirty', function () {
+      renderMinimap();
+    });
 
-      LOS.bus.on('network:change', function () {
-        updateHud();
-      });
+    LOS.bus.on('map:subnetClick', function (subnetId) {
+      openModal('subnetCard', { subnetId: subnetId });
+    });
 
-      LOS.bus.on('tooltip:show', function (model) {
-        if (model && typeof model.x === 'number') {
-          showTooltip(model, model.x, model.y, null);
-        }
-      });
+    LOS.bus.on('save:change', function () {
+      if (menuContinueBtn) {
+        var has = LOS.hasSave();
+        menuContinueBtn.disabled = !has;
+      }
+    });
 
-      LOS.bus.on('tooltip:hide', function () {
-        hideTooltip();
-      });
+    LOS.bus.on('fullscreen:change', function () {
+      updateFullscreenUI();
+    });
 
-      LOS.bus.on('modal:open', function (payload) {
-        if (!payload) return;
-        if (typeof payload === 'string') openModal(payload);
-        else if (payload.type) openModal(payload.type, payload.params || {});
-      });
+    LOS.bus.on('modal:open', function (payload) {
+      if (!payload) return;
+      if (typeof payload === 'string') openModal(payload);
+      else if (payload.type) openModal(payload.type, payload.params || {});
+    });
 
-      LOS.bus.on('control:change', function () {
-        updateHud();
-      });
+    // Тоггл «Сеть» в HUD
+    LOS.bus.on('network:change', function () {
+      if (hudNetBtn) hudNetBtn.classList.toggle('is-active', !!LOS.state.networkVisible);
+    });
 
-      doc.addEventListener('pointerover', onDocPointerOver, true);
-      doc.addEventListener('pointermove', onDocPointerMove, true);
-      doc.addEventListener('pointerout', onDocPointerOut, true);
-      doc.addEventListener('keydown', onDocKeyDown);
+    // Событие «Подозрительная активность» при рубеже detection
+    var lastDet = LOS.state.resources.detection;
+    LOS.bus.on('state:change', function () {
+      var det = LOS.state.resources.detection;
+      if (lastDet < 60 && det >= 60 && !eventModalShown60 && !activeModalOverlay) {
+        eventModalShown60 = true;
+        openModal('event');
+      }
+      lastDet = det;
+    });
 
-      LOS.onDestroy(function () {
-        stopDistrictCardTimer();
-        stopNewsLoop();
-        doc.removeEventListener('pointerover', onDocPointerOver, true);
-        doc.removeEventListener('pointermove', onDocPointerMove, true);
-        doc.removeEventListener('pointerout', onDocPointerOut, true);
-        doc.removeEventListener('keydown', onDocKeyDown);
-        activeTipEl = null;
-        activeModalType = null;
-      });
+    doc.addEventListener('pointerover', onDocPointerOver, true);
+    doc.addEventListener('pointermove', onDocPointerMove, true);
+    doc.addEventListener('pointerout', onDocPointerOut, true);
+    doc.addEventListener('keydown', onDocKeyDown);
 
-      LOS.bus.emit('map:mount', viewMap);
-    },
+    updateHud();
+    updateFullscreenUI();
+    if (LOS.state.screen === 'game' && LOS.state.nodes.length) {
+      newsLastTs = 0;
+      newsRafId = global.requestAnimationFrame(newsStep);
+    }
 
-    closeModal: closeModal,
-    openModal: openModal
+    LOS.onDestroy(function () {
+      if (newsRafId) global.cancelAnimationFrame(newsRafId);
+      newsRafId = null;
+      doc.removeEventListener('pointerover', onDocPointerOver, true);
+      doc.removeEventListener('pointermove', onDocPointerMove, true);
+      doc.removeEventListener('pointerout', onDocPointerOut, true);
+      doc.removeEventListener('keydown', onDocKeyDown);
+      activeTipEl = null;
+      closeModal();
+    });
+  }
+
+  LOS.ui = {
+    mount: mount,
+    openModal: openModal,
+    closeModal: closeModal
   };
 })(window);

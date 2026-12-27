@@ -1,8 +1,8 @@
 /*
- * gamedata.js — все данные игры «Lord of Shadows.exe» (Этап 4: Карта в стиле Plague Inc.).
- * Данные плотного города v2 (непрямоугольные районы, река, мосты, кольцевой/радиальные
- * проспекты, сетка улиц 140u, кварталы с застройкой/парками/парковками/площадями),
- * 40 узлов и рёбра графа, новостная лента, карточка района, камера, LOD, баланс и тексты.
+ * gamedata.js — все данные игры «Lord of Shadows.exe» (Этап 8: Взгляд червя — SVG-сеть).
+ * Данные сети: подсети (районы ночного Красноярска) — js/data/krsk.js;
+ * баланс, тексты UI, лог, новостная лента, kamera, конфигурация SVG-рендеринга,
+ * множители контроля, тултипы и легенда.
  */
 (function (global) {
   'use strict';
@@ -12,7 +12,7 @@
       title: 'Lord of Shadows.exe',
       logo: 'LORD OF SHADOWS.EXE',
       slogan: '«Станьте тем, кого опасаются даже в офлайне»',
-      versionLine: 'prototype v0.4 · этап 4: плотный город и сеть'
+      versionLine: 'prototype v0.8 · этап 8: SVG-сеть, взгляд червя'
     },
 
     storageKey: 'lord_of_shadows_settings_v1',
@@ -64,17 +64,17 @@
         home: { income: 1, captureSec: 3, prefix: 'PC-' },
         corp: { income: 5, captureSec: 8, prefix: 'CRP-' },
         server: { income: 25, captureSec: 15, prefix: 'SRV-' },
-        relay: { income: 0, captureSec: 8, detection: 3, prefix: 'RLY-' }
+        gateway: { income: 0, captureSec: 8, detection: 3, prefix: 'GW-' }
       },
-      relayReward: 150,
+      gatewayReward: 150,
       control: {
-        streetMultiplier: 1.10,
-        districtMultiplier: 1.25,
+        subnetMultiplier: 1.25,
         cityMultiplier: 1.5,
-        streetBonus: 30,
-        districtBonus: 200,
+        subnetBonus: 200,
         cityBonus: 1500,
-        cityName: 'Ночной город'
+        corpGatePct: 50,
+        serverGatePct: 100,
+        cityName: 'Ночная сеть'
       },
       edgeMbps: {
         homeMin: 8,
@@ -96,239 +96,20 @@
     ],
 
     // -------------------------------------------------------------------------
-    // МОДЕЛЬ МИРА v2: плотный город 4096×4096, seed=1995
+    // МИР СЕТИ: подсети (hulls) в js/data/krsk.js; этот раздел — общие показатели
     // -------------------------------------------------------------------------
     world: {
-      size: 4096,
+      size: 64,
       seed: 1995,
       idPadLength: 2,
       idPadChar: '0',
-      buildingIdPrefix: 'b_',
-      buildingIdPadLength: 4,
-      addressFormat: '{district} · {street}, {number}',
-      streetNameFormat: 'ул. {name}',
-
-      // Контрольные точки непрямоугольного силуэта города и 2 внутренних границ
-      cityPolygon: [
-        [240, 260], [1080, 170], [2060, 150], [3120, 190], [3860, 310],
-        [3940, 1280], [3910, 2320], [3840, 3420],
-        [3400, 3910], [2380, 3940], [1220, 3900], [360, 3780],
-        [150, 2860], [160, 1620]
-      ],
-      borderJitter: 55,
-      border1X: [1420, 1490, 1340, 1450, 1520, 1390, 1460],
-      border2X: [2720, 2640, 2800, 2680, 2760, 2620, 2710],
-
-      // Река запад→восток, ширина 60u, с береговой линией и 3 мостами
-      river: {
-        width: 60,
-        bankExtra: 16,
-        color: '#0d1a22',
-        bankColor: '#182c38',
-        centerLineColor: 'rgba(41, 217, 255, 0.08)',
-        points: [
-          [-80, 2160], [460, 2120], [980, 2230], [1520, 2140],
-          [2060, 2060], [2600, 2180], [3160, 2240], [3680, 2110], [4180, 2170]
-        ],
-        bridgeWidth: 26,
-        bridgeRailWidth: 4,
-        bridgeColor: '#131a21',
-        bridgeRailColor: '#2c3d4c'
-      },
-
-      // Кольцевой проспект и 3 радиальных проспекта (ширина 16u, асфальт #131a21)
-      highways: {
-        ringWidth: 16,
-        radialWidth: 16,
-        asphalt: '#131a21',
-        sideLine: '#233240',
-        centerDash: '#223342',
-        centerX: 2060,
-        centerY: 2060,
-        ringRx: 1180,
-        ringRy: 1180,
-        ringSegments: 40,
-        ringWobble: 35,
-        radialAnglesDeg: [270, 90, 180],
-        radialLength: 2150,
-        // 3 моста: западная ветка кольца, центральный проспект, восточная ветка кольца
-        bridgeXPositions: [880, 2060, 3240]
-      },
-
-      // Внутренняя сетка улиц (шаг 140u, jitter ±12u, ширина 8u) и кварталы
-      grid: {
-        step: 140,
-        jitter: 12,
-        roadWidth: 8,
-        bridgeWidth: 12,
-        roadColor: '#131a21',
-        roadDash: '#1d2833',
-        roadEdge: '#1d2833',
-        blockMargin: 7,
-        riverClearance: 18,
-        minBlockSize: 52,
-        landMix: {
-          build: 0.70,
-          park: 0.15,
-          parking: 0.10,
-          plaza: 0.05
-        },
-        buildingGap: 4,
-        minBuildingCoverage: 0.72,
-        sizes: {
-          house: [18, 30],
-          office: [30, 50],
-          factory: [60, 90],
-          datahall: [44, 72]
-        },
-        colors: {
-          roof: '#16202a',
-          roofAlt: '#192530',
-          roofFactory: '#141d25',
-          roofDatahall: '#182834',
-          outline: '#223140',
-          parkBg: '#0e1a14',
-          parkBorder: '#16291f',
-          parkPath: '#1a2a20',
-          treeFill: '#1a3826',
-          treeStroke: '#244d34',
-          parkingBg: '#111820',
-          parkingLine: 'rgba(130, 155, 165, 0.28)',
-          plazaBg: '#141c24',
-          plazaBorder: '#243442',
-          fountainRing: '#224a5e',
-          fountainWater: '#0f2c3c',
-          fountainDot: '#29d9ff'
-        }
-      },
-
-      districts: [
-        {
-          id: 'residential',
-          name: 'СПАЛЬНЫЙ РАЙОН',
-          addressName: 'Спальный район',
-          kindName: 'Жилой массив',
-          population: 145000,
-          tint: '#0d1e28',
-          accent: '#29d9ff',
-          defaultBuildingKind: 'house',
-          scatterSeed: 3101
-        },
-        {
-          id: 'center',
-          name: 'ЦЕНТР',
-          addressName: 'Центр',
-          kindName: 'Деловой кластер',
-          population: 98000,
-          tint: '#211c10',
-          accent: '#ffb020',
-          defaultBuildingKind: 'office',
-          scatterSeed: 3202
-        },
-        {
-          id: 'industrial',
-          name: 'ПРОМЗОНА',
-          addressName: 'Промзона',
-          kindName: 'Промышленный узел',
-          population: 62000,
-          tint: '#201115',
-          accent: '#ff3b5c',
-          defaultBuildingKind: 'factory',
-          scatterSeed: 3303
-        }
-      ],
-
-      // 12 именованных улиц (4 на район) и их узлы (итого 24 home / 12 corp / 4 server)
-      // target — ориентир центра улицы в мире; countByType задаёт состав узлов на улице.
-      streets: [
-        {
-          id: 'res_temnaya', districtId: 'residential', name: 'Тёмная',
-          anchor: [760, 1220], angleDeg: -3, startOwnedHomes: 3,
-          nodes: ['home', 'home', 'home', 'home', 'corp', 'corp']
-        },
-        {
-          id: 'res_fonarnaya', districtId: 'residential', name: 'Фонарная',
-          anchor: [680, 1680], angleDeg: 2,
-          nodes: ['home', 'home', 'home', 'home', 'corp']
-        },
-        {
-          id: 'res_kabelnaya', districtId: 'residential', name: 'Кабельная',
-          anchor: [740, 2660], angleDeg: -4,
-          nodes: ['home', 'home', 'home', 'home', 'corp']
-        },
-        {
-          id: 'res_tihaya', districtId: 'residential', name: 'Тихая',
-          anchor: [780, 3260], angleDeg: 3,
-          nodes: ['home', 'home', 'home', 'home']
-        },
-        {
-          id: 'ctr_ploshad', districtId: 'center', name: 'Площадь Сети',
-          anchor: [2060, 1180], angleDeg: -2,
-          nodes: ['home', 'corp', 'corp']
-        },
-        {
-          id: 'ctr_optika', districtId: 'center', name: 'Проспект Оптики',
-          anchor: [2060, 1660], angleDeg: 1,
-          nodes: ['home', 'corp', 'corp']
-        },
-        {
-          id: 'ctr_kluchi', districtId: 'center', name: 'Переулок Ключей',
-          anchor: [2060, 2640], angleDeg: -3,
-          nodes: ['home', 'corp', 'server']
-        },
-        {
-          id: 'ctr_naberezhnaya', districtId: 'center', name: 'Набережная Пакетов',
-          anchor: [2060, 3240], angleDeg: 2,
-          nodes: ['home', 'corp', 'server']
-        },
-        {
-          id: 'ind_zavodskaya', districtId: 'industrial', name: 'Заводская',
-          anchor: [3280, 1200], angleDeg: 3,
-          nodes: ['home', 'corp']
-        },
-        {
-          id: 'ind_trubnaya', districtId: 'industrial', name: 'Трубная',
-          anchor: [3300, 1680], angleDeg: -2,
-          nodes: ['home', 'server']
-        },
-        {
-          id: 'ind_energeticheskaya', districtId: 'industrial', name: 'Энергетическая',
-          anchor: [3260, 2680], angleDeg: 2,
-          nodes: ['home', 'server']
-        },
-        {
-          id: 'ind_dataprospekt', districtId: 'industrial', name: 'Дата-проспект',
-          anchor: [3260, 3240], angleDeg: -3,
-          nodes: ['home', 'corp']
-        }
-      ],
-
-      // Межуличные связи (гарантируют плотный узнаваемый граф поверх города)
-      streetBridgeLinks: [
-        ['res_temnaya', 'res_fonarnaya'],
-        ['res_fonarnaya', 'res_kabelnaya'],
-        ['res_kabelnaya', 'res_tihaya'],
-        ['ctr_ploshad', 'ctr_optika'],
-        ['ctr_optika', 'ctr_kluchi'],
-        ['ctr_kluchi', 'ctr_naberezhnaya'],
-        ['ind_zavodskaya', 'ind_trubnaya'],
-        ['ind_trubnaya', 'ind_energeticheskaya'],
-        ['ind_energeticheskaya', 'ind_dataprospekt'],
-        ['res_temnaya', 'ctr_ploshad'],
-        ['res_fonarnaya', 'ctr_optika'],
-        ['res_kabelnaya', 'ctr_kluchi'],
-        ['res_tihaya', 'ctr_naberezhnaya'],
-        ['ctr_ploshad', 'ind_zavodskaya'],
-        ['ctr_optika', 'ind_trubnaya'],
-        ['ctr_kluchi', 'ind_energeticheskaya'],
-        ['ctr_naberezhnaya', 'ind_dataprospekt'],
-        ['res_fonarnaya', 'ctr_kluchi'],
-        ['ctr_optika', 'ind_energeticheskaya']
-      ]
+      addressFormat: '{subnet} · узел {id}',
+      subnetAddressFormat: '{addressName} · {id}',
+      cityName: 'Красноярск'
     },
 
     // -------------------------------------------------------------------------
-    // Камера и зум
+    // Камера и зум (подсетей и всей сети)
     // -------------------------------------------------------------------------
     camera: {
       defaultZ: 1,
@@ -337,27 +118,28 @@
       wheelStep: 1.15,
       dragThresholdPx: 4,
       fitPadding: 0.88,
-      streetFitRadius: 220,
-      lodL1From: 1.1,
-      lodL2From: 2.4,
+      subnetFitPadding: 0.8,
       savePrecision: 3
     },
 
     // -------------------------------------------------------------------------
-    // Мини-карта 220×120 (горизонтальная) в левом нижнем углу canvas
+    // Мини-карта — уменьшенный SVG-граф подсетей/узлов/рёбер
     // -------------------------------------------------------------------------
     minimap: {
       width: 220,
       height: 120,
       margin: 14,
-      pad: 7,
+      pad: 6,
       border: '#2a3b4a',
       bg: 'rgba(7, 11, 15, 0.92)',
-      districtFill: 'rgba(92, 111, 106, 0.22)',
-      districtControlledStroke: '#00ff9c',
-      districtStroke: 'rgba(92, 111, 106, 0.55)',
-      shareOverlay: 'rgba(0, 255, 156, ',
-      riverColor: '#123142',
+      subnetFill: 'rgba(92, 111, 106, 0.18)',
+      subnetControlledStroke: '#00ff9c',
+      subnetStroke: 'rgba(92, 111, 106, 0.5)',
+      edgeStroke: 'rgba(33, 72, 91, 0.8)',
+      edgeOwnedStroke: 'rgba(0, 255, 156, 0.6)',
+      nodeFill: '#7f958e',
+      nodeOwned: '#00ff9c',
+      gatewayFill: '#ffb020',
       viewportStroke: '#29d9ff',
       viewportFill: 'rgba(41, 217, 255, 0.12)',
       lineWidth: 1,
@@ -365,121 +147,30 @@
     },
 
     // -------------------------------------------------------------------------
-    // ЖИЗНЬ ГОРОДА: машины и жители на дорожной сети v2 (Этап 5)
-    // -------------------------------------------------------------------------
-    agents: {
-      seed: 2002,
-      cullMarginU: 200,
-      bridgeSpawnWeight: 14,
-      cars: {
-        cap: 80,
-        lengthU: 6,
-        widthU: 3,
-        laneOffsetU: 4,
-        speedMinU: 40,
-        speedMaxU: 70,
-        density: { center: 30, sovetsky: 22, kirovsky: 18, leninsky: 16, promzona: 10 },
-        bodyColors: ['#2b3a45', '#33424f', '#28353f', '#3a4c5e'],
-        headlightColor: '#ffd9a0',
-        tailColor: '#ff3b5c',
-        headlightGlowRadiusU: 13,
-        headlightGlowAlpha: 0.06
-      },
-      peds: {
-        cap: 150,
-        radiusU: 1.5,
-        sidewalkOffsetU: 7,
-        speedMinU: 8,
-        speedMaxU: 15,
-        density: { center: 60, residential: 50, industrial: 15 },
-        color: '#5c6f6a',
-        accentColor: '#29d9ff',
-        accentEvery: 10
-      },
-      render: {
-        sampleStepU: 12,
-        minRunU: 14,
-        l0DotSizePx: 1,
-        l1DotSizePx: 2,
-        l0CarColor: 'rgba(255, 217, 160, 0.5)',
-        l0PedColor: 'rgba(110, 130, 128, 0.55)',
-        l1CarColor: 'rgba(255, 217, 160, 0.85)',
-        l1PedColor: 'rgba(150, 172, 170, 0.8)'
-      }
-    },
-
-    // -------------------------------------------------------------------------
-    // Слой статичной отрисовки города (offscreen 2048² на LOD-полосу)
-    // -------------------------------------------------------------------------
-    city: {
-      layerSize: 2048,
-      colors: {
-        bg: '#070b0f',
-        plateBorder: '#223140',
-        windowColors: [
-          'rgba(0, 255, 156, 0.34)',
-          'rgba(41, 217, 255, 0.30)',
-          'rgba(255, 176, 32, 0.34)'
-        ]
-      },
-      windows: {
-        stepWorld: 10,
-        sizeWorld: 3.5,
-        marginWorld: 4,
-        chance: {
-          house: 0.18,
-          office: 0.26,
-          factory: 0.08,
-          datahall: 0.34
-        }
-      },
-      // Палитра 2.5D (Этап 6): кровля / боковая грань / контур / заражённые / окна
-      palette: {
-        roof: '#1a2530',
-        roofAlt: '#192430',
-        face: '#10181f',
-        outline: '#223140',
-        infected: '#00ff9c',
-        window: '#ffd9a0',
-        river: '#0d1a22',
-        riverBank: '#182c38',
-        riverCenter: 'rgba(41, 217, 255, 0.08)',
-        tributary: '#0a151c',
-        island: '#1a2a22',
-        road: '#131a21',
-        roadDash: '#1d2833',
-        roadProspect: '#1a232c',
-        parkBg: '#0e1a14',
-        parkTree: '#1a3826',
-        treeStroke: '#244d34',
-        hillFill: '#1c1610',
-        hillOutline: '#2c2418',
-        rock: '#26201a',
-        landBg: '#080c10'
-      }
-    },
-
-    // -------------------------------------------------------------------------
-    // Карта: рёбра, пакеты, эффекты захвата, подписи, тултипы
+    // RENDERER: инлайн-SVG карта (Etap 8)
     // -------------------------------------------------------------------------
     map: {
-      canvasId: 'map-canvas',
+      canvasId: 'map-svg',
       fontFamily: 'Consolas, "Courier New", monospace',
-      fullCircle: 2,
       checkGlyph: '✓',
-      caption: '// КРАСНОЯРСК · НОЧНАЯ СЕТЬ · 40 УЗЛОВ',
+      caption: '// КРАСНОЯРСК · НОЧНАЯ СЕТЬ · {n} УЗЛОВ',
       captionStyle: { fontSize: 11, x: 54, y: 22 },
       colors: {
-        bg: '#070b0f',
+        bg: '#0a0e12',
+        grid: '#152028',
+        gridStrong: '#1c2a34',
         caption: '#5c6f6a',
-        districtBorder: '#2a3a4a',
-        districtControlledBorder: '#00ff9c',
-        districtFillMinAlpha: 0.05,
-        districtFillMaxAlpha: 0.25,
-        districtLabel: '#c8d6d0',
-        districtLabelHalo: 'rgba(7, 11, 15, 0.90)',
-        districtShareText: '#c8d6d0',
-        districtShareBack: 'rgba(7, 11, 15, 0.84)',
+        subnetBorder: '#2a3a4a',
+        subnetControlledBorder: '#00ff9c',
+        subnetFillMinAlpha: 0.05,
+        subnetFillMaxAlpha: 0.25,
+        subnetLabel: '#c8d6d0',
+        subnetLabelHalo: 'rgba(7, 11, 15, 0.90)',
+        subnetShareText: '#c8d6d0',
+        subnetShareBack: 'rgba(7, 11, 15, 0.84)',
+        gapBand: 'rgba(20, 32, 40, 0.55)',
+        gapBorder: 'rgba(92, 111, 106, 0.4)',
+        gapLabel: '#46575c',
         edgeBase: '#21485b',
         edgeOwned: 'rgba(0, 255, 156, 0.42)',
         edgeCapturing: '#ffb020',
@@ -487,11 +178,6 @@
         packetFill: '#00ff9c',
         packetCore: '#ffffff',
         packetGlow: 'rgba(0, 255, 156, 0.35)',
-        streetControlled: '#00ff9c',
-        streetControlledGlow: 'rgba(0, 255, 156, 0.22)',
-        streetCapturing: 'rgba(255, 176, 32, 0.52)',
-        streetLabel: 'rgba(180, 200, 198, 0.82)',
-        streetLabelHalo: 'rgba(7, 11, 15, 0.94)',
         free: '#7f958e',
         freeReachable: '#89c4d4',
         freeFill: 'rgba(7, 11, 15, 0.86)',
@@ -501,6 +187,7 @@
         capturingFill: 'rgba(255, 176, 32, 0.26)',
         locked: '#46575c',
         lockedFill: 'rgba(7, 11, 15, 0.72)',
+        blip: '#89c4d4',
         ringTrack: 'rgba(255, 176, 32, 0.25)',
         hoverRing: '#29d9ff',
         label: '#c8d6d0',
@@ -508,11 +195,6 @@
         labelHalo: 'rgba(7, 11, 15, 0.95)',
         lockGlyph: '#ffb020',
         checkGlyph: '#00ff9c',
-        buildingOwnedFill: 'rgba(0, 255, 156, 0.36)',
-        buildingOwnedStroke: '#00ff9c',
-        buildingCapturingStroke: '#ffb020',
-        buildingLockedStroke: 'rgba(70, 87, 92, 0.65)',
-        buildingIdleStroke: 'rgba(41, 217, 255, 0.22)',
         scatterOwned: 'rgba(0, 255, 156, 0.85)',
         scatterFree: 'rgba(120, 145, 142, 0.45)',
         landmark: '#ffb020',
@@ -520,12 +202,13 @@
         landmarkDim: 'rgba(140, 160, 158, 0.6)'
       },
       edge: {
-        baseWidth: 1.5,
-        ownedWidth: 2,
-        capturingWidth: 2.2,
-        hoverWidth: 2.8,
-        dashPattern: [7, 6],
-        dashSpeedPxPerSec: 42,
+        baseWidth: 3,
+        trunkWidth: 4.5,
+        ownedWidth: 4,
+        capturingWidth: 5,
+        hoverWidth: 6,
+        dashPattern: [14, 10],
+        dashSpeedScreenPx: 42,
         packetCount: 3,
         packetSpeedScreenPx: 60,
         packetRadius: 3,
@@ -539,23 +222,17 @@
         ringWidth: 2.4
       },
       l0: {
-        borderWidth: 2,
-        borderDash: [8, 6],
-        labelWorldSize: 42,
-        labelMinPx: 14,
-        labelMaxPx: 26,
+        hullStroke: 4,
+        hullStrokeControlled: 5.5,
+        labelFontSize: 11,
+        labelHaloWidth: 3,
         shareFontSize: 11,
-        shareOffsetY: 20,
+        shareOffsetY: 16,
         sharePadX: 6,
         sharePadY: 2,
         scatterPerOwned: 3,
-        scatterRadius: 2.0,
-        scatterSpread: 95,
-        freeDotRadius: 2.2
-      },
-      streetLabel: {
-        fontSize: 11,
-        minBand: 'L1'
+        scatterRadius: 2.2,
+        scatterSpread: 95
       },
       landmark: {
         fontSize: 10,
@@ -563,10 +240,10 @@
         poiRadius: 1.6
       },
       geometry: {
-        home: { radius: 6.5, bound: 7, labelOffset: 17 },
-        corp: { size: 15, bound: 8, labelOffset: 19 },
-        server: { radius: 12, bound: 12, hexSides: 6, labelOffset: 23 },
-        relay: { radius: 7, bound: 8, labelOffset: 18, diamond: true }
+        home: { radius: 19, bound: 22, labelOffset: 30 },
+        corp: { size: 30, bound: 20, labelOffset: 34, square: true },
+        server: { radius: 34, bound: 38, labelOffset: 44, hexSides: 6 },
+        gateway: { radius: 24, bound: 28, labelOffset: 36, diamond: true }
       },
       lines: {
         nodeStroke: 1.8,
@@ -574,10 +251,6 @@
         hoverRingWidth: 1.5,
         outlineWidth: 2,
         lockGlyphWidth: 1.6
-      },
-      ring: {
-        gap: 5,
-        startAngleRatio: -0.25
       },
       pulse: {
         speed: 0.0024,
@@ -608,12 +281,13 @@
         home: 'Домашний ПК',
         corp: 'Корпоративная сеть',
         server: 'Сервер',
-        relay: 'Мост-релайс'
+        gateway: 'Шлюз'
       },
       statusNames: {
         free: 'Свободен',
         owned: 'Захвачен',
-        capturing: 'Захватывается'
+        capturing: 'Захватывается',
+        locked: 'Заблокирован'
       },
       statusTone: {
         free: 'dim',
@@ -624,19 +298,18 @@
       tooltipLabels: {
         typePrefix: 'Тип: ',
         statusPrefix: 'Статус: ',
-        cpuPrefix: 'Доход: ',
-        cpuSuffix: ' CPU/сек',
-        cpuBasePrefix: 'База: ',
+        incomePrefix: 'Доход: ',
+        incomeSuffix: ' CPU/сек',
         osPrefix: 'ОС: ',
         addressPrefix: 'Адрес: ',
         progressSuffix: '%',
         captureTimePrefix: 'Клик — захват: ',
         captureTimeSuffix: ' сек',
         lockedPrefix: 'Заблокировано: ',
-        lockedStreet: 'Заблокировано: нужен контроль улицы «{name}»',
-        lockedDistrict: 'Заблокировано: нужен контроль сектора «{name}»',
-        lockedRiver: 'Левый берег отрезан рекой. Нужен мост',
+        lockedSubnet: 'Заблокировано: нужен контроль подсети «{name}»',
+        lockedGap: 'Заблокировано: нижний кластер отрезан разрывом. Нужен шлюз',
         slotsBusy: 'Оба потока захвата заняты',
+        nodeFormat: '{id} · {type} · {subnet}',
         edgeFormat: '{from} → {to} · канал {mbps} Мбит/с',
         edgeActive: 'Активная передача пакетов',
         edgeOwned: 'Канал под контролем червя',
@@ -648,7 +321,7 @@
     // Новостная лента (28px под HUD над картой)
     // -------------------------------------------------------------------------
     news: {
-      badge: '// СВОДКА',
+      badge: '// СВОДКА СЕТИ',
       scrollSpeedPxPerSec: 40,
       gapPx: 54,
       separator: '  ·  ',
@@ -657,52 +330,51 @@
         'Пользователи отмечают замедление домашних роутеров в ночные часы',
         'Городской провайдер фиксирует рост шифрованного трафика на 4%',
         'Специалисты по ИБ обсуждают новую волну аномалий на форумах',
-        'Сбои на ул. Дубровинского: абоненты жалуются на потерю пакетов',
-        'Сводка: вся ул. Карла Маркса демонстрирует синхронную активность',
-        'Муниципальная сеть модернизирует узлы на проспекте Миры',
-        'Ночная нагрузка на магистральный канал через Енисей превысила норму',
-        'Компании центра переводят внутренние серверы на новые протоколы',
+        'Сбои в домене CENTRAL.LOC: абоненты жалуются на потерю пакетов',
+        'Сводка: все узлы подсети SOVETSKY демонстрируют синхронную активность',
+        'Муниципальная сеть модернизирует узлы на проспекте Мира',
+        'Ночная нагрузка на магистральный канал через разрыв превысила норму',
+        'Корпорации центра переводят внутренние серверы на новые протоколы',
         'Администратор промзоны запросил аудит корпоративной почты',
         'Журналисты пишут о «странном шуме» в кабельных линиях Советского района',
         'Служба поддержки провайдера переведена на усиленное дежурство',
         'Городской трафик растёт — пик подключений сместился к полуночи',
-        'Пробки на Октябрьском мосту',
-        'Сигнал идёт по ул. Семафорной, фиксируется аномальный паттерн',
-        'Перегрузка на мосту 4-го Николаевского',
+        'Перегрузка на канале KIROVSKY.BRIDGE',
+        'Сигнал идёт по CENTER-UPLINK, фиксируется аномальный паттерн',
         'Ночной трафик вырос на 12%'
       ],
       ambient: [
-        'Пробки на Октябрьском мосту',
-        'Сигнал идёт по ул. Говорова',
-        'Аномалия на ул. Взлётной',
+        'Перегрузка на канале KIROVSKY.BRIDGE',
+        'Сигнал идёт по CENTER-UPLINK',
+        'Аномалия в подсети SVERDLOVSKY',
         'Ночной трафик вырос на 12%'
       ],
       ambientEveryTicks: 40,
       milestones: {
-        streetCapture: 'Сбои на ул. {name}: абоненты жалуются на потерю пакетов',
-        streetControlled: 'Сводка: вся ул. {name} демонстрирует синхронную активность узлов',
-        sectorControlled: 'ЧП: сектор «{name}» полностью потерял телеметрию сети',
-        cityControlled: 'ТРЕВОГА: полный блэкаут контроля в городском кольце!',
+        nodeCapture: 'Сбои в узле {id}: абоненты жалуются на потерю пакетов',
+        subnetControlled: 'Сводка: подсеть «{name}» демонстрирует синхронную активность узлов',
+        cityControlled: 'ТРЕВОГА: полный блэкаут контроля в городской сети!',
         antivirusUpdate: 'Антивирусные компании обновляют базы сигнатур',
-        trafficSpike: 'Городской трафик растёт: аномальная нагрузка на мостовые узлы',
-        serverBreached: 'Инженерный сбой в дата-холле узла {id}: потеряна связь с центром',
-        relayCaptured: 'Перехват трафика на {name}: мост под контролем червя',
-        relayOpened: 'Левый берег открыт: сигнал идёт через {name}'
+        trafficSpike: 'Городской трафик растёт: аномальная нагрузка на шлюзовые узлы',
+        serverBreached: 'Инженерный сбой на сервере {id}: потеряна связь с центром',
+        gatewayCaptured: 'Перехват трафика на {name}: шлюз под контролем червя',
+        gatewayOpened: 'Нижний кластер открыт: сигнал идёт через {name}'
       }
     },
 
     // DOM-попап легенды (кнопка «? Легенда»)
     legend: {
       button: '? Легенда',
-      title: 'ЛЕГЕНДА КАРТЫ',
+      title: 'ЛЕГЕНДА СЕТИ',
       shapesTitle: 'Типы узлов',
       statesTitle: 'Статусы',
-      edgesTitle: 'Связи сети',
+      edgesTitle: 'Каналы и пакеты',
       gatesTitle: 'Замки иерархии',
       shapes: [
-        { type: 'home', label: 'Домашний ПК (house)' },
-        { type: 'corp', label: 'Корпорация (office)' },
-        { type: 'server', label: 'Сервер (datahall)' }
+        { type: 'home', label: 'Домашний ПК (home)' },
+        { type: 'corp', label: 'Корпоративная сеть (corp)' },
+        { type: 'server', label: 'Сервер (server)' },
+        { type: 'gateway', label: 'Шлюз (gateway) — мост через разрыв' }
       ],
       states: [
         { status: 'free', label: 'Свободен' },
@@ -713,14 +385,16 @@
       edges: [
         'Тёмный синий — обычный канал сети',
         'Зелёный — канал между захваченными узлами',
+        'Толстая линия — магистральный канал (между подсетями, через шлюз)',
         'Пунктир + пакеты — активное заражение'
       ],
       gates: [
-        'corp — после контроля своей улицы',
-        'server — после контроля своего района',
-        'улица → район → город: множители ×1.10 / ×1.25 / ×1.50'
+        'corp — после контроля 50% своей подсети',
+        'server — после контроля 100% своей подсети',
+        'нижний кластер — после захвата шлюза в разрыве',
+        'подсеть → сеть: множители ×1.25 / ×1.50'
       ],
-      hint: 'Колесо — зум, ЛКМ-drag — панорама, клик по району на L0 — карточка района, dblclick — приблизить'
+      hint: 'Колесо — зум к курсору, ЛКМ-drag — панорама, dblclick — приблизить подсеть, ⌂ — показать всю сеть'
     },
 
     // -------------------------------------------------------------------------
@@ -728,7 +402,7 @@
     // -------------------------------------------------------------------------
     hud: {
       resources: [
-        { key: 'cpu', label: 'CPU', icon: 'cpu', accent: 'green', tipTitle: 'Вычислительная мощность (CPU)', tipText: 'Захваченные узлы приносят CPU каждую игровую неделю. Контроль улицы, района и города усиливает доход.' },
+        { key: 'cpu', label: 'CPU', icon: 'cpu', accent: 'green', tipTitle: 'Вычислительная мощность (CPU)', tipText: 'Захваченные узлы приносят CPU каждую игровую неделю. Контроль подсети и сети усиливает доход.' },
         { key: 'btc', label: 'BTC', icon: 'btc', accent: 'amber', tipTitle: 'Биткоины (BTC)', tipText: 'Деньги теневой экономики. Майнинг откроется на поздних этапах.' },
         { key: 'influence', label: 'Influence', icon: 'influence', accent: 'cyan', tipTitle: 'Влияние (Influence)', tipText: 'Политический вес червя: СМИ, фейки и выборы появятся на поздних этапах.' },
         { key: 'detection', label: 'Detection', icon: 'detection', accent: 'auto', hasBar: true, tipTitle: 'Уровень обнаружения (Detection)', tipText: 'Растёт при захвате новых узлов (+1 за узел). Зелёная зона — тихо, янтарная — подозрение, красная — охота.' }
@@ -743,15 +417,15 @@
         ]
       },
       incomeTipFormat: 'Текущий доход: {income} CPU/сек',
-    controlChip: {
-      format: 'РАЙОНЫ {sectors}/{sectorsTotal} · УЛИЦЫ {streets}/{streetsTotal} · ГОРОД {city}%',
+      controlChip: {
+        format: 'ПОДСЕТИ {subnets}/{subnetsTotal} · УЗЛЫ {owned}/{total} · СЕТЬ {city}%',
         tipTitle: 'Иерархия контроля',
-        tipText: 'Улица — все домашние узлы улицы. Сектор — все улицы и корпорации сектора. Город — все сектора. Множители дохода: ×{street} / ×{district} / ×{city}. Разовые бонусы: +{streetBonus} / +{districtBonus} / +{cityBonus} CPU.'
+        tipText: 'Подсеть — все домашние узлы подсети (corp-узлы после 50%, server-узлы после 100%). Сеть — все подсети. Множители дохода: ×{subnet} / ×{city}. Разовые бонусы: +{subnetBonus} / +{cityBonus} CPU.'
       },
       networkToggle: {
         label: 'Сеть',
-        onTip: 'Скрыть оверлей связей и пакетов (сохраняется в сейве)',
-        offTip: 'Показать оверлей связей и пакетов'
+        onTip: 'Скрыть каналы и пакеты (сохраняется в сейве)',
+        offTip: 'Показать каналы и пакеты'
       },
       dateFormat: '{year} · Н{week}',
       dateTipTitle: 'Игровой календарь',
@@ -772,15 +446,15 @@
       settingsTip: 'Настройки',
       menuTip: 'Вернуться в главное меню',
       menuLabel: 'Меню',
-      mapResetTip: 'Показать весь город (сброс камеры)',
-      minimapCardTip: 'Карточка района под курсором (ПКМ или двойной клик по району на мини-карте)'
+      mapResetTip: 'Показать всю сеть (сброс камеры)',
+      minimapCardTip: 'Карточка подсети под курсором (ПКМ или двойной клик по подсети на мини-карте)'
     },
 
     menu: {
       biosLines: [
         'SYS.BOOT // ядро «КНЯЗЬ_ТЬМЫ» загружено',
         'UPLINK 1995 -> 2005 // 3 стартовых узла онлайн',
-        'STATUS: червь проснулся. ожидание приказа...'
+        'STATUS: червь проснулся. сеть перед ним — как ландшафт. ожидание приказа...'
       ],
       newGame: 'Новая игра',
       continueGame: 'Продолжить',
@@ -796,11 +470,11 @@
       title: 'Об игре',
       paragraphs: [
         '1995 год. Гениальный хакер Джон Хэкер выпустил в сеть червя «Князь Тьмы» — сначала это был всего лишь самописный сетевой вирус.',
-        'Прошло 10 лет. Червь эволюционировал внутри домашних машин, разорвал связь с создателем и проснулся в 2005 году с тремя захваченными ПК на ул. Дубровинского в Красноярске.',
-        'Lord of Shadows.exe — стратегия о том, как цифровой паразит поглощает сектор за сектором: улица открывает корпорации, сектор открывает серверы, город открывает путь за Енисей.'
+        'Прошло 10 лет. Червь эволюционировал внутри домашних машин, разорвал связь с создателем и проснулся в 2005 году с тремя захваченными ПК в центральной подсети Красноярска.',
+        'Lord of Shadows.exe — стратегия о том, как цифровой паразит поглощает сеть взглядом червя: узел открывает подсеть, подсеть открывает серверы, сеть открывает путь в нижний кластер — через шлюзы в разрыве.'
       ],
-      disclaimer: 'Город, река, улицы и районы — реальные, но это стилизация и пародия. Искусственный интеллект, события, «Джон Хэкер» и все игровые последствия вымышлены. Любые совпадения с реальными компаниями, ТЦ и брендами — намеренная пародия, права принадлежат их владельцам.',
-      prototypeNote: 'prototype v0.7 · этап 7: реальный Красноярск в горизонтальном 2.5D — Енисей поперёк кадра, Татышев, 5 мостов-гейтов, 7 районов и 24 улицы с реальными названиями.'
+      disclaimer: 'Сеть, подсети и узлы — реальная инфраструктура Красноярска в стилизации и пародии. Искусственный интеллект, события, «Джон Хэкер» и все игровые последствия вымышлены. Любые совпадения с реальными компаниями, серверами и брендами — намеренная пародия, права принадлежат их владельцам.',
+      prototypeNote: 'prototype v0.8 · этап 8: карта как инлайн-SVG-топология сети — подсети-оболочки, каналы, пакеты и 3 шлюза в разрыве.'
     },
 
     tabs: [
@@ -811,7 +485,7 @@
     ],
     tabsBar: {
       lockedTip: 'Откроется на поздних этапах',
-      stageBadge: 'ЭТАП 7 · РЕАЛЬНЫЙ КРАСНОЯРСК · 2.5D'
+      stageBadge: 'ЭТАП 8 · SVG-СЕТЬ · ВЗГЛЯД ЧЕРВЯ'
     },
 
     actions: {
@@ -821,7 +495,7 @@
       tipCostPrefix: 'Стоимость: ',
       tipCostSuffix: ' CPU · игровой эффект откроется на следующих этапах',
       items: [
-        { id: 'scan', name: 'Сканировать сети', cost: 50, icon: 'radar', description: 'Разведка соседних подсетей и поиск уязвимых ПК.' },
+        { id: 'scan', name: 'Сканировать сети', cost: 50, icon: 'radar', description: 'Разведка соседних подсетей и поиск уязвимых узлов.' },
         { id: 'haste', name: 'Ускорить заражение', cost: 120, icon: 'bolt', description: 'Всплеск самокопирования червя по открытым каналам.' },
         { id: 'cover', name: 'Замести следы', cost: 200, icon: 'shield', description: 'Очистка журналов маршрутизаторов и подмена следов.' },
         { id: 'overload', name: 'Перегрузка сети', cost: 2500, icon: 'overload', description: 'Мощный удар по пропускной способности магистралей.' }
@@ -877,9 +551,9 @@
       finishLabel: 'Понятно',
       skipLabel: 'Пропустить',
       steps: [
-        { title: 'Плотный город и сеть', text: 'Кликните по сектору на общем плане (L0), чтобы открыть его карточку. Приближайте колесом мыши к улице Дубровинского.' },
-        { title: 'Иерархия улиц', text: 'Захвати улицу Дубровинского целиком — откроются корпорации.' },
-        { title: 'Следи за каналами', text: 'Тумблер «Сеть» в HUD включает оверлей связей и пакеты распространения. Наведите на ребро, чтобы увидеть пропускную способность.' }
+        { title: 'Взгляд червя', text: 'Ты — червь. Ты видишь сеть, а не город: подсети — оболочки, узлы — устройства, каналы — рёбра. Захватывай узлы, смежные с уже захваченными.' },
+        { title: 'Иерархия подсетей', text: 'Захвати 50% подсети — откроются корпорации, 100% — серверы. Шлюзы в разрыве открывают нижний кластер.' },
+        { title: 'Следи за каналами', text: 'Тумблер «Сеть» в HUD включает каналы и пакеты распространения. Наведите на ребро, чтобы увидеть пропускную способность.' }
       ]
     },
 
@@ -893,8 +567,8 @@
       levels: { info: 'info', success: 'success', warn: 'warn', alert: 'alert' },
       initial: [
         { level: 'info', text: 'Ядро «Князь Тьмы» пробудилось в 2005 году (ЭПОХА CRT)' },
-        { level: 'success', text: 'Под контролем 3 стартовых узла: PC-01, PC-02, PC-03 на ул. Дубровинского (+3 CPU/нед)' },
-        { level: 'info', text: 'Захватите улицу Дубровинского целиком — откроются корпорации' }
+        { level: 'success', text: 'Под контролем 3 стартовых узлов: PC-01, PC-02, PC-03 в ЦЕНТРАЛЬНОЙ подсети (+3 CPU/нед)' },
+        { level: 'info', text: 'Захвати узлы смежные с контролируемыми — так червь движется по каналам' }
       ]
     },
 
@@ -909,26 +583,24 @@
       animationsOff: 'Настройка: анимации выключены, циклическое движение остановлено',
       scanlinesOn: 'Настройка: сканлайны включены',
       scanlinesOff: 'Настройка: сканлайны выключены',
-      networkOn: 'Слой «Сеть» включён: рёбра и пакеты отображаются',
+      networkOn: 'Слой «Сеть» включён: каналы и пакеты отображаются',
       networkOff: 'Слой «Сеть» скрыт',
       storageFallback: 'Внимание: localStorage недоступен. Настройки и сейв работают только в памяти',
       captureStart: 'Начат захват {id} ({type}, {sec} сек)',
-      captureSlotsBusy: 'Оба потока заняты: максимум {max} одновременных захвата',
+      captureSlotsBusy: 'Оба потока заняты: максимум {max} одновременных захватов',
       captureDone: 'Узел {id} захвачен (+{income} CPU/нед, ОС: {os}, Detection +{det})',
       nodeAlreadyOwned: 'Узел {id} уже захвачен (+{income} CPU/нед, ОС: {os})',
       nodeAlreadyCapturing: 'Узел {id} уже захватывается ({pct}%)',
       nodeLocked: 'Узел {id} заблокирован: нужен контроль {entity}',
-      gateStreetEntity: 'улицы «{name}»',
-      gateDistrictEntity: 'сектора «{name}»',
-      gateRiverEntity: 'моста',
-      relayCaptured: 'Перехват трафика на {name}: +{reward} CPU, мост под контролем',
-      relaySlot: 'Мост-релайс даёт +1 слот захвата (запасной маршрут)',
-      leftBankOpened: 'Левый берег открыт: сигнал идёт через {name}',
-      streetControlled: 'Улица «{name}» под контролем: +{bonus} CPU, доход ×{mult}',
-      districtControlled: 'Район «{name}» под контролем: +{bonus} CPU, доход ×{mult}',
-      cityControlled: 'ГОРОД ПОД КОНТРОЛЕМ: +{bonus} CPU, доход ×{mult}',
+      gateSubnetEntity: 'подсети «{name}»',
+      gateGapEntity: 'шлюза в разрыве',
+      gatewayCaptured: 'Перехват трафика на {name}: +{reward} CPU, шлюз под контролем',
+      gatewaySlot: 'Шлюз даёт +1 слот захвата (запасной маршрут)',
+      lowerClusterOpened: 'Нижний кластер открыт: сигнал идёт через {name}',
+      subnetControlled: 'Подсеть «{name}» под контролем: +{bonus} CPU, доход ×{mult}',
+      cityControlled: 'СЕТЬ ПОД КОНТРОЛЕМ: +{bonus} CPU, доход ×{mult}',
       newYear: 'Наступил {year} год. Под контролем {owned} из {total} узлов',
-      cityAlive: 'Город живёт: {population} жителей, {cars} машин на дорогах',
+      cityAlive: 'Сеть активна: {population} устройств в подсетях, каналов и пакетов в движении',
       savedManual: 'Игра сохранена ({year} · Н{week}, CPU {cpu}, камера {z}×)',
       savedAuto: 'Автосохранение выполнено ({year} · Н{week})',
       loadedSave: 'Загружено сохранение ({year} · Н{week}, CPU {cpu}, узлов {owned}/{total})',
@@ -941,7 +613,7 @@
     modals: {
       event: {
         title: 'Подозрительная активность',
-        text: 'Сетевой администратор заметил аномальный исходящий трафик в городском сегменте. Журнал маршрутизатора содержит неподписанные команды, повторяющие сигнатуру «Князя Тьмы». Если не сбавить активность, локальная служба безопасности может начать обратную трассировку.',
+        text: 'Сетевой администратор заметил аномальный исходящий трафик в городском сегменте. Журнал маршрутизатора содержит неподписанные команды, повторяющие сигнатуру «Князь Тьмы». Если не сбавить активности, локальная служба безопасности может начать обратную трассировку.',
         choices: [
           { id: 'hide', label: 'Затаиться', primary: true, level: 'success', log: 'Событие «Подозрительная активность»: выбрано «Затаиться»' },
           { id: 'ignore', label: 'Игнорировать', primary: false, level: 'warn', log: 'Событие «Подозрительная активность»: выбрано «Игнорировать»' }
@@ -953,42 +625,40 @@
         confirmLabel: 'Перезаписать и начать',
         cancelLabel: 'Отмена'
       },
-      districtCard: {
-        title: 'Карточка сектора',
-        kindLabel: 'Тип сектора',
-        populationLabel: 'Население',
+      subnetCard: {
+        title: 'Карточка подсети',
+        kindLabel: 'Тип подсети',
+        populationLabel: 'Абонентская база',
         nodesLabel: 'Узлы под контролем',
-        streetsLabel: 'Улицы под контролем',
-        incomeLabel: 'Доход сектора',
+        incomeLabel: 'Доход подсети',
         incomeUnit: ' CPU/сек',
         trafficLabel: 'Живой трафик',
-        trafficFormat: '{cars} машин · Пешеходов: {peds}',
+        trafficFormat: '{packets} пакетов/сек',
         controlLabel: 'Контроль',
         bonusLabel: 'Бонус контроля',
         bonusFormat: '+{bonus} CPU · ×{mult} к доходу',
         statusControlled: 'ПОД КОНТРОЛЕМ',
         statusPartial: 'АКТИВНОЕ ПРОНИКНОВЕНИЕ',
-        statusFree: 'НЕ ЗАРАЖЁН',
+        statusFree: 'НЕ ЗАРАЖЁНА',
         zoomButton: 'Приблизить'
       },
-      districtControl: {
-        title: 'Район под контролем',
-        text: 'Район «{name}» полностью под контролем червя. Все улицы захвачены, корпоративные сети района работают на «Князя Тьмы». Серверы района разблокированы.',
-        bonusLine: 'Начислено: +{bonus} CPU · Доход узлов района: ×{mult}',
-        button: 'Продолжить в городе'
+      subnetControl: {
+        title: 'Подсеть под контролем',
+        text: 'Подсеть «{name}» полностью под контролем червя. Все домашние узлы захвачены, корпоративные сети работают на «Князя Тьмы». Серверы подсети разблокированы.',
+        bonusLine: 'Начислено: +{bonus} CPU · Доход узлов подсети: ×{mult}',
+        button: 'Продолжить в сети'
       },
       cityControl: {
-        title: 'Город под контролем',
-        text: 'Все сектора ночного Красноярска подчинены червю. Вычислительные мощности города работают на единый разум.',
-        teaser: 'Сигнал пошёл за Енисей. Красноярский край, потом Сибирь…',
-        button: 'Продолжить в городе',
+        title: 'Сеть под контролем',
+        text: 'Все подсети ночного Красноярска подчинены червю. Вычислительные мощности города работают на единый разум.',
+        teaser: 'Сигнал пошёл через разрыв. Нижний кластер, потом Сибирь…',
+        button: 'Продолжить в сети',
         stats: [
           { label: 'Узлов под контролем', format: '{owned} / {total}' },
-          { label: 'Улицы', format: '{streets} / {streetsTotal}' },
-          { label: 'Районы', format: '{districts} / {districtsTotal}' },
+          { label: 'Подсети', format: '{subnets} / {subnetsTotal}' },
           { label: 'Игровая дата', format: '{year} · Н{week}' },
           { label: 'Доход', format: '{income} CPU/сек' },
-          { label: 'Бонус города', format: '+{bonus} CPU · ×{mult} к доходу' }
+          { label: 'Бонус сети', format: '+{bonus} CPU · ×{mult} к доходу' }
         ]
       },
       settings: {
@@ -998,14 +668,14 @@
         scanlines: 'Сканлайны',
         scanlinesHint: 'Статичная сетка поверх экрана, без движения',
         realNames: 'Реальные названия',
-        realNamesHint: 'Названия улиц и секторов Красноярска; ВЫКЛ — генерик-набор из gamedata',
+        realNamesHint: 'Названия подсетей и узлов Красноярска; ВЫКЛ — генерик-набор из gamedata',
         volume: 'Громкость',
         volumeTip: 'Звук на этапе 9',
         volumeMin: 0,
         volumeMax: 100,
         volumeStep: 1,
         traffic: 'Плотность трафика',
-        trafficHint: 'Масштабирует спавн машин и пешеходов (0% — улицы пустые)',
+        trafficHint: 'Масштабирует число пакетов на каналах (0% — каналы без пакетов)',
         trafficMin: 0,
         trafficMax: 100,
         trafficStep: 5,

@@ -1865,3 +1865,157 @@ body {
   height: 100%;
   background: linear-gradient(90deg, rgba(0, 255, 156, 0.6), #00ff9c);
 }
+
+/* =========================================================================
+   ЭТАП 8: SVG-СЕТЬ — карта, мини-карта, заблокированные виды
+   ========================================================================= */
+
+/* Контейнер инлайн-SVG-карты */
+.map-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e12;
+}
+
+.map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.map-svg .subnet-hull {
+  cursor: pointer;
+  transition: fill-opacity 0.2s ease;
+}
+
+.map-svg .channel {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.map-svg .node {
+  cursor: pointer;
+}
+
+.map-svg .subnet-label,
+.map-svg .node__label,
+.map-svg .landmark-label,
+.map-svg .map-caption {
+  pointer-events: none;
+  user-select: none;
+}
+
+.map-svg .map-caption {
+  font-family: var(--mono);
+  letter-spacing: 1px;
+  opacity: 0.85;
+}
+
+/* Мини-карта: уменьшенный SVG-граф */
+.minimap {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 21;
+  padding: 6px;
+  background: rgba(7, 11, 15, 0.92);
+  border: 1px solid #2a3b4a;
+  border-radius: 2px;
+  pointer-events: auto;
+}
+
+.minimap-svg {
+  display: block;
+  cursor: pointer;
+}
+
+/* Закрывые вкладки (Политика / Армия) */
+.locked-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.locked-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 40px 56px;
+  color: var(--dim);
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 2px;
+  background: rgba(10, 14, 18, 0.6);
+}
+
+.locked-box__title {
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: var(--text);
+}
+
+.locked-box__text {
+  font-size: 12px;
+}
+
+/* Ряд кнопок действий */
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 24px 14px;
+}
+
+.action-row .action-btn {
+  width: auto;
+  min-width: 236px;
+}
+
+/* Лог: текст строки */
+.log-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Текст даты в HUD-часах */
+.hud-clock__text {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: bold;
+  color: var(--cyan);
+}
+
+/* Значение ползунка настроек */
+.settings-row__value {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: bold;
+  color: var(--green);
+  font-family: var(--mono);
+}
+
+/* Легенда: шлюз и открытое состояние попапа */
+.legend-dot--shape-gateway {
+  border-radius: 1px;
+  border-color: var(--amber);
+  transform: rotate(45deg);
+}
+
+.legend-popover.is-open {
+  display: block;
+}
+
+.legend-popover:not(.is-open) {
+  display: none;
+}
