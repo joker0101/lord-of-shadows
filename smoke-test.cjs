@@ -274,7 +274,20 @@ const sandbox = {
     body: makeEl('body'),
     documentElement: makeEl('html'),
     getElementById: getEl,
-    createElement: (tag) => makeEl(tag),
+    createElement: (tag) => {
+      const node = makeEl(tag);
+      if (String(tag).toLowerCase() === 'canvas') {
+        node.getContext = (type) => {
+          if (type === 'webgl2') {
+            const gl = makeGL();
+            gl.canvas = node;
+            return gl;
+          }
+          return null;
+        };
+      }
+      return node;
+    },
     createElementNS: (ns, tag) => makeEl(tag),
     querySelector: (sel) => findBySel(sandbox.document.body, sel),
     querySelectorAll: (sel) => {
@@ -523,6 +536,65 @@ function finish() {
   LOS.intro.mount(app);
   check('интро: оверлей смонтирован', !!LOS.intro.overlay);
   check('интро: кнопка пропуска', !!LOS.intro.skipBtn);
+
+  // --- регресс: строгая шаговая машина (один активный шаг, без перекрытий) ---
+  // Вручаем контролируемые таймеры и прогоняем интро по шагам, проверяя, что
+  // в любой момент виден текст только активного шага.
+  // anims=false — typewriter мгновенный, но машинные переходы шага всё равно
+  // идут через setTimeout (строгая шаговая машина проверяется в full).
+  LOS.settings.anims = false;
+  const realST = sandbox.setTimeout, realSI = sandbox.setInterval;
+  const realCT = sandbox.clearTimeout, realCI = sandbox.clearInterval;
+  let fakeNow = 0;
+  const timers = [];
+  let timerSeq = 1;
+  sandbox.setTimeout = (fn, ms) => { const id = timerSeq++; timers.push({ id, fn, at: fakeNow + (ms || 0), iv: 0 }); return id; };
+  sandbox.setInterval = (fn, ms) => { const id = timerSeq++; timers.push({ id, fn, at: fakeNow + (ms || 0), iv: ms || 0 }); return id; };
+  sandbox.clearTimeout = (id) => { const t = timers.find((t) => t.id === id); if (t) t.dead = true; };
+  sandbox.clearInterval = sandbox.clearTimeout;
+  let introViolations = 0;
+  function introAssert(label) {
+    const tHidden = LOS.intro.titleEl.hidden;
+    const kHidden = LOS.intro.counterEl.hidden;
+    const cText = LOS.intro.consoleEl.textContent;
+    // титр и счётчик никогда не видны одновременно
+    if (!tHidden && !kHidden) { introViolations += 1; }
+    // шаг1 (титр): консоль должна быть пуста
+    if (!tHidden && cText !== '') { introViolations += 1; }
+    // шаг6 (счётчик): титр скрыт, консоль пуста
+    if (!kHidden && (!tHidden || cText !== '')) { introViolations += 1; }
+    // «Я В СЕТИ…» не рисуется поверх кода: ответ появляется после CONNECT
+    const hasConn = cText.indexOf('CONNECT 14400/ARQ') >= 0;
+    const hasResp = cText.indexOf('Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)') >= 0;
+    if (hasResp && !hasConn) { introViolations += 1; }
+  }
+  introAssert('старт');
+  let introFired = 0;
+  let sawCounter = false, sawResponse = false, introDone = false;
+  LOS.intro.start(() => { introDone = true; });
+  while (LOS.intro.running && introFired < 4000) {
+    // берём ближайший таймер (может быть в будущем) и прыгаем к нему
+    const pending = timers.filter((t) => !t.dead);
+    if (!pending.length) break;
+    pending.sort((a, b) => a.at - b.at);
+    const due = pending[0];
+    fakeNow = due.at;
+    if (due.iv) due.at = fakeNow + due.iv; else due.dead = true;
+    due.fn();
+    introFired += 1;
+    introAssert('тик ' + introFired);
+    if (!LOS.intro.counterEl.hidden) sawCounter = true;
+    if (LOS.intro.consoleEl.textContent.indexOf('Я В СЕТИ') >= 0) sawResponse = true;
+  }
+  check('интро: шаговая машина завершилась', introDone || !LOS.intro.running);
+  check('интро: нет перекрытий шагов (регресс)', introViolations === 0, introViolations + ' нарушений');
+  check('интро: счётчик 1995→2005 был показан', sawCounter);
+  check('интро: «Я В СЕТИ…» пошёл после CONNECT', sawResponse);
+  check('интро: очистка слоя после завершения', LOS.intro.titleEl.hidden && LOS.intro.counterEl.hidden);
+  // вернуть реальные таймеры
+  sandbox.setTimeout = realST; sandbox.setInterval = realSI;
+  sandbox.clearTimeout = realCT; sandbox.clearInterval = realCI;
+  LOS.intro.destroy();
 
   // настройки
   sandbox.document.body.innerHTML = '';

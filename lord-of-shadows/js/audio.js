@@ -18,14 +18,15 @@
     master: null,
     musicGain: null,
     sfxGain: null,
-    musicLevel: 0.6,
+    musicLevel: 0.7,
     sfxLevel: 0.75,
     muted: false,
     schedulerTimer: null,
     nextNoteTime: 0,
     step: 0,
     started: false,
-    alarmGain: null
+    alarmGain: null,
+    sfxCount: 0
   };
 
   LOS.audio.ensure = function () {
@@ -39,15 +40,19 @@
       LOS.audio.master.gain.value = 1;
       LOS.audio.master.connect(ctx.destination);
       LOS.audio.musicGain = ctx.createGain();
-      LOS.audio.musicGain.gain.value = LOS.audio.musicLevel;
-      LOS.audio.musicGain.connect(LOS.audio.master);
       LOS.audio.sfxGain = ctx.createGain();
-      LOS.audio.sfxGain.gain.value = LOS.audio.sfxLevel;
-      LOS.audio.sfxGain.connect(LOS.audio.master);
-      // слой тревоги (поверх музыки при конфликте с AV)
       LOS.audio.alarmGain = ctx.createGain();
       LOS.audio.alarmGain.gain.value = 0;
+      // цепочка: musicGain → masterGain → destination; sfxGain → masterGain → destination
+      LOS.audio.musicGain.connect(LOS.audio.master);
+      LOS.audio.sfxGain.connect(LOS.audio.master);
       LOS.audio.alarmGain.connect(LOS.audio.master);
+      // значения из настроек (ползунки), не 0
+      var settings = global.LOS && global.LOS.settings;
+      if (settings && typeof settings.music === 'number') LOS.audio.musicLevel = settings.music / 100;
+      if (settings && typeof settings.effects === 'number') LOS.audio.sfxLevel = settings.effects / 100;
+      LOS.audio.musicGain.gain.value = LOS.audio.muted ? 0 : LOS.audio.musicLevel;
+      LOS.audio.sfxGain.gain.value = LOS.audio.muted ? 0 : LOS.audio.sfxLevel;
     } catch (e) {
       LOS.audio.ctx = null;
     }
@@ -119,6 +124,7 @@
     var ctx = LOS.audio.ensure();
     if (!ctx) return;
     if (LOS.audio.muted) return;
+    LOS.audio.sfxCount += 1;
     var r = DATA.audio.sfx[name];
     if (!r) return;
     var vol = typeof gain === 'number' ? gain : 1;
@@ -184,6 +190,10 @@
   LOS.audio.startMusic = function () {
     var ctx = LOS.audio.ensure();
     if (!ctx || LOS.audio.started) return;
+    // resume перед стартом планировщика
+    if (ctx.state === 'suspended') {
+      try { ctx.resume(); } catch (e) { /* игнор */ }
+    }
     LOS.audio.started = true;
     LOS.audio.nextNoteTime = ctx.currentTime + 0.1;
     LOS.audio.step = 0;

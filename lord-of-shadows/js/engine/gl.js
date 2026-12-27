@@ -18,6 +18,16 @@
     available: function () {
       return !!(global.HTMLCanvasElement && typeof global.HTMLCanvasElement.prototype.getContext === 'function');
     },
+    // реальная проверка: есть ли webgl2-контекст
+    canWebGL2: function (win) {
+      var w = win || global;
+      try {
+        var c = w.document.createElement('canvas');
+        return !!(c.getContext('webgl2'));
+      } catch (e) {
+        return false;
+      }
+    },
     create: function (canvas) { return new GLRenderer(canvas); }
   };
 

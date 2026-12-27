@@ -1,9 +1,15 @@
 /*
  * intro.js — вступительный ролик «Пробуждение» на движке LOS3D (не видео-файл).
- * Сценарий из gamedata.js: CRT-включение → типайтер worm.c → AT-последовательность
- * dial-up (синхронно со звуком модема) → «Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)» →
- * CRT-выключение → счётчик лет 1995→2005 → игра.
- * «Пропустить ⏭» и Esc работают с любого шага → брифинг → игра.
+ * Строгая шаговая машина: ОДИН активный шаг, переход только по колбэку завершения.
+ * Параллельных setTimeout-таймеров между шагами НЕТ.
+ * Каждый шаг владеет СВОИМ слоем и чистит его на выходе:
+ *   шаг1 титр «14 марта 1995…» (слой титра, гаснет к шагу2);
+ *   шаг2 консоль + typewriter worm.c (слой консоли);
+ *   шаг3 run worm.exe + AT-последовательность + dial-up (тот же слой, ДОБАВЛЯЕТ строки);
+ *   шаг4 «Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)» — печатается В консоли ПОСЛЕ строки CONNECT;
+ *   шаг5 CRT-выключение очищает слой консоли;
+ *   шаг6 счётчик 1995→2005 на чистом экране.
+ * «Пропустить ⏭» и Esc — с любого шага → брифинг → игра.
  * «Анимации: ВЫКЛ» → текст выводится сразу, без typewriter/глитчей/счётчика.
  */
 (function (global) {
@@ -20,16 +26,17 @@
     consoleEl: null,
     titleEl: null,
     counterEl: null,
-    responseEl: null,
-    typeTimer: null,
-    stepTimer: null,
     skipBtn: null,
     onDone: null,
+    typeTimer: null,
+    stepTimer: null,
+    machine: null,
     _cleanups: []
   };
 
   function $(id) { return global.document.getElementById(id); }
 
+  // --- монтирование оверлея -------------------------------------------------
   LOS.intro.mount = function (root) {
     var doc = global.document;
     var overlay = doc.createElement('div');
@@ -39,7 +46,6 @@
       '<div class="intro-crt"></div>',
       '<div class="intro-console" id="intro-console"></div>',
       '<div class="intro-title" id="intro-title" hidden></div>',
-      '<div class="intro-response" id="intro-response" hidden></div>',
       '<div class="intro-counter" id="intro-counter" hidden></div>',
       '<div class="intro-skip"><button type="button" id="intro-skip">' + DATA.ui.intro.skip + '</button></div>'
     ].join('');
@@ -47,9 +53,10 @@
     LOS.intro.overlay = overlay;
     LOS.intro.consoleEl = overlay.querySelector('#intro-console');
     LOS.intro.titleEl = overlay.querySelector('#intro-title');
-    LOS.intro.responseEl = overlay.querySelector('#intro-response');
     LOS.intro.counterEl = overlay.querySelector('#intro-counter');
     LOS.intro.skipBtn = overlay.querySelector('#intro-skip');
+    LOS.intro.titleEl.hidden = true;
+    LOS.intro.counterEl.hidden = true;
 
     LOS.intro.skipBtn.addEventListener('click', function () { LOS.intro.skip(); });
     var onKey = function (e) {
@@ -65,6 +72,205 @@
     });
   };
 
+  // --- шаговая машина --------------------------------------------------------
+  function Machine() {
+    this.step = 0;
+    this.active = false;
+    this.onStepDone = null;
+  }
+
+  Machine.prototype.start = function (onDone) {
+    this.step = 0;
+    this.active = true;
+    this.onStepDone = onDone || null;
+    runStep(this, 0);
+  };
+
+  // Завершить активный шаг (колбэк завершения) — единственный путь перехода
+  Machine.prototype.completeStep = function () {
+    if (!this.active) return;
+    var cb = this.onStepDone;
+    this.active = false;
+    this.step += 1;
+    if (cb) cb();
+  };
+
+  Machine.prototype.skipAll = function () {
+    if (!this.active) return;
+    this.onStepDone = null;
+    this.active = false;
+  };
+
+  // typewriter: при anims=false — сразу, onDone сразу
+  function typeText(el, text, onDone) {
+    if (LOS.settings.anims === false) {
+      el.textContent = text;
+      if (onDone) onDone();
+      return;
+    }
+    var i = 0;
+    clearInterval(LOS.intro.typeTimer);
+    LOS.intro.typeTimer = global.setInterval(function () {
+      i += 1;
+      el.textContent = text.substring(0, i);
+      if (i % 3 === 0 && LOS.audio && LOS.audio.sfx) {
+        LOS.audio.sfx('typing', 0.15);
+      }
+      if (i >= text.length) {
+        clearInterval(LOS.intro.typeTimer);
+        LOS.intro.typeTimer = null;
+        if (onDone) onDone();
+      }
+    }, 28);
+  }
+
+  // typewriter-накопление: добавляет текст к уже существующему содержимому слоя
+  function typeTextAppend(el, text, onDone) {
+    if (LOS.settings.anims === false) {
+      el.textContent += text;
+      if (onDone) onDone();
+      return;
+    }
+    var base = el.textContent;
+    var i = 0;
+    clearInterval(LOS.intro.typeTimer);
+    LOS.intro.typeTimer = global.setInterval(function () {
+      i += 1;
+      el.textContent = base + text.substring(0, i);
+      if (i % 3 === 0 && LOS.audio && LOS.audio.sfx) {
+        LOS.audio.sfx('typing', 0.15);
+      }
+      if (i >= text.length) {
+        clearInterval(LOS.intro.typeTimer);
+        LOS.intro.typeTimer = null;
+        if (onDone) onDone();
+      }
+    }, 28);
+  }
+
+  function runStep(machine, step) {
+    var intro = DATA.intro;
+    // каждый шаг активируется на входе (после completeStep active=false)
+    machine.active = true;
+
+    if (step === 0) {
+      // шаг1: титр. Слой титра. Гаснет к шагу2.
+      LOS.intro.titleEl.hidden = false;
+      LOS.intro.consoleEl.textContent = '';
+      LOS.intro.counterEl.hidden = true;
+      typeText(LOS.intro.titleEl, intro.title1995, function () {
+        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOn', 0.4);
+        machine.stepTimer = global.setTimeout(function () {
+          machine.completeStep();
+        }, LOS.settings.anims === false ? 300 : 1600);
+      });
+    } else if (step === 1) {
+      // шаг2: консоль + worm.c. Слой консоли (пустой в начале).
+      LOS.intro.titleEl.hidden = true;
+      LOS.intro.titleEl.textContent = '';
+      LOS.intro.consoleEl.textContent = '';
+      LOS.intro.counterEl.hidden = true;
+      typeText(LOS.intro.consoleEl, intro.wormCode.join('\n'), function () {
+        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
+        machine.stepTimer = global.setTimeout(function () {
+          machine.completeStep();
+        }, LOS.settings.anims === false ? 300 : 1200);
+      });
+    } else if (step === 2) {
+      // шаг3: run worm.exe + AT-последовательность. Тот же слой, ДОБАВЛЯЕТ строки.
+      LOS.intro.titleEl.hidden = true;
+      LOS.intro.counterEl.hidden = true;
+      if (LOS.audio && LOS.audio.dialup) LOS.audio.dialup();
+      LOS.intro.consoleEl.textContent += '\n' + intro.runLine;
+      // последовательная цепочка: каждая AT-строка после предыдущей (без параллельных таймеров)
+      var seq = intro.atSequence;
+      var idx = 0;
+      (function nextLine() {
+        if (idx >= seq.length) {
+          machine.stepTimer = global.setTimeout(function () {
+            machine.completeStep();
+          }, LOS.settings.anims === false ? 200 : 600);
+          return;
+        }
+        var a = seq[idx];
+        idx += 1;
+        if (LOS.settings.anims === false) {
+          LOS.intro.consoleEl.textContent += '\n' + a.text;
+          if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
+          nextLine();
+          return;
+        }
+        machine.stepTimer = global.setTimeout(function () {
+          LOS.intro.consoleEl.textContent += '\n' + a.text;
+          if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
+          nextLine();
+        }, a.at * 1000);
+      })();
+    } else if (step === 3) {
+      // шаг4: «Я В СЕТИ…» печатается В консоли ПОСЛЕ строки CONNECT.
+      LOS.intro.titleEl.hidden = true;
+      LOS.intro.counterEl.hidden = true;
+      typeTextAppend(LOS.intro.consoleEl, '\n' + intro.wormResponse, function () {
+        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('success', 0.5);
+        machine.stepTimer = global.setTimeout(function () {
+          machine.completeStep();
+        }, LOS.settings.anims === false ? 400 : 2200);
+      });
+    } else if (step === 4) {
+      // шаг5: CRT-выключение — очищает слой консоли (очистка при входе в шаг).
+      LOS.intro.overlay.classList.add('is-off');
+      LOS.intro.consoleEl.textContent = '';
+      LOS.intro.titleEl.hidden = true;
+      LOS.intro.counterEl.hidden = true;
+      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOff', 0.4);
+      machine.stepTimer = global.setTimeout(function () {
+        LOS.intro.overlay.classList.remove('is-off');
+        machine.completeStep();
+      }, LOS.settings.anims === false ? 300 : 900);
+    } else if (step === 5) {
+      // шаг6: счётчик лет на чистом экране.
+      LOS.intro.titleEl.hidden = true;
+      LOS.intro.consoleEl.textContent = '';
+      LOS.intro.counterEl.hidden = false;
+      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
+      if (LOS.settings.anims === false) {
+        LOS.intro.counterEl.textContent = String(intro.yearsTo);
+        machine.stepTimer = global.setTimeout(function () {
+          LOS.intro.counterEl.textContent = intro.yearsText;
+          machine.stepTimer = global.setTimeout(function () {
+            machine.completeStep();
+          }, 700);
+        }, 400);
+        return;
+      }
+      var year = intro.yearsFrom;
+      var target = intro.yearsTo;
+      var glitch = 0;
+      LOS.intro.counterEl.textContent = String(year);
+      machine.stepTimer = global.setInterval(function () {
+        glitch += 1;
+        year += 1;
+        if (year % 3 === 0 && glitch % 2 === 1) {
+          LOS.intro.counterEl.textContent = String(year - 1);
+        } else {
+          LOS.intro.counterEl.textContent = String(year);
+        }
+        if (year >= target) {
+          clearInterval(machine.stepTimer);
+          machine.stepTimer = null;
+          LOS.intro.counterEl.textContent = intro.yearsText;
+          machine.stepTimer = global.setTimeout(function () {
+            machine.completeStep();
+          }, 1000);
+        }
+      }, 180);
+    } else {
+      // все шаги завершены
+      LOS.intro.finish();
+      return;
+    }
+  }
+
   LOS.intro.start = function (onDone) {
     if (!LOS.intro.overlay) return;
     LOS.intro.running = true;
@@ -72,148 +278,39 @@
     LOS.intro.onDone = onDone || null;
     LOS.intro.consoleEl.textContent = '';
     LOS.intro.titleEl.hidden = true;
-    LOS.intro.responseEl.hidden = true;
     LOS.intro.counterEl.hidden = true;
     LOS.intro.overlay.classList.add('is-on');
+    LOS.intro.overlay.classList.remove('is-off');
+    if (!LOS.intro.machine) LOS.intro.machine = new Machine();
     if (LOS.audio && LOS.audio.resume) LOS.audio.resume();
-    runStep();
+    if (LOS.audio && LOS.audio.startMusic) LOS.audio.startMusic();
+    LOS.intro.machine.start(function () {
+      // машинный колбэк: следующий шаг
+      if (LOS.intro.machine.step <= 5) {
+        runStep(LOS.intro.machine, LOS.intro.machine.step);
+      } else {
+        LOS.intro.finish();
+      }
+    });
   };
 
-  function setText(el, text) {
-    if (LOS.settings.anims === false) {
-      el.textContent = text;
-      return;
-    }
-    // typewriter
-    var i = 0;
-    var full = text;
-    clearInterval(LOS.intro.typeTimer);
-    LOS.intro.typeTimer = global.setInterval(function () {
-      i += 1;
-      el.textContent = full.substring(0, i);
-      if (i >= full.length) {
-        clearInterval(LOS.intro.typeTimer);
-        LOS.intro.typeTimer = null;
-      } else if (i % 3 === 0 && LOS.audio && LOS.audio.sfx) {
-        LOS.audio.sfx('typing', 0.15);
-      }
-    }, 28);
-  }
-
-  function runStep() {
-    var intro = DATA.intro;
-    var step = LOS.intro.step;
-    clearTimeout(LOS.intro.stepTimer);
-    if (step === 0) {
-      // CRT-включение + титр
-      LOS.intro.titleEl.hidden = false;
-      setText(LOS.intro.titleEl, intro.title1995);
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOn', 0.4);
-      LOS.intro.stepTimer = global.setTimeout(function () {
-        LOS.intro.step = 1;
-        runStep();
-      }, LOS.settings.anims === false ? 500 : 2200);
-    } else if (step === 1) {
-      // worm.c
-      var code = intro.wormCode.join('\n');
-      setText(LOS.intro.consoleEl, code);
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
-      LOS.intro.stepTimer = global.setTimeout(function () {
-        LOS.intro.step = 2;
-        runStep();
-      }, LOS.settings.anims === false ? 400 : 4500);
-    } else if (step === 2) {
-      // run worm.exe + AT-последовательность
-      LOS.intro.consoleEl.textContent = intro.runLine;
-      if (LOS.settings.anims === false) {
-        LOS.intro.consoleEl.textContent += '\n' + intro.atSequence.map(function (a) { return a.text; }).join('\n');
-        if (LOS.audio && LOS.audio.dialup) LOS.audio.dialup();
-        LOS.intro.stepTimer = global.setTimeout(function () {
-          LOS.intro.step = 3;
-          runStep();
-        }, 2000);
-      } else {
-        var idx = 0;
-        var runLines = intro.atSequence;
-        var total = runLines[runLines.length - 1].at + 1.5;
-        LOS.intro.consoleEl.textContent = intro.runLine;
-        if (LOS.audio && LOS.audio.dialup) LOS.audio.dialup();
-        runLines.forEach(function (a) {
-          global.setTimeout(function () {
-            LOS.intro.consoleEl.textContent += '\n' + a.text;
-            if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
-          }, a.at * 1000);
-        });
-        LOS.intro.stepTimer = global.setTimeout(function () {
-          LOS.intro.step = 3;
-          runStep();
-        }, total * 1000);
-      }
-    } else if (step === 3) {
-      // ответ червя
-      LOS.intro.responseEl.hidden = false;
-      setText(LOS.intro.responseEl, intro.wormResponse);
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('success', 0.5);
-      LOS.intro.stepTimer = global.setTimeout(function () {
-        LOS.intro.step = 4;
-        runStep();
-      }, LOS.settings.anims === false ? 600 : 2600);
-    } else if (step === 4) {
-      // CRT-выключение
-      LOS.intro.overlay.classList.add('is-off');
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOff', 0.4);
-      LOS.intro.stepTimer = global.setTimeout(function () {
-        LOS.intro.overlay.classList.remove('is-off');
-        LOS.intro.step = 5;
-        runStep();
-      }, LOS.settings.anims === false ? 300 : 900);
-    } else if (step === 5) {
-      // счётчик лет
-      LOS.intro.counterEl.hidden = false;
-      if (LOS.settings.anims === false) {
-        LOS.intro.counterEl.textContent = String(intro.yearsTo);
-        LOS.intro.stepTimer = global.setTimeout(function () {
-          LOS.intro.counterEl.textContent = intro.yearsText;
-          if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
-          LOS.intro.stepTimer = global.setTimeout(function () {
-            LOS.intro.finish();
-          }, 900);
-        }, 600);
-        return;
-      }
-      var year = intro.yearsFrom;
-      var target = intro.yearsTo;
-      var glitch = 0;
-      LOS.intro.counterEl.textContent = String(year);
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
-      LOS.intro.stepTimer = global.setInterval(function () {
-        glitch += 1;
-        year += 1;
-        if (year % 3 === 0) {
-          LOS.intro.counterEl.textContent = String(year - (glitch % 2 ? 1 : 0));
-        } else {
-          LOS.intro.counterEl.textContent = String(year);
-        }
-        if (year >= target) {
-          clearInterval(LOS.intro.stepTimer);
-          LOS.intro.stepTimer = null;
-          LOS.intro.counterEl.textContent = intro.yearsText;
-          LOS.intro.stepTimer = global.setTimeout(function () {
-            LOS.intro.finish();
-          }, 1200);
-        }
-      }, 180);
-    }
-  }
-
   LOS.intro.finish = function () {
-    clearTimeout(LOS.intro.stepTimer);
-    clearInterval(LOS.intro.stepTimer);
-    LOS.intro.stepTimer = null;
-    clearInterval(LOS.intro.typeTimer);
-    LOS.intro.typeTimer = null;
+    if (LOS.intro.typeTimer) {
+      clearInterval(LOS.intro.typeTimer);
+      LOS.intro.typeTimer = null;
+    }
+    if (LOS.intro.machine && LOS.intro.machine.stepTimer) {
+      clearTimeout(LOS.intro.machine.stepTimer);
+      clearInterval(LOS.intro.machine.stepTimer);
+      LOS.intro.machine.stepTimer = null;
+    }
+    LOS.intro.machine = null;
     LOS.intro.running = false;
     LOS.intro.overlay.classList.remove('is-on', 'is-off');
+    // очистка слоёв
+    LOS.intro.titleEl.hidden = true;
+    LOS.intro.counterEl.hidden = true;
+    LOS.intro.consoleEl.textContent = '';
     var done = LOS.intro.onDone;
     LOS.intro.onDone = null;
     if (done) done();
@@ -221,8 +318,8 @@
 
   LOS.intro.skip = function () {
     if (!LOS.intro.running) return;
+    if (LOS.intro.machine) LOS.intro.machine.skipAll();
     LOS.intro.finish();
-    // брифинг → игра
     showBriefing();
   };
 
@@ -247,11 +344,18 @@
   };
 
   LOS.intro.destroy = function () {
-    clearTimeout(LOS.intro.stepTimer);
-    clearInterval(LOS.intro.stepTimer);
-    clearInterval(LOS.intro.typeTimer);
+    if (LOS.intro.typeTimer) {
+      clearInterval(LOS.intro.typeTimer);
+      LOS.intro.typeTimer = null;
+    }
+    if (LOS.intro.machine && LOS.intro.machine.stepTimer) {
+      clearTimeout(LOS.intro.machine.stepTimer);
+      clearInterval(LOS.intro.machine.stepTimer);
+      LOS.intro.machine.stepTimer = null;
+    }
     LOS.intro._cleanups.forEach(function (fn) { try { fn(); } catch (e) { /* игнор */ } });
     LOS.intro._cleanups = [];
     LOS.intro.running = false;
+    LOS.intro.machine = null;
   };
 })(window);

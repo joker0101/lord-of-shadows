@@ -23,6 +23,8 @@
     tooltipEl: null,
     fpsEl: null,
     backendEl: null,
+    musicEl: null,
+    noBackendEl: null,
     canvas: null,
     renderer: null,
     scene: null,
@@ -101,7 +103,8 @@
       var btn = el('button', 'menu-btn', b.label);
       btn.setAttribute('data-menu', b.id);
       btn.addEventListener('click', function () {
-        if (LOS.audio) { LOS.audio.resume(); LOS.audio.sfx('click', 0.4); }
+        // первый жест — контекст + музыка
+        if (LOS.audio) { LOS.audio.resume(); LOS.audio.startMusic(); LOS.audio.sfx('click', 0.4); }
         onMenu(b.id);
       });
       list.appendChild(btn);
@@ -228,10 +231,11 @@
 
     // F3-оверлей
     var f3 = el('div', 'overlay-f3');
-    f3.innerHTML = '<div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-fps"></div>';
+    f3.innerHTML = '<div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
     screen.appendChild(f3);
     LOS.ui.overlayF3 = f3;
     LOS.ui.backendEl = f3.querySelector('#f3-backend');
+    LOS.ui.musicEl = f3.querySelector('#f3-music');
     LOS.ui.fpsEl = f3.querySelector('#f3-fps');
 
     LOS.ui.canvas = canvas;
@@ -270,6 +274,24 @@
     var canvas = LOS.ui.canvas;
     if (!canvas) return;
     var backend = LOS.pickBackend();
+
+    if (backend === 'flat2d') {
+      // нет ни WebGPU, ни WebGL2 — плоский 2D-фолбэк сетей + панель сообщения
+      LOS.ui.renderer = LOS.Flat2DRenderer.create(canvas);
+      LOS.ui.renderer.init().then(function (r) {
+        LOS.ui.renderer = r;
+        LOS.camera = LOS.ui.camera;
+        syncSceneToState();
+        resizeCanvas();
+        if (!LOS.ui.rafId) loop();
+        showNoBackendPanel();
+      }).catch(function () {
+        LOS.addLog('Графический бэкенд недоступен.');
+        showNoBackendPanel();
+      });
+      return;
+    }
+
     var renderer;
     if (backend === 'webgpu') {
       renderer = LOS.GPUBackend.create(canvas);
@@ -284,16 +306,52 @@
       if (!LOS.ui.rafId) loop();
     }).catch(function () {
       // WebGPU не сработал — фолбэк на WebGL2
-      var gl = LOS.GLBackend.create(canvas);
-      gl.init().then(function (g) {
-        LOS.ui.renderer = g;
-        LOS.camera = LOS.ui.camera;
-        syncSceneToState();
-        resizeCanvas();
-        if (!LOS.ui.rafId) loop();
-      }).catch(function () {
-        LOS.addLog('Графический бэкенд недоступен.');
-      });
+      if (LOS.GLBackend.canWebGL2(global)) {
+        var gl = LOS.GLBackend.create(canvas);
+        gl.init().then(function (g) {
+          LOS.ui.renderer = g;
+          LOS.camera = LOS.ui.camera;
+          syncSceneToState();
+          resizeCanvas();
+          if (!LOS.ui.rafId) loop();
+        }).catch(function () {
+          LOS.addLog('Графический бэкенд недоступен.');
+          showNoBackendPanel();
+        });
+      } else {
+        // и WebGL2 нет — плоский 2D-фолбэк
+        LOS.ui.renderer = LOS.Flat2DRenderer.create(canvas);
+        LOS.ui.renderer.init().then(function (r) {
+          LOS.ui.renderer = r;
+          LOS.camera = LOS.ui.camera;
+          syncSceneToState();
+          resizeCanvas();
+          if (!LOS.ui.rafId) loop();
+          showNoBackendPanel();
+        });
+      }
+    });
+  }
+
+  // Пункт 4: центральная панель «3D-бэкенд недоступен…» + кнопка «Продолжить»
+  function showNoBackendPanel() {
+    if (LOS.ui.noBackendEl) return;
+    var overlay = document.createElement('div');
+    overlay.className = 'overlay-backend-msg';
+    overlay.innerHTML = [
+      '<div class="backend-msg">',
+      '  <div class="backend-msg__title">3D-бэкенд недоступен в этом браузере.</div>',
+      '  <div class="backend-msg__text">Ролик и текстовые части работают; сеть будет показана схематично.</div>',
+      '  <button type="button" id="backend-continue">Продолжить</button>',
+      '</div>'
+    ].join('');
+    document.body.appendChild(overlay);
+    LOS.ui.noBackendEl = overlay;
+    overlay.querySelector('#backend-continue').addEventListener('click', function () {
+      overlay.classList.add('is-off');
+      var el = overlay;
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 300);
+      LOS.ui.noBackendEl = null;
     });
   }
 
@@ -366,7 +424,7 @@
       var view = LOS.ui.scene.buildView(LOS.ui.camera, now / 1000, animsOn, LOS.ui.hoverNode);
       LOS.ui.renderer.render(view);
     }
-    // FPS
+    // FPS + музыка
     LOS.ui.fpsAcc += dt;
     LOS.ui.fpsCount += 1;
     if (LOS.ui.fpsAcc >= 0.5) {
@@ -376,6 +434,10 @@
       if (LOS.ui.fpsEl) {
         LOS.ui.fpsEl.textContent = 'FPS: ' + LOS.ui.fps;
       }
+    }
+    if (LOS.ui.musicEl && LOS.audio) {
+      LOS.ui.musicEl.textContent = 'music: ' + (LOS.audio.started ? 'running' : 'stopped') +
+        ', sfx: ' + (LOS.audio.sfxCount || 0) + ' событий';
     }
   }
 
@@ -487,7 +549,8 @@
     tt.hidden = false;
     tt.style.left = (e.clientX + 14) + 'px';
     tt.style.top = (e.clientY + 14) + 'px';
-    if (LOS.audio) LOS.audio.sfx('hover', 0.5);
+    // hover — реальное событие, но в паузе не играть
+    if (LOS.audio && !LOS.state.paused) LOS.audio.sfx('hover', 0.5);
   }
 
   // --- HUD / лог / сводка -----------------------------------------------------
