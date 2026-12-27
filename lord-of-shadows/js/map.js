@@ -301,7 +301,9 @@
       var dAgg = agg.districts[dr.id] || { owned: 0, total: 1 };
       var pct = dAgg.total ? Math.round((dAgg.owned / dAgg.total) * C.percentBase) : 0;
       var ctrlOk = control && control.districts && control.districts[dr.id];
-      var titleText = ctrlOk ? (dr.name + ' ' + M.checkGlyph) : dr.name;
+      var titleText = ctrlOk
+        ? (LOS.displayName(dr.name, dr.generic) + ' ' + M.checkGlyph)
+        : LOS.displayName(dr.name, dr.generic);
 
       context.font = M.labelStyle.fontWeight + ' ' + fontPx + 'px ' + M.fontFamily;
       context.textAlign = M.labelStyle.centerAlign;
@@ -505,9 +507,10 @@
       context.lineJoin = 'round';
       context.strokeStyle = colors.streetLabelHalo;
       context.lineWidth = 3;
-      context.strokeText(st.displayName, 0, -32);
+      var streetLabelText = LOS.displayName(st.displayName, st.displayNameGeneric);
+      context.strokeText(streetLabelText, 0, -32);
       context.fillStyle = controlled ? colors.owned : colors.streetLabel;
-      context.fillText(st.displayName, 0, -32);
+      context.fillText(streetLabelText, 0, -32);
       context.restore();
     }
     context.restore();
