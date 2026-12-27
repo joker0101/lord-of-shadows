@@ -592,10 +592,11 @@
     for (var j = 0; j < streetsTotal; j += 1) {
       if (LOS.control.streets[d.streetIds[j]]) streetsControlled += 1;
     }
-    return {
-      id: d.id,
-      name: d.name,
-      addressName: d.addressName,
+      return {
+        id: d.id,
+        name: d.name,
+        generic: d.generic || d.name,
+        addressName: d.addressName,
       kindName: d.kindName,
       population: d.population,
       owned: owned,

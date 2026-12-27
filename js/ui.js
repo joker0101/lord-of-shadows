@@ -1325,7 +1325,7 @@
     var stats = LOS.getDistrictStats ? LOS.getDistrictStats(params && params.districtId) : null;
     if (!stats) { closeModal(); return; }
 
-    var box = buildModalShell(stats.name, false);
+    var box = buildModalShell(LOS.displayName(stats.name, stats.generic), false);
     var body = el('div', 'modal__body');
 
     var statusText = stats.controlled

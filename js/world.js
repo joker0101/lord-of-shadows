@@ -203,9 +203,10 @@
       var obj = {
         id: st.id, name: st.name, generic: st.generic,
         sectorId: st.sectorId, width: km(st.width), points: pts,
-        displayName: '', nodeIds: [], buildings: [], aabb: null, road: null
+        displayName: '', displayNameGeneric: '', nodeIds: [], buildings: [], aabb: null, road: null
       };
-      obj.displayName = LOS.util.template(DATA.world.streetNameFormat, { name: '' });
+      obj.displayName = LOS.util.template(DATA.world.streetNameFormat, { name: st.name });
+      obj.displayNameGeneric = LOS.util.template(DATA.world.streetNameFormat, { name: st.generic });
       list.push(obj);
       byId[obj.id] = obj;
     });
@@ -684,7 +685,9 @@
     var sector = LOS.world.sectorById[node.sectorId || node.districtId];
     if (!street || !sector) return '';
     return LOS.util.template(DATA.world.addressFormat, {
-      district: sector.addressName, street: street.displayName, number: node.number
+      district: sector.addressName,
+      street: LOS.displayName(street.displayName, street.displayNameGeneric),
+      number: node.number
     });
   };
 
