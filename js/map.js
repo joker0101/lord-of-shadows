@@ -211,6 +211,22 @@
     var colors = M.colors;
     var l0 = M.l0;
 
+    // Фоновые районы (zones kind 'district') — тинт + лёгкий контур (не в контроле)
+    for (var zdi = 0; zdi < world.zones.length; zdi += 1) {
+      var zd = world.zones[zdi];
+      if (zd.kind !== 'district') continue;
+      context.save();
+      tracePolyScreen(context, zd.polygon);
+      context.fillStyle = 'rgba(40, 48, 56, 0.10)';
+      context.fill();
+      context.strokeStyle = 'rgba(60, 74, 84, 0.55)';
+      context.lineWidth = 1;
+      context.setLineDash([4, 4]);
+      context.stroke();
+      context.setLineDash([]);
+      context.restore();
+    }
+
     for (var di = 0; di < world.districts.length; di += 1) {
       var d = world.districts[di];
       var info = agg.districts[d.id] || { owned: 0, total: 1 };
@@ -802,6 +818,23 @@
       var controlled = control && control.districts && control.districts[d.id];
       context.strokeStyle = controlled ? MINI.districtControlledStroke : MINI.districtStroke;
       context.lineWidth = controlled ? MINI.lineWidth + 0.5 : MINI.lineWidth;
+      context.stroke();
+    });
+
+    // Фоновые районы (zones kind 'district') — тинт + контур
+    world.zones.forEach(function (zd) {
+      if (zd.kind !== 'district') return;
+      var poly = zd.polygon;
+      context.beginPath();
+      context.moveTo(mx(poly[0][0]), my(poly[0][1]));
+      for (var zi = 1; zi < poly.length; zi += 1) {
+        context.lineTo(mx(poly[zi][0]), my(poly[zi][1]));
+      }
+      context.closePath();
+      context.fillStyle = 'rgba(40, 48, 56, 0.18)';
+      context.fill();
+      context.strokeStyle = 'rgba(60, 74, 84, 0.5)';
+      context.lineWidth = 1;
       context.stroke();
     });
 

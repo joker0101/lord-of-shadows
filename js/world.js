@@ -112,18 +112,24 @@
   // ---------------------------------------------------------------------------
   // Остров Татышев: эллипс → полигон
   // ---------------------------------------------------------------------------
-  function ellipsePolygon(cx, cy, a, b, steps) {
+  function ellipsePolygon(cx, cy, a, b, steps, angleDeg) {
+    // a — вдоль оси x (вдоль реки), b — поперёк. Поворот angleDeg вокруг центра.
+    var ang = (angleDeg || 0) * Math.PI / 180;
+    var ca = Math.cos(ang), sa = Math.sin(ang);
     var pts = [];
     for (var i = 0; i < steps; i += 1) {
       var t = (i / steps) * Math.PI * 2;
-      pts.push([round1(cx + b * Math.cos(t)), round1(cy + a * Math.sin(t))]);
+      var lx = a * Math.cos(t);
+      var ly = b * Math.sin(t);
+      // Поворот: x' = x·ca − y·sa, y' = x·sa + y·ca
+      pts.push([round1(cx + lx * ca - ly * sa), round1(cy + lx * sa + ly * ca)]);
     }
     return pts;
   }
 
   var islandCx = km(C.island.cx), islandCy = km(C.island.cy);
   var islandA = km(C.island.a), islandB = km(C.island.b);
-  var islandPoly = ellipsePolygon(islandCx, islandCy, islandA, islandB, 24);
+  var islandPoly = ellipsePolygon(islandCx, islandCy, islandA, islandB, 28, C.island.angleDeg);
 
   function inIsland(x, y) { return pointInPolygon(x, y, islandPoly); }
 
@@ -177,6 +183,7 @@
       var m = polygonMetrics(poly);
       var obj = {
         id: z.id, name: z.name, generic: z.generic, kind: z.kind,
+        tint: z.tint || '#15110c',
         polygon: poly, centroid: m.centroid, aabb: m.aabb, rect: m.aabb, area: m.area
       };
       list.push(obj);
@@ -414,7 +421,11 @@
         number: bldg ? (1 + Math.floor(Math.random() * 40)) : 0,
         income: typeInfo.income,
         startOwned: startOwned,
-        links: []
+        links: [],
+        // Forward-compat (Etap 8): закладываются как поля, логика НЕ реализована
+        visibility: 'unknown',   // 'unknown' | 'blip' | 'visible' | 'owned'
+        files: [],               // массив шаблонов файлов (Etap 8)
+        consciousness: null      // ссылка на consciousness (Etap 8)
       };
       if (bldg) bldg.nodeId = nodeId;
       if (street) { street.nodeIds.push(nodeId); street.buildings.push(bldg ? bldg.id : null); }
@@ -465,18 +476,31 @@
 
     // Межуличные связи (ближайшая пара узлов между улицами одного/разного сектора)
     var streetPairs = [
-      ['st_dubrovinskogo', 'st_karla_marksa'], ['st_karla_marksa', 'st_uritskogo'],
-      ['st_mira', 'st_dubrovinskogo'], ['st_kopylova', 'st_karla_marksa'],
-      ['st_kutuzova', 'st_semafornaya'], ['st_semafornaya', 'st_vzletnaya'],
-      ['st_vzletnaya', 'st_pogranichniki'], ['st_60_oktyabrya', 'st_pakhnenogo'],
-      ['st_molodokova', 'st_9_maya'], ['st_9_maya', 'st_piritnaya'],
-      ['st_piritnaya', 'st_govorova'], ['st_slobodka', 'st_kazachiya'],
-      ['st_kazachiya', 'st_nikolaevka'], ['st_zeleonnaya_roshcha', 'st_slobodka'],
-      ['st_akademgorodok', 'st_kazachiya'], ['st_svobodny', 'st_77_dbb'],
-      ['st_preemostnaya', 'st_svobodny'], ['st_batyrskaya', 'st_77_dbb'],
-      ['st_dubrovinskogo', 'st_kutuzova'], ['st_karla_marksa', 'st_semafornaya'],
-      ['st_uritskogo', 'st_vzletnaya'], ['st_kopylova', 'st_9_maya'],
-      ['st_slobodka', 'st_preemostnaya'], ['st_kazachiya', 'st_77_dbb']
+      // ЦЕНТРАЛЬНЫЙ: вертикальные × горизонтальные
+      ['st_dubrovinskogo', 'st_karla_marksa'], ['st_dubrovinskogo', 'st_lenina'],
+      ['st_dubrovinskogo', 'st_uritskogo'], ['st_karla_marksa', 'st_lenina'],
+      ['st_karla_marksa', 'st_uritskogo'], ['st_lenina', 'st_uritskogo'],
+      ['st_dubrovinskogo', 'st_mira'], ['st_karla_marksa', 'st_mira'],
+      ['st_uritskogo', 'st_perinsona'],
+      // СОВЕТСКИЙ
+      ['st_kutuzova', 'st_molodokova'], ['st_kutuzova', 'st_vzletnaya'],
+      ['st_kutuzova', 'st_govorova'], ['st_60_oktyabrya', 'st_molodokova'],
+      ['st_60_oktyabrya', 'st_vzletnaya'], ['st_60_oktyabrya', 'st_govorova'],
+      ['st_9_maya', 'st_vzletnaya'], ['st_9_maya', 'st_govorova'],
+      ['st_molodokova', 'st_vzletnaya'], ['st_molodokova', 'st_govorova'],
+      ['st_vzletnaya', 'st_govorova'], ['st_altayskaya', 'st_kutuzova'],
+      ['st_altayskaya', 'st_molodokova'], ['st_altayskaya', 'st_vzletnaya'],
+      // КИРОВСКИЙ
+      ['st_slobodka', 'st_kazachiya'], ['st_slobodka', 'st_nikolaevka'],
+      ['st_slobodka', 'st_vertikalnaya'], ['st_kazachiya', 'st_nikolaevka'],
+      ['st_kazachiya', 'st_vertikalnaya'], ['st_nikolaevka', 'st_vertikalnaya'],
+      // ЛЕНИНСКИЙ
+      ['st_svobodny', 'st_77_dbb'],
+      // Межсекторные (правый ↔ левый берег через улицы, близкие к мостам)
+      ['st_dubrovinskogo', 'st_kutuzova'], ['st_karla_marksa', 'st_molodokova'],
+      ['st_uritskogo', 'st_vzletnaya'], ['st_slobodka', 'st_svobodny'],
+      ['st_kazachiya', 'st_77_dbb'], ['st_slobodka', 'st_preemostnaya'],
+      ['st_kazachiya', 'st_svobodny']
     ];
     streetPairs.forEach(function (pair) {
       var sa = streets.byId[pair[0]], sb = streets.byId[pair[1]];
