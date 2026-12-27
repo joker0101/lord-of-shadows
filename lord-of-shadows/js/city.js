@@ -184,55 +184,78 @@
 
   // ---------------------------------------------------------------------------
   // Здания: кровля + боковая грань + тень ЮВ (экструзия 2.5D) + окна (L2)
+  // Высота экструзии: h = floors × 2.4u × lodFactor (лоды: L0=0, L1=0.6, L2=1.0).
+  // При h × k < 1px → плоский режим (экструзия не читается, естественный фолбэк).
   // ---------------------------------------------------------------------------
   function drawBuildings(ctx, world, band, k) {
     var list = world.buildings;
     var detailed = band === 'L2';
-    // Экструзия: offset в мировых u → на экран при масштабе s даёт s*off px.
-    // При s*off < 1px → плоский режим (экструзия не читается, это естественный фолбэк).
-    var extrusionU = 4;     // боковая грань
-    var shadowU = 6;        // тень ЮВ
+    var lodFactor = band === 'L0' ? 0 : (band === 'L1' ? 0.6 : 1.0);
     var shadowAlpha = 0.25;
 
-    // Тени (одним батчем, транспарент)
+    // Батчи по дискретизированной высоте (этаж). bucket = floor (0..20).
+    // [ [buildings], [buildings], ... ]
+    var maxFloor = 20;
+    var buckets = [];
+    for (var bi = 0; bi <= maxFloor; bi += 1) buckets.push([]);
+
+    for (var i = 0; i < list.length; i += 1) {
+      var b = list[i];
+      var hU = b.floors * 2.4 * lodFactor;
+      if (hU * k < 1) hU = 0; // плоско при < 1px на экране
+      b._extrusionU = hU;
+      buckets[Math.min(maxFloor, Math.max(0, Math.round(b.floors)))].push(b);
+    }
+
+    // Тени (одним батчем, транспарент) — смещение ЮВ proportional высоте
     ctx.save();
     ctx.globalAlpha = shadowAlpha;
     ctx.fillStyle = '#000000';
     ctx.beginPath();
-    for (var i = 0; i < list.length; i += 1) {
-      var b = list[i];
-      ctx.rect(b.x + shadowU, b.y + shadowU, b.w, b.h);
+    for (var si = 0; si <= maxFloor; si += 1) {
+      var arrS = buckets[si];
+      var hUs = arrS.length ? arrS[0]._extrusionU * 0.8 : 0;
+      for (var sj = 0; sj < arrS.length; sj += 1) {
+        var sb = arrS[sj];
+        ctx.rect(sb.x + hUs, sb.y + hUs, sb.w, sb.h);
+      }
     }
     ctx.fill();
     ctx.restore();
 
-    // Боковая грань (тёмная, под кровлей)
-    ctx.fillStyle = PAL.face;
-    ctx.beginPath();
-    for (var f = 0; f < list.length; f += 1) {
-      var bd = list[f];
-      ctx.rect(bd.x + extrusionU, bd.y + extrusionU, bd.w, bd.h);
-    }
-    ctx.fill();
-
-    // Крыши (батч по виду)
-    var buckets = [[], [], []];
-    for (var bi = 0; bi < list.length; bi += 1) {
-      var b2 = list[bi];
-      if (b2.kind === 'factory') buckets[2].push(b2);
-      else if (b2.shade === 1) buckets[1].push(b2);
-      else buckets[0].push(b2);
-    }
-    var fills = [PAL.roof, PAL.roofAlt, PAL.roof];
-    for (var bbi = 0; bbi < buckets.length; bbi += 1) {
-      var arr = buckets[bbi];
-      if (!arr.length) continue;
-      ctx.fillStyle = fills[bbi];
-      ctx.beginPath();
-      for (var k2 = 0; k2 < arr.length; k2 += 1) {
-        ctx.rect(arr[k2].x, arr[k2].y, arr[k2].w, arr[k2].h);
+    // Боковая грань + кровля (батч по этажу, чтобы хватало одного fill на высоту)
+    for (var f = 0; f <= maxFloor; f += 1) {
+      var arrF = buckets[f];
+      if (!arrF.length) continue;
+      var hUF = arrF[0]._extrusionU;
+      if (hUF > 0) {
+        ctx.fillStyle = PAL.face;
+        ctx.beginPath();
+        for (var fi = 0; fi < arrF.length; fi += 1) {
+          var fb = arrF[fi];
+          ctx.rect(fb.x + hUF, fb.y + hUF, fb.w, fb.h);
+        }
+        ctx.fill();
       }
-      ctx.fill();
+      // Крыши (батч по виду: factory / shade1 / остальное)
+      var sub = [[], [], []];
+      for (var q = 0; q < arrF.length; q += 1) {
+        var qb = arrF[q];
+        if (qb.kind === 'factory') sub[2].push(qb);
+        else if (qb.shade === 1) sub[1].push(qb);
+        else sub[0].push(qb);
+      }
+      var fills = [PAL.roof, PAL.roofAlt, PAL.roof];
+      for (var sbi = 0; sbi < sub.length; sbi += 1) {
+        var sarr = sub[sbi];
+        if (!sarr.length) continue;
+        ctx.fillStyle = fills[sbi];
+        ctx.beginPath();
+        for (var sbi2 = 0; sbi2 < sarr.length; sbi2 += 1) {
+          ctx.rect(sarr[sbi2].x, sarr[sbi2].y, sarr[sbi2].w, sarr[sbi2].h);
+        }
+        ctx.fill();
+      }
     }
 
     // Контуры (одним батчем)

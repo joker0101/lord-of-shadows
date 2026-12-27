@@ -182,7 +182,9 @@
       log: buildInitialLog(BAL.startYear, BAL.startWeek),
       news: buildInitialNews(),
       tutorialStep: 0,
-      tutorialDone: false
+      tutorialDone: false,
+      // Forward-compat (Etap 8): закладывается как поле, логика НЕ реализована
+      consciousness: 0
     };
   }
 

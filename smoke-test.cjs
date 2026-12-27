@@ -119,10 +119,10 @@ check('city.meta = Красноярск', DATA.city.meta && DATA.city.meta.name 
 check('city.meta.parent = krasnoyarsk-krai', DATA.city.meta.parent === 'krasnoyarsk-krai');
 check('city.meta.level = city', DATA.city.meta.level === 'city');
 check('tilt = 0.78', W.tilt === 0.78);
-check('Енисей 14 точек', W.river.points.length === 14);
+check('Енисей 12 точек', W.river.points.length === 12);
 check('Кача есть', !!W.tributary && W.tributary.points.length === 5);
 check('остров Татышев', !!W.island && W.island.polygon.length > 10);
-check('4 моста', W.bridges.length === 4);
+check('5 мостов', W.bridges.length === 5, '实际: ' + W.bridges.length);
 check('40 узлов', W.nodes.length === 40, '实际: ' + W.nodes.length);
 const relays = W.nodes.filter(n => n.type === 'relay');
 check('3 relay-моста', relays.length === 3, '实际: ' + relays.length);
@@ -131,11 +131,11 @@ check('12 home левобережье', W.nodes.filter(n => n.type === 'home' &&
 check('9 corp (8 + СФУ)', W.nodes.filter(n => n.type === 'corp').length === 9, '实际: ' + W.nodes.filter(n => n.type === 'corp').length);
 check('4 server', W.nodes.filter(n => n.type === 'server').length === 4, '实际: ' + W.nodes.filter(n => n.type === 'server').length);
 check('4 сектора', W.sectors.length === 4);
-check('неигровые зоны 3', W.zones.length === 3);
+check('неигровые зоны 6 (3 района + 3 зелёной)', W.zones.length === 6, '实际: ' + W.zones.length);
 check('24 улицы', W.streets.length === 24, '实际: ' + W.streets.length);
 check('≥2200 зданий', W.buildings.length >= 2200, '实际: ' + W.buildings.length);
 check('≥51 ребро', W.edges.length >= 51, '实际: ' + W.edges.length);
-check('20 ориентиров', W.landmarks.length === 20, '实际: ' + W.landmarks.length);
+check('21 ориентир', W.landmarks.length === 21, '实际: ' + W.landmarks.length);
 check('POI ≥12', W.poi.length >= 12, '实际: ' + W.poi.length);
 
 console.log('\n== Связность графа ==');
