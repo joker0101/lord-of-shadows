@@ -1,9 +1,12 @@
 /*
- * terminal.js — терминал узла: файлы как код.
- * Клик по захваченному узлу → модалка с деревом файлов (/docs, /pics, /sys).
- * Тексты читаются в терминальном шрифте. Картинки НЕ читаются: hex-дамп +
- * «мусорные» глифы + замок + подпись + disabled-кнопка «Декодировать».
- * Чтение /sys/av.log раскрывает версию AV и добавляет вектор обхода (вязь с AV).
+ * terminal.js — терминал узла: файлы как код (Этап 2 «Глубина опоры»).
+ * Клик по захваченному узлу → панель «МАШИНА» (ui.js); терминал открывается
+ * из машинной панели. Дерево файлов /docs, /pics, /sys.
+ * Кнопка «Украсть» (разово): data +=1–3, CPU −10, лог.
+ * Подсказки по одному типу на узел в данных: av.log → defense + эксплойт,
+ * passwd.txt → мгновенный захват соседнего home, net_map.cfg → мощность ISP.
+ * Изображения: без модуля decode — hex+замок; с mod_decode_01 и data≥3 —
+ * процедурная пиксель-картинка 32×24 по seed + лор-строка.
  */
 (function (global) {
   'use strict';
@@ -44,11 +47,32 @@
     return out.join('\n');
   }
 
+  // процедурная пиксель-картинка в SVG (без растров)
+  LOS.terminal.renderPixelImage = function (entry) {
+    var img = LOS.proceduralPixelArt(entry.seed, 32, 24);
+    var w = img[0].length, h = img.length;
+    var rects = [];
+    for (var y = 0; y < h; y += 1) {
+      for (var x = 0; x < w; x += 1) {
+        rects.push('<rect x="' + (x * 8) + '" y="' + (y * 8) + '" width="8" height="8" fill="' + img[y][x] + '"/>');
+      }
+    }
+    return [
+      '<svg class="term-pixel-art" viewBox="0 0 ' + (w * 8) + ' ' + (h * 8) + '" xmlns="http://www.w3.org/2000/svg">',
+      rects.join(''),
+      '</svg>',
+      '<div class="term-note">▸ Декодан: ' + LOS.util.escapeHtml(entry.note || 'скрытое изображение') + '</div>'
+    ].join('');
+  };
+
   LOS.terminal.renderFileContent = function (entry) {
-    if (entry.type === 'text' || entry.type === 'avlog') {
+    if (entry.type === 'text' || entry.type === 'avlog' || entry.type === 'passwd' || entry.type === 'netmap') {
       return entry.content.join('\n');
     }
     if (entry.type === 'image') {
+      if (LOS.canDecode()) {
+        return null; // special: рендерится как SVG через renderPixelImage
+      }
       return [
         '[' + (entry.note || 'image') + '] ' + (entry.name || 'IMAGE').toUpperCase() + ' — HEX DUMP',
         '----------------------------------------',
@@ -108,19 +132,7 @@
         var entry = DATA.terminal.files[path];
         if (!entry) return;
         if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.2);
-        if (entry.type === 'image') {
-          LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
-            LOS.util.escapeHtml(LOS.terminal.renderFileContent(entry)) + '</pre>' +
-            '<button type="button" class="btn btn-disabled" disabled>' + DATA.ui.terminal.decodeButton + '</button>';
-        } else {
-          LOS.terminal.paneEl.innerHTML = '<pre class="term-content">' +
-            LOS.util.escapeHtml(LOS.terminal.renderFileContent(entry)) + '</pre>';
-        }
-        // чтение av.log раскрывает вектор обхода
-        if (entry.type === 'avlog') {
-          LOS.terminal.paneEl.innerHTML += '<div class="term-note">▸ Разведданные получены: AV-GUARD 2.1.</div>';
-          LOS.unlockAvExploit();
-        }
+        renderEntry(entry, path);
       });
     }
     var node = LOS.state.nodes[nodeId];
@@ -130,6 +142,58 @@
     LOS.terminal.modal.classList.add('is-open');
     LOS.bus.emit('terminal:open', nodeId);
   };
+
+  function renderEntry(entry, path) {
+    // изображение с декодером
+    if (entry.type === 'image' && LOS.canDecode()) {
+      LOS.terminal.paneEl.innerHTML = LOS.terminal.renderPixelImage(entry);
+      if (LOS.audio) LOS.audio.sfx('decode', 0.5);
+      if (LOS.ui.scene && LOS.settings.anims !== false) {
+        var n = LOS.state.nodes[LOS.terminal.openNodeId];
+        if (n) LOS.ui.scene.spawnDecodeShimmer(n.x, n.y, n.z, 26);
+      }
+      addStealButton(path);
+      return;
+    }
+    // текст / avlog / hex
+    var content = LOS.terminal.renderFileContent(entry);
+    LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
+      LOS.util.escapeHtml(content) + '</pre>';
+    // av.log → эксплойт + подсказка
+    if (entry.type === 'avlog') {
+      LOS.terminal.paneEl.innerHTML += '<div class="term-note">▸ Разведданные получены: AV-GUARD 2.1.</div>';
+      var node = LOS.state.nodes[LOS.terminal.openNodeId];
+      LOS.applyFileHint(entry, LOS.terminal.openNodeId);
+    }
+    // обычные файлы — подсказка по hint
+    if (entry.hint && entry.type !== 'avlog') {
+      LOS.applyFileHint(entry, LOS.terminal.openNodeId);
+    }
+    addStealButton(path);
+  }
+
+  function addStealButton(path) {
+    var pane = LOS.terminal.paneEl;
+    if (!pane) return;
+    var existing = pane.querySelector('#term-steal');
+    if (existing) return;
+    var used = !!LOS.state.stealUsed[path];
+    var btn = global.document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn' + (used ? ' btn-disabled' : '');
+    btn.id = 'term-steal';
+    btn.disabled = used;
+    btn.textContent = used ? 'Файл украден' : 'Украсть файл';
+    btn.addEventListener('click', function () {
+      if (LOS.stealFile(path)) {
+        if (LOS.audio) LOS.audio.sfx('success', 0.5);
+        btn.disabled = true;
+        btn.className = 'btn btn-disabled';
+        btn.textContent = 'Файл украден';
+      }
+    });
+    pane.appendChild(btn);
+  }
 
   LOS.terminal.close = function () {
     if (LOS.terminal.modal) {
