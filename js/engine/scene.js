@@ -1,0 +1,382 @@
+/*
+ * engine/scene.js — лёгкий граф сцены LOS3D + орбитальная камера.
+ * Узлы (квад-спрайты), связи (line-list), пакеты/частицы (точки), волны (кольцо-квад).
+ * Камера: orbit — drag-вращение, wheel-зум, dblclick-фокус на узле.
+ * scene.buildView() собирает view для backendа: instanced-квады, линии, точки,
+ * viewProj-матрица; culling по фрустуму (узлы/частицы за пределами — не рисуются).
+ * Анимации ВЫКЛ → пакеты/волны/лучи/дрейф не симулируются и не рисуются.
+ */
+(function (global) {
+  'use strict';
+
+  var LOS = global.LOS || {};
+  global.LOS = LOS;
+
+  var DATA = global.LOS_DATA;
+  var ENG = DATA.engine;
+  var COLORS = ENG.colors;
+
+  function hexToRgb(hex) {
+    var h = hex.replace('#', '');
+    return [
+      parseInt(h.substring(0, 2), 16) / 255,
+      parseInt(h.substring(2, 4), 16) / 255,
+      parseInt(h.substring(4, 6), 16) / 255
+    ];
+  }
+
+  var PALETTE = {};
+  Object.keys(COLORS).forEach(function (k) { PALETTE[k] = hexToRgb(COLORS[k]); });
+
+  // --- матрицы 4x4 (列-major, как в WebGL) -----------------------------------
+  function mat4Identity() {
+    return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  }
+
+  function mat4Multiply(a, b) {
+    var out = new Float32Array(16);
+    for (var c = 0; c < 4; c += 1) {
+      for (var r = 0; r < 4; r += 1) {
+        out[c * 4 + r] =
+          a[0 * 4 + r] * b[c * 4 + 0] +
+          a[1 * 4 + r] * b[c * 4 + 1] +
+          a[2 * 4 + r] * b[c * 4 + 2] +
+          a[3 * 4 + r] * b[c * 4 + 3];
+      }
+    }
+    return out;
+  }
+
+  function mat4Perspective(fovy, aspect, near, far) {
+    var f = 1 / Math.tan(fovy / 2);
+    var out = new Float32Array(16);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) / (near - far);
+    out[11] = -1;
+    out[14] = (2 * far * near) / (near - far);
+    return out;
+  }
+
+  function mat4LookAt(eye, target, up) {
+    var zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    var len = Math.sqrt(zx * zx + zy * zy + zz * zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+    var xx = up[1] * zz - up[2] * zy;
+    var xy = up[2] * zx - up[0] * zz;
+    var xz = up[0] * zy - up[1] * zx;
+    len = Math.sqrt(xx * xx + xy * xy + xz * xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+    var yx = zy * xz - zz * xy;
+    var yy = zz * xx - zx * xz;
+    var yz = zx * xy - zy * xx;
+    var out = new Float32Array(16);
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  }
+
+  // --- камера ----------------------------------------------------------------
+  function Camera() {
+    var c = ENG.camera;
+    this.fov = (c.fov * Math.PI) / 180;
+    this.near = c.near;
+    this.far = c.far;
+    this.minDist = c.minDist;
+    this.maxDist = c.maxDist;
+    this.target = [0, 0, -300];
+    this.dist = c.startDist;
+    this.yaw = 0.6;
+    this.pitch = 0.35;
+    this.viewProj = mat4Identity();
+  }
+
+  Camera.prototype.eye = function () {
+    var cp = Math.cos(this.pitch);
+    return [
+      this.target[0] + this.dist * cp * Math.sin(this.yaw),
+      this.target[1] + this.dist * Math.sin(this.pitch),
+      this.target[2] + this.dist * cp * Math.cos(this.yaw)
+    ];
+  };
+
+  Camera.prototype.update = function (aspect) {
+    var eye = this.eye();
+    var view = mat4LookAt(eye, this.target, [0, 1, 0]);
+    var proj = mat4Perspective(this.fov, aspect, this.near, this.far);
+    this.viewProj = mat4Multiply(proj, view);
+    this.eyePos = eye;
+    return this.viewProj;
+  };
+
+  Camera.prototype.rotate = function (dx, dy) {
+    this.yaw -= dx * 0.005;
+    this.pitch += dy * 0.005;
+    this.pitch = Math.max(-1.3, Math.min(1.3, this.pitch));
+  };
+
+  Camera.prototype.zoom = function (deltaY) {
+    this.dist *= Math.exp(deltaY * 0.0012);
+    this.dist = Math.max(this.minDist, Math.min(this.maxDist, this.dist));
+  };
+
+  Camera.prototype.focusOn = function (point) {
+    this.target = [point[0], point[1], point[2]];
+    this.dist = Math.max(this.minDist, Math.min(this.maxDist, this.dist * 0.6));
+  };
+
+  // --- граф сцены ------------------------------------------------------------
+  function Scene() {
+    this.nodes = [];        // {id, kind, name, x,y,z, owned, hidden, visible, capturing, income, kindLabel}
+    this.links = [];        // {a, b, trunk, idA, idB}
+    this.packets = [];      // {link, t, speed}
+    this.waves = [];        // {x,y,z, r, maxR, life, color}
+    this.particles = [];    // {x,y,z, vx,vy,vz, size, color}
+    this.rays = [];         // {x1,y1,z1, x2,y2,z2, life, color}
+    this.nodeIndex = {};
+    this._linkIndex = {};
+  }
+
+  Scene.prototype.addNode = function (n) {
+    this.nodes.push(n);
+    this.nodeIndex[n.id] = n;
+  };
+
+  Scene.prototype.addLink = function (a, b, trunk) {
+    var link = { a: a, b: b, trunk: !!trunk, idA: a.id, idB: b.id };
+    this.links.push(link);
+    return link;
+  };
+
+  Scene.prototype.getNode = function (id) { return this.nodeIndex[id]; };
+
+  Scene.prototype.setVisible = function (id, visible) {
+    var n = this.nodeIndex[id];
+    if (n) n.visible = !!visible;
+  };
+
+  // Построение view: instanced-квады (x,y,z,size,r,g,b,a,kind), линии, точки.
+  Scene.prototype.buildView = function (camera, time, animsOn, hoverNode) {
+    var quads = new Float32Array(512 * 9);
+    var quadCount = 0;
+    var lines = new Float32Array(2048 * 8);
+    var lineCount = 0;
+    var points = new Float32Array(1024 * 8);
+    var pointCount = 0;
+
+    var baseSize = ENG.geometry.nodeBase;
+    var vp = camera.viewProj;
+    var aspect = 1;
+    // аспект для culling-примера (пока без viewport — аппроксимируем)
+    aspect = 1.6;
+
+    // кулинг по фрустуму: точки в clip-пространстве
+    function inFrustum(x, y, z, margin) {
+      var cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+      var cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+      var cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      if (cw <= 0.01) return false;
+      var nx = cx / cw, ny = cy / cw;
+      return Math.abs(nx) < 1.6 + margin && Math.abs(ny) < 1.6 + margin;
+    }
+
+    // --- узлы -------------------------------------------------------------
+    for (var i = 0; i < this.nodes.length; i += 1) {
+      var n = this.nodes[i];
+      if (n.hidden || !n.visible) continue;
+      if (!inFrustum(n.x, n.y, n.z, 0.6)) continue;
+      var colorKey = n.owned ? 'owned' : (n.capturing ? 'capturing' : 'free');
+      if (n.kind === 'isp' && !n.owned) colorKey = 'isp';
+      if (n.kind === 'ring') colorKey = n.owned ? 'owned' : 'ring';
+      var c = PALETTE[colorKey];
+      var size = baseSize;
+      if (n.kind === 'switch') size = baseSize * 1.3;
+      if (n.kind === 'isp') size = baseSize * 1.7;
+      if (hoverNode === n) { size *= 1.4; }
+      var q = quadCount * 9;
+      quads[q] = n.x; quads[q + 1] = n.y; quads[q + 2] = n.z;
+      quads[q + 3] = size;
+      quads[q + 4] = c[0]; quads[q + 5] = c[1]; quads[q + 6] = c[2];
+      quads[q + 7] = n.owned ? 0.95 : 0.6;
+      quads[q + 8] = 0; // kind 0 — сплошной quad с glow
+      quadCount += 1;
+    }
+
+    // --- волны (распаковка кольца / захват) ---------------------------------
+    for (var w = 0; w < this.waves.length; w += 1) {
+      var wv = this.waves[w];
+      if (!animsOn) continue;
+      if (!inFrustum(wv.x, wv.y, wv.z, 1.2)) continue;
+      var prog = wv.life / wv.maxLife;
+      var r = wv.r + (wv.maxR - wv.r) * prog;
+      var cw = PALETTE.wave;
+      var q2 = quadCount * 9;
+      quads[q2] = wv.x; quads[q2 + 1] = wv.y; quads[q2 + 2] = wv.z;
+      quads[q2 + 3] = r * 2;
+      quads[q2 + 4] = cw[0]; quads[q2 + 5] = cw[1]; quads[q2 + 6] = cw[2];
+      quads[q2 + 7] = (1 - prog) * 0.8;
+      quads[q2 + 8] = 1; // kind 1 — кольцо (edge)
+      quadCount += 1;
+    }
+
+    // --- связи -------------------------------------------------------------
+    var linkColor = PALETTE.link;
+    var linkOwned = PALETTE.linkOwned;
+    var linkTrunk = PALETTE.linkTrunk;
+    for (var li = 0; li < this.links.length; li += 1) {
+      var link = this.links[li];
+      var na = this.nodeIndex[link.idA];
+      var nb = this.nodeIndex[link.idB];
+      if (!na || !nb || na.hidden || nb.hidden || !na.visible || !nb.visible) continue;
+      var bothOwned = na.owned && nb.owned;
+      var c2 = bothOwned ? linkOwned : (link.trunk ? linkTrunk : linkColor);
+      var alpha = bothOwned ? 0.8 : (link.trunk ? 0.55 : 0.35);
+      var lc = li * 8;
+      lines[lc] = na.x; lines[lc + 1] = na.y; lines[lc + 2] = na.z;
+      lines[lc + 3] = c2[0]; lines[lc + 4] = c2[1]; lines[lc + 5] = c2[2]; lines[lc + 6] = alpha; lines[lc + 7] = 0;
+      var lc2 = (li * 2 + 1) * 8;
+      lines[lc2] = nb.x; lines[lc2 + 1] = nb.y; lines[lc2 + 2] = nb.z;
+      lines[lc2 + 3] = c2[0]; lines[lc2 + 4] = c2[1]; lines[lc2 + 5] = c2[2]; lines[lc2 + 6] = alpha; lines[lc2 + 7] = 0;
+      lineCount += 1;
+    }
+
+    // --- лучи (захват/скан) ------------------------------------------------
+    for (var r = 0; r < this.rays.length; r += 1) {
+      var ray = this.rays[r];
+      if (!animsOn) continue;
+      var rc = PALETTE.ray;
+      var la = r * 2 * 8;
+      lines[la] = ray.x1; lines[la + 1] = ray.y1; lines[la + 2] = ray.z1;
+      lines[la + 3] = rc[0]; lines[la + 4] = rc[1]; lines[la + 5] = rc[2];
+      lines[la + 6] = ray.life / ray.maxLife; lines[la + 7] = 0;
+      var lb = (r * 2 + 1) * 8;
+      lines[lb] = ray.x2; lines[lb + 1] = ray.y2; lines[lb + 2] = ray.z2;
+      lines[lb + 3] = rc[0]; lines[lb + 4] = rc[1]; lines[lb + 5] = rc[2];
+      lines[lb + 6] = ray.life / ray.maxLife; lines[lb + 7] = 0;
+      lineCount += 1;
+    }
+
+    // --- пакеты + частицы --------------------------------------------------
+    if (animsOn) {
+      for (var p = 0; p < this.packets.length; p += 1) {
+        var pk = this.packets[p];
+        var pn = this.nodeIndex[pk.a];
+        var pp = this.nodeIndex[pk.b];
+        if (!pn || !pp || pn.hidden || pp.hidden) continue;
+        if (!inFrustum((pn.x + pp.x) * 0.5, (pn.y + pp.y) * 0.5, (pn.z + pp.z) * 0.5, 0.8)) continue;
+        var pc = PALETTE.packet;
+        var pt = pk.t;
+        var px = pn.x + (pp.x - pn.x) * pt;
+        var py = pn.y + (pp.y - pn.y) * pt;
+        var pz = pn.z + (pp.z - pn.z) * pt;
+        var pi = pointCount * 8;
+        points[pi] = px; points[pi + 1] = py; points[pi + 2] = pz;
+        points[pi + 3] = 7;
+        points[pi + 4] = pc[0]; points[pi + 5] = pc[1]; points[pi + 6] = pc[2]; points[pi + 7] = 0.9;
+        pointCount += 1;
+      }
+      for (var pa = 0; pa < this.particles.length; pa += 1) {
+        var part = this.particles[pa];
+        if (!inFrustum(part.x, part.y, part.z, 0.5)) continue;
+        var ppc = part.color;
+        var ppr = pointCount * 8;
+        points[ppr] = part.x; points[ppr + 1] = part.y; points[ppr + 2] = part.z;
+        points[ppr + 3] = part.size;
+        points[ppr + 4] = ppc[0]; points[ppr + 5] = ppc[1]; points[ppr + 6] = ppc[2]; points[ppr + 7] = part.alpha;
+        pointCount += 1;
+      }
+    }
+
+    return {
+      viewProj: camera.viewProj,
+      quads: quads,
+      quadCount: quadCount,
+      lines: lines,
+      lineCount: lineCount,
+      points: points,
+      pointCount: pointCount,
+      time: animsOn ? time : 0,
+      animsOn: animsOn
+    };
+  };
+
+  // --- симуляция анимаций (ВЫКЛ → не вызывать) ------------------------------
+  Scene.prototype.update = function (dt, animsOn) {
+    if (!animsOn) return;
+    var i;
+    for (i = 0; i < this.packets.length; i += 1) {
+      var pk = this.packets[i];
+      pk.t += dt * pk.speed;
+      if (pk.t >= 1) pk.t -= 1;
+    }
+    for (i = 0; i < this.waves.length; i += 1) {
+      var wv = this.waves[i];
+      wv.life += dt;
+      wv.r = wv.r + (wv.maxR - wv.r) * Math.min(1, dt * 2);
+    }
+    this.waves = this.waves.filter(function (w) { return w.life < w.maxLife; });
+    for (i = 0; i < this.rays.length; i += 1) {
+      this.rays[i].life -= dt;
+    }
+    this.rays = this.rays.filter(function (r) { return r.life > 0; });
+    for (i = 0; i < this.particles.length; i += 1) {
+      var part = this.particles[i];
+      part.x += part.vx * dt;
+      part.y += part.vy * dt;
+      part.z += part.vz * dt;
+      part.alpha = 0.5 + 0.5 * Math.sin((part.x + part.z) * 0.01);
+    }
+  };
+
+  Scene.prototype.spawnWave = function (x, y, z, maxR, color) {
+    this.waves.push({ x: x, y: y, z: z, r: 4, maxR: maxR, life: 0, maxLife: 1.6, color: color || 'wave' });
+  };
+
+  Scene.prototype.spawnRay = function (x1, y1, z1, x2, y2, z2) {
+    this.rays.push({ x1: x1, y1: y1, z1: z1, x2: x2, y2: y2, z2: z2, life: 0.6, maxLife: 0.6 });
+  };
+
+  Scene.prototype.initParticles = function () {
+    var count = ENG.geometry.particleCount;
+    this.particles = [];
+    for (var i = 0; i < count; i += 1) {
+      this.particles.push({
+        x: (Math.random() - 0.5) * 1600,
+        y: (Math.random() - 0.5) * 1200,
+        z: (Math.random() - 0.5) * 1600 - 300,
+        vx: (Math.random() - 0.5) * 12,
+        vy: (Math.random() - 0.5) * 8,
+        vz: (Math.random() - 0.5) * 12,
+        size: 2 + Math.random() * 4,
+        color: PALETTE.particle,
+        alpha: 0.5
+      });
+    }
+  };
+
+  Scene.prototype.initPackets = function () {
+    var per = ENG.geometry.packetPerLink;
+    this.packets = [];
+    for (var i = 0; i < this.links.length; i += 1) {
+      var link = this.links[i];
+      for (var j = 0; j < per; j += 1) {
+        this.packets.push({
+          a: link.idA,
+          b: link.idB,
+          t: Math.random(),
+          speed: 0.12 + Math.random() * 0.1
+        });
+      }
+    }
+  };
+
+  LOS.Camera = Camera;
+  LOS.Scene = Scene;
+  LOS.mat4 = { identity: mat4Identity, multiply: mat4Multiply, perspective: mat4Perspective, lookAt: mat4LookAt };
+  LOS.palette = PALETTE;
+})(window);

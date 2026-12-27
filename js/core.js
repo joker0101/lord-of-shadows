@@ -1,13 +1,10 @@
 /*
- * core.js — игровое ядро «Lord of Shadows.exe» (Этап 8: Взгляд червя, SVG-сеть).
- * namespace window.LOS, шина LOS.bus, живое состояние LOS.state (v4) на основе
- * LOS.world, тиковый цикл (1 тик/сек, x2/x4, пауза), захват с 2 слотами и
- * captureSourceId, иерархия контроля (подсеть → сеть) с гейтами, множителями и
- * бонусами, видимость оверлея «Сеть» (networkVisible), новостная лента,
- * камера LOS.camera, сохранение/автосейв и настройки через try/catch, полный экран.
- *
- * Метафора: сеть глазами червя. Подсети (hulls) = районы, узлы = устройства,
- * каналы = рёбра, пакеты = трафик, шлюзы (gateway) = бывшие мосты.
+ * core.js — игровое ядро прототипа «Пробуждение».
+ * namespace window.LOS, шина LOS.bus, живое состояние LOS.state (v5).
+ * Тиковый цикл: 1 тик = 1 неделя = 1 с (x1/x2/x4, пауза). Захват узлов
+ * (таймер 3/8/15с по типу), AV-конфликт на ISP-1, открытие скрытого кольца,
+ * сохранение/автосейв ключом lord_of_shadows_save_v5 через try/catch,
+ * настройки (музыка/эффекты/анимации/вступление/рендер), полный экран.
  */
 (function (global) {
   'use strict';
@@ -20,18 +17,14 @@
   LOS.initialized = false;
   LOS._cleanups = [];
 
-  // ---------------------------------------------------------------------------
-  // Шина событий LOS.bus
-  // ---------------------------------------------------------------------------
+  // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
 
   LOS.bus = {
     on: function (eventName, fn) {
       if (!handlers[eventName]) handlers[eventName] = [];
       handlers[eventName].push(fn);
-      return function unsubscribe() {
-        LOS.bus.off(eventName, fn);
-      };
+      return function unsubscribe() { LOS.bus.off(eventName, fn); };
     },
     off: function (eventName, fn) {
       var list = handlers[eventName];
@@ -45,18 +38,17 @@
       if (!list || !list.length) return;
       var copy = list.slice();
       for (var i = 0; i < copy.length; i += 1) {
-        copy[i](payload);
+        try { copy[i](payload); } catch (e) { /* один обработчик не ломает остальных */ }
       }
     }
   };
 
   LOS.onDestroy = function (fn) { LOS._cleanups.push(fn); };
-
   LOS.destroy = function () {
     stopTickTimer();
     stopAutosaveTimer();
     for (var i = LOS._cleanups.length - 1; i >= 0; i -= 1) {
-      try { LOS._cleanups[i](); } catch (e) { /* один сломанный обработчик не ломает остальные */ }
+      try { LOS._cleanups[i](); } catch (e) { /* игнор */ }
     }
     LOS._cleanups = [];
     handlers = Object.create(null);
@@ -67,9 +59,7 @@
     LOS.initialized = false;
   };
 
-  // ---------------------------------------------------------------------------
-  // Утилиты
-  // ---------------------------------------------------------------------------
+  // --- утилиты --------------------------------------------------------------
   LOS.util = {
     escapeHtml: function (value) {
       return String(value)
@@ -79,1232 +69,444 @@
         .split('"').join('&quot;')
         .split("'").join('&#39;');
     },
-    template: function (template, params) {
-      var out = String(template);
-      if (!params) return out;
-      Object.keys(params).forEach(function (key) {
-        out = out.split('{' + key + '}').join(String(params[key]));
-      });
-      return out;
-    },
-    icon: function (name, size) {
-      var inner = DATA.icons[name] || '';
-      var dim = size || DATA.config.iconSize;
-      var cfg = DATA.config;
-      return (
-        '<svg class=\"svg-icon\" viewBox=\"' + cfg.svgViewBox + '\" width=\"' + dim + '\" height=\"' + dim + '\" ' +
-        'fill=\"none\" stroke=\"currentColor\" stroke-width=\"' + cfg.iconStroke + '\" ' +
-        'stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\">' +
-        inner +
-        '</svg>'
-      );
-    }
+    clamp: function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); },
+    formatNum: function (v) { return String(Math.round(v)); }
   };
 
-  var BAL = DATA.balance;
-  var CAM = DATA.camera;
-  var CTRL = BAL.control;
-  var logLevels = DATA.log.levels;
-
-  LOS.formatNumber = function (value) {
-    var fixed = Number(value).toFixed(DATA.config.incomeDecimals);
-    fixed = fixed.replace(/\\.?0+$/, '');
-    return fixed === '' || fixed === '-' ? '0' : fixed;
+  // --- состояние --------------------------------------------------------------
+  LOS.state = {
+    screen: 'menu',          // menu | intro | game
+    year: DATA.balance.startYear,
+    week: DATA.balance.startWeek,
+    cpu: DATA.balance.startCpu,
+    btc: 0,
+    influence: 0,
+    detection: 0,
+    speed: 1,
+    paused: false,
+    tab: 'map',
+    nodes: {},               // id → {owned, capturing, captureEnd, kind}
+    links: [],
+    ringRevealed: false,
+    avVectors: [],           // unlocked vectors (ids)
+    avUnlockedExploit: false
   };
 
-  LOS.formatMult = function (mult) {
-    return Number(mult).toFixed(DATA.config.incomeDecimals);
+  LOS.camera = null;         // задаётся engine/scene через ui/main
+  LOS.settings = Object.assign({}, DATA.settingsDefaults);
+
+  // --- лог / сводка -----------------------------------------------------------
+  LOS.log = [];
+
+  LOS.addLog = function (text) {
+    LOS.log.unshift({ text: text, ts: LOS.state.year + '.' + LOS.state.week });
+    if (LOS.log.length > 60) LOS.log.pop();
+    LOS.bus.emit('log:change');
   };
 
-  // Выбор реального/генерического имени по тумблеру «Реальные названия»
-  LOS.displayName = function (real, generic) {
-    return LOS.settings.realNames !== false ? real : (generic || real);
-  };
-  LOS.useRealNames = function () { return LOS.settings.realNames !== false; };
-
-  function currentEraInfo() {
-    var idx = (LOS.state && typeof LOS.state.era === 'number') ? LOS.state.era : BAL.startEra;
-    return DATA.eras[idx] || DATA.eras[0];
-  }
-  LOS.getCurrentEra = currentEraInfo;
-
-  function formatLogStamp(year, week) {
-    return LOS.util.template(DATA.log.timeFormat, { year: year, week: week });
-  }
-
-  function buildInitialLog(year, week) {
-    var stamp = formatLogStamp(year, week);
-    return DATA.log.initial.map(function (item) {
-      return { time: stamp, level: item.level, text: item.text };
-    });
-  }
-
-  function totalCityPopulation() {
-    var sum = 0;
-    (LOS.world.subnets || []).forEach(function (d) {
-      sum += d.population || 0;
-    });
-    return sum;
-  }
-
-  function buildInitialNews() {
-    return (DATA.news && Array.isArray(DATA.news.pool))
-      ? DATA.news.pool.slice(0, DATA.news.maxItems)
-      : [];
-  }
-
-  function defaultCamera() {
-    var w = LOS.world;
-    var bx = w ? w.bounds.x1 : 0;
-    var by = w ? w.bounds.y1 : 0;
-    var bw = w ? w.sizeW : DATA.world.size;
-    var bh = w ? w.sizeH : DATA.world.size;
-    return { x: bx + bw * DATA.config.half, y: by + bh * DATA.config.half, z: CAM.defaultZ };
-  }
-
-  function createEmptyState() {
-    return {
-      version: DATA.stateVersion,
-      screen: DATA.initialState.screen,
-      tab: DATA.initialState.tab,
-      tick: 0,
-      week: BAL.startWeek,
-      year: BAL.startYear,
-      era: BAL.startEra,
-      speed: DATA.settingsDefaults.speed,
-      paused: DATA.initialState.paused,
-      networkVisible: !!DATA.initialState.networkVisible,
-      resources: {
-        cpu: BAL.startResources.cpu,
-        btc: BAL.startResources.btc,
-        influence: BAL.startResources.influence,
-        detection: BAL.startResources.detection
-      },
-      nodes: [],
-      skills: {},
-      log: buildInitialLog(BAL.startYear, BAL.startWeek),
-      news: buildInitialNews(),
-      tutorialStep: 0,
-      tutorialDone: false,
-      // Forward-compat (Этап 9): закладывается как поле, логика НЕ реализована
-      consciousness: 0
-    };
-  }
-
-  LOS.state = createEmptyState();
-  LOS.camera = defaultCamera();
-  LOS.control = null;
-
-  function isValidLevel(level) {
-    return level === logLevels.info || level === logLevels.success ||
-      level === logLevels.warn || level === logLevels.alert;
-  }
-
-  function pushLog(level, text) {
-    var item = {
-      time: formatLogStamp(LOS.state.year, LOS.state.week),
-      level: isValidLevel(level) ? level : DATA.log.defaultLevel,
-      text: String(text)
-    };
-    LOS.state.log.push(item);
-    if (LOS.state.log.length > DATA.log.maxItems) {
-      LOS.state.log.splice(0, LOS.state.log.length - DATA.log.maxItems);
-    }
-    LOS.bus.emit('log:change', item);
-  }
-  LOS.pushLog = pushLog;
-
-  function pushNews(text) {
-    if (!text) return;
-    var list = LOS.state.news;
-    if (!Array.isArray(list)) {
-      list = buildInitialNews();
-      LOS.state.news = list;
-    }
-    if (list.length && list[list.length - 1] === text) return;
-    list.push(String(text));
-    var max = DATA.news.maxItems || 14;
-    if (list.length > max) list.splice(0, list.length - max);
+  LOS.setNews = function (text) {
     LOS.bus.emit('news:change', text);
-  }
-  LOS.pushNews = pushNews;
+  };
 
-  LOS.bus.on('log:add', function (payload) {
-    if (!payload) return;
-    if (typeof payload === 'string') pushLog(DATA.log.defaultLevel, payload);
-    else pushLog(payload.level || DATA.log.defaultLevel, payload.text || '');
-  });
+  LOS.bus.on('log:add', function (payload) { LOS.addLog(payload); });
 
-  // ---------------------------------------------------------------------------
-  // Настройки и сейв: localStorage только через try/catch
-  // ---------------------------------------------------------------------------
-  var memorySettings = null;
-  var memorySaveRaw = null;
-  var storageFallbackActive = false;
-
-  function copyDefaults() {
-    var copy = {};
-    Object.keys(DATA.settingsDefaults).forEach(function (key) { copy[key] = DATA.settingsDefaults[key]; });
-    return copy;
-  }
-
-  function isValidSpeed(value) {
-    for (var i = 0; i < DATA.speeds.length; i += 1) {
-      if (DATA.speeds[i].value === value) return true;
-    }
-    return false;
-  }
-
-  function applyValidPatch(target, patch) {
-    if (!patch || typeof patch !== 'object') return target;
-    Object.keys(DATA.settingsDefaults).forEach(function (key) {
-      if (!Object.prototype.hasOwnProperty.call(patch, key)) return;
-      var value = patch[key];
-      if (key === 'speed') {
-        if (isValidSpeed(value)) target.speed = value;
-      } else if (typeof target[key] === 'boolean') {
-        if (typeof value === 'boolean') target[key] = value;
-      } else if (typeof value === 'number' && isFinite(value)) {
-        target[key] = value;
+  // --- настройки -------------------------------------------------------------
+  LOS.loadSettings = function () {
+    try {
+      var raw = global.localStorage.getItem(DATA.save.settingsKey);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          Object.keys(DATA.settingsDefaults).forEach(function (k) {
+            if (parsed[k] !== undefined) LOS.settings[k] = parsed[k];
+          });
+        }
       }
-    });
-    return target;
-  }
+    } catch (e) { /* localStorage недоступен */ }
+  };
 
-  function logHasStorageWarning() {
-    for (var i = 0; i < LOS.state.log.length; i += 1) {
-      if (LOS.state.log[i].text === DATA.logMessages.storageFallback) return true;
-    }
-    return false;
-  }
-
-  function insertStorageWarningEntry() {
-    LOS.state.log.push({
-      time: formatLogStamp(LOS.state.year, LOS.state.week),
-      level: logLevels.warn,
-      text: DATA.logMessages.storageFallback
-    });
-    if (LOS.state.log.length > DATA.log.maxItems) {
-      LOS.state.log.splice(0, LOS.state.log.length - DATA.log.maxItems);
-    }
-  }
-
-  function warnStorageFallback() {
-    if (!logHasStorageWarning()) {
-      insertStorageWarningEntry();
-      LOS.bus.emit('log:change');
-    }
-  }
-
-  function safeReadStorage(key) {
+  LOS.saveSettings = function () {
     try {
-      var ls = global.localStorage;
-      if (!ls) throw new Error();
-      return ls.getItem(key);
-    } catch (err) {
-      storageFallbackActive = true;
-      warnStorageFallback();
-      return key === DATA.saveKey ? memorySaveRaw : null;
-    }
-  }
-
-  function safeWriteStorage(key, value) {
-    if (storageFallbackActive) {
-      if (key === DATA.saveKey) memorySaveRaw = value;
-      warnStorageFallback();
-      return false;
-    }
-    try {
-      var ls = global.localStorage;
-      if (!ls) throw new Error();
-      ls.setItem(key, value);
-      return true;
-    } catch (err) {
-      storageFallbackActive = true;
-      if (key === DATA.saveKey) memorySaveRaw = value;
-      warnStorageFallback();
-      return false;
-    }
-  }
-
-  function loadSettings() {
-    var result = copyDefaults();
-    var raw = safeReadStorage(DATA.storageKey);
-    if (raw) {
-      try { applyValidPatch(result, JSON.parse(raw)); } catch (err) { /* повреждённый JSON игнорируем */ }
-    } else if (storageFallbackActive && memorySettings) {
-      applyValidPatch(result, memorySettings);
-    }
-    return result;
-  }
-
-  function saveSettings() {
-    if (storageFallbackActive) {
-      memorySettings = applyValidPatch(copyDefaults(), LOS.settings);
-      warnStorageFallback();
-      return;
-    }
-    safeWriteStorage(DATA.storageKey, JSON.stringify(LOS.settings));
-  }
-
-  LOS.settings = loadSettings();
-  LOS.state.speed = LOS.settings.speed;
-
-  LOS.updateSettings = function (patch) {
-    var before = {
-      animations: LOS.settings.animations,
-      scanlines: LOS.settings.scanlines,
-      speed: LOS.settings.speed,
-      trafficDensity: LOS.settings.trafficDensity
-    };
-    applyValidPatch(LOS.settings, patch || {});
-    if (typeof LOS.settings.trafficDensity !== 'number' || !isFinite(LOS.settings.trafficDensity)) {
-      LOS.settings.trafficDensity = DATA.settingsDefaults.trafficDensity;
-    }
-    LOS.settings.trafficDensity = Math.max(0, Math.min(100, Math.round(LOS.settings.trafficDensity)));
-    saveSettings();
-
-    if (before.animations !== LOS.settings.animations) {
-      pushLog(LOS.settings.animations ? logLevels.success : logLevels.info,
-        LOS.settings.animations ? DATA.logMessages.animationsOn : DATA.logMessages.animationsOff);
-    }
-    if (before.scanlines !== LOS.settings.scanlines) {
-      pushLog(DATA.log.defaultLevel, LOS.settings.scanlines ? DATA.logMessages.scanlinesOn : DATA.logMessages.scanlinesOff);
-    }
-    if (before.speed !== LOS.settings.speed) {
-      LOS.setSpeed(LOS.settings.speed, true);
-    }
+      global.localStorage.setItem(DATA.save.settingsKey, JSON.stringify(LOS.settings));
+    } catch (e) { /* игнор */ }
     LOS.bus.emit('settings:change', LOS.settings);
   };
 
-  LOS.setSpeed = function (value, fromSettings) {
-    if (!isValidSpeed(value)) return;
-    var changed = LOS.state.speed !== value;
-    LOS.state.speed = value;
-    if (!fromSettings && LOS.settings.speed !== value) {
-      LOS.settings.speed = value;
-      saveSettings();
+  LOS.setSetting = function (key, value) {
+    LOS.settings[key] = value;
+    LOS.saveSettings();
+    LOS.bus.emit('state:change');
+  };
+
+  // --- топология --------------------------------------------------------------
+  LOS.buildWorld = function () {
+    var topo = DATA.topology;
+    LOS.state.nodes = {};
+    LOS.state.links = [];
+    topo.nodes.forEach(function (n) {
+      LOS.state.nodes[n.id] = {
+        id: n.id,
+        kind: n.kind,
+        name: n.name,
+        x: n.x, y: n.y, z: n.z,
+        owned: !!n.owned,
+        hidden: !!n.hidden,
+        visible: !n.hidden,
+        capturing: false,
+        captureEnd: 0,
+        income: n.income || 0
+      };
+    });
+    topo.links.forEach(function (l) {
+      LOS.state.links.push({ a: l.a, b: l.b, trunk: !!l.trunk });
+    });
+  };
+
+  // --- игра ------------------------------------------------------------------
+  LOS.newGame = function () {
+    LOS.buildWorld();
+    LOS.state.year = DATA.balance.startYear;
+    LOS.state.week = DATA.balance.startWeek;
+    LOS.state.cpu = DATA.balance.startCpu;
+    LOS.state.btc = 0;
+    LOS.state.influence = 0;
+    LOS.state.detection = 0;
+    LOS.state.speed = 1;
+    LOS.state.paused = false;
+    LOS.state.ringRevealed = false;
+    LOS.state.avVectors = [];
+    LOS.state.avUnlockedExploit = false;
+    LOS.log = [];
+    LOS.addLog('Червь «Князь Тьмы» проснулся. 3 ПК у одного провайдера.');
+    LOS.setNews(DATA.news[0]);
+    LOS.bus.emit('state:change');
+    LOS.bus.emit('network:change');
+    LOS.save();
+  };
+
+  LOS.continueGame = function () {
+    if (LOS.load()) {
+      LOS.bus.emit('state:change');
+      LOS.bus.emit('network:change');
+      return true;
     }
-    if (changed) {
-      var label = String(value);
-      DATA.speeds.forEach(function (s) { if (s.value === value) label = s.label; });
-      pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.speedChange, { speed: label }));
-      rescheduleTickTimer();
-      LOS.bus.emit('settings:change', LOS.settings);
+    return false;
+  };
+
+  // --- захват узлов ------------------------------------------------------------
+  function nodeById(id) { return LOS.state.nodes[id]; }
+
+  function isAdjacentToOwned(nodeId) {
+    var n = nodeById(nodeId);
+    if (!n) return false;
+    var links = LOS.state.links;
+    for (var i = 0; i < links.length; i += 1) {
+      var l = links[i];
+      var other = (l.a === nodeId) ? nodeById(l.b) : (l.b === nodeId ? nodeById(l.a) : null);
+      if (other && other.owned && !other.hidden) return true;
+    }
+    return false;
+  }
+
+  LOS.canCapture = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (!n || n.owned || n.hidden || !n.visible || n.capturing) return false;
+    if (n.kind === 'isp') return true; // ISP-1 — через AV-конфликт, но клик открывает его
+    return isAdjacentToOwned(nodeId);
+  };
+
+  LOS.tryCaptureNode = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (!n) return false;
+    if (n.kind === 'isp') {
+      // ISP-1 — открываем AV-конфликт
+      LOS.bus.emit('av:open', nodeId);
+      return true;
+    }
+    if (!LOS.canCapture(nodeId)) return false;
+    if (n.capturing) return false;
+    var sec = DATA.balance.captureSec[n.kind] || 5;
+    n.capturing = true;
+    n.captureEnd = (global.performance && global.performance.now ? global.performance.now() : Date.now()) + sec * 1000;
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureStart.replace('{node}', n.name)));
+    LOS.bus.emit('capture:start', { nodeId: nodeId, sec: sec });
+    LOS.bus.emit('state:change');
+    return true;
+  };
+
+  LOS.cancelCapture = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (n && n.capturing) {
+      n.capturing = false;
+      n.captureEnd = 0;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureFail.replace('{node}', n.name)));
       LOS.bus.emit('state:change');
     }
   };
 
-  // Тумблер «Сеть» (сохраняется в сейве как networkVisible)
-  LOS.setNetworkVisible = function (visible) {
-    var next = !!visible;
-    if (LOS.state.networkVisible === next) return;
-    LOS.state.networkVisible = next;
-    pushLog(DATA.log.defaultLevel, next ? DATA.logMessages.networkOn : DATA.logMessages.networkOff);
-    LOS.bus.emit('network:change', next);
-    LOS.bus.emit('state:change');
-    LOS.bus.emit('map:dirty');
-  };
-
-  LOS.toggleNetworkVisible = function () {
-    LOS.setNetworkVisible(!LOS.state.networkVisible);
-  };
-
-  // ---------------------------------------------------------------------------
-  // Узлы, гейты, иерархия контроля, доход и статистика подсетей
-  // ---------------------------------------------------------------------------
-  function getNodeById(id) {
-    var nodes = LOS.state.nodes;
-    for (var i = 0; i < nodes.length; i += 1) {
-      if (nodes[i].id === id) return nodes[i];
-    }
-    return null;
-  }
-  LOS.getNodeById = getNodeById;
-
-  function countOwned(nodesList) {
-    var list = nodesList || LOS.state.nodes;
-    var count = 0;
-    for (var i = 0; i < list.length; i += 1) {
-      if (list[i].status === 'owned') count += 1;
-    }
-    return count;
-  }
-  LOS.countOwnedNodes = countOwned;
-
-  function countCapturing() {
-    var nodes = LOS.state.nodes;
-    var count = 0;
-    for (var i = 0; i < nodes.length; i += 1) {
-      if (nodes[i].status === 'capturing') count += 1;
-    }
-    return count;
-  }
-  LOS.getCaptureSlotsUsed = countCapturing;
-
-  // Gateway-узлы (бывшие relay): открывают нижний кластер
-  LOS.gatewayNodes = function () {
-    var nodes = LOS.state.nodes;
-    var out = [];
-    for (var i = 0; i < nodes.length; i += 1) { if (nodes[i].type === 'gateway') out.push(nodes[i]); }
-    return out;
-  };
-  LOS.gatewayCapturedCount = function () {
-    var count = 0;
-    LOS.gatewayNodes().forEach(function (g) { if (g.status === 'owned') count += 1; });
-    return count;
-  };
-  LOS.lowerClusterOpen = function () { return LOS.gatewayCapturedCount() > 0; };
-  // alias для backward-compat с Этап 7
-  LOS.leftBankOpen = LOS.lowerClusterOpen;
-  LOS.gatewayName = function (node) {
-    if (!node) return '';
-    return 'Шлюз ' + node.id;
-  };
-  LOS.relayBridgeName = LOS.gatewayName;
-  LOS.relayNodes = LOS.gatewayNodes;
-  LOS.relayCapturedCount = LOS.gatewayCapturedCount;
-
-  function getNodeGate(node) {
-    if (!node) return { locked: false };
-    var wNode = LOS.world && LOS.world.nodeById[node.id];
-    var bank = (wNode && wNode.bank) || node.bank || null;
-    // Нижний кластер залочен до захвата gateway-узла в разрыве
-    if (bank === 'left' && !LOS.lowerClusterOpen()) {
-      return { locked: true, kind: 'gap', id: null, name: '' };
-    }
-    var pct = LOS.subnetControlPct(node.subnetId);
-    if (node.type === 'corp' && pct < CTRL.corpGatePct) {
-      var subnet = LOS.world.subnetById[node.subnetId];
-      return { locked: true, kind: 'subnet', id: node.subnetId, name: subnet ? subnet.name : node.subnetId };
-    }
-    if (node.type === 'server' && pct < CTRL.serverGatePct) {
-      var sd = LOS.world.subnetById[node.subnetId];
-      return { locked: true, kind: 'subnet', id: node.subnetId, name: sd ? sd.name : node.subnetId };
-    }
-    return { locked: false };
-  }
-  LOS.getNodeGate = getNodeGate;
-
-  // ---------------------------------------------------------------------------
-  // Контроль подсети: единый механизм controlPct. Узел → подсеть → СЕТЬ.
-  // Контроль подсети считается по домашним узлам (home): corp-узёл открывается
-  // на 50%, server-узёл — на 100% контроля подсети.
-  // ---------------------------------------------------------------------------
-  function isOwned(nodeId) {
-    var n = getNodeById(nodeId);
-    return !!(n && n.status === 'owned');
-  }
-
-  LOS.controlPct = function (node) {
-    var subnetId = node && node.subnetId;
-    if (!subnetId) return 0;
-    return LOS.subnetControlPct(subnetId);
-  };
-
-  LOS.subnetControlPct = function (subnetId) {
-    var subnet = LOS.world && LOS.world.subnetById[subnetId];
-    if (!subnet) return 0;
-    var owned = 0, total = 0;
-    subnet.nodeIds.forEach(function (nid) {
-      var n = getNodeById(nid);
-      if (!n || n.type !== 'home') return;
-      total += 1;
-      if (n.status === 'owned') owned += 1;
+  // Проверка таймеров захвата (вызывается из тикового цикла)
+  LOS.tickCaptures = function () {
+    var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
+    var changed = false;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.capturing && now >= n.captureEnd) {
+        n.capturing = false;
+        n.captureEnd = 0;
+        n.owned = true;
+        n.visible = true;
+        var inc = n.income || 0;
+        LOS.state.cpu += inc;
+        LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureDone
+          .replace('{node}', n.name).replace('{cpu}', String(inc))));
+        LOS.bus.emit('capture:done', { nodeId: id, income: inc });
+        changed = true;
+      }
     });
-    return total ? Math.round((owned / total) * DATA.config.percentBase) : 0;
+    if (changed) {
+      LOS.bus.emit('network:change');
+      LOS.bus.emit('state:change');
+    }
+    return changed;
   };
 
-  LOS.cityControlPct = function () {
-    var owned = 0, total = 0;
-    LOS.world.subnets.forEach(function (sub) {
-      sub.nodeIds.forEach(function (nid) {
-        var n = getNodeById(nid);
-        if (!n || n.type !== 'home') return;
-        total += 1;
-        if (n.status === 'owned') owned += 1;
+  // --- AV-конфликт -----------------------------------------------------------
+  LOS.unlockAvExploit = function () {
+    if (!LOS.state.avUnlockedExploit) {
+      LOS.state.avUnlockedExploit = true;
+      LOS.state.avVectors.push('exploit');
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.avVector.replace('{name}', 'Эксплойт под AV-GUARD 2.1')));
+      LOS.bus.emit('av:vectors', LOS.state.avVectors);
+      LOS.bus.emit('state:change');
+    }
+  };
+
+  LOS.avSucceed = function () {
+    var isp = nodeById('ISP-1');
+    if (isp) {
+      isp.owned = true;
+      isp.capturing = false;
+      LOS.state.cpu += DATA.balance.avRewardCpu;
+      LOS.state.detection = LOS.util.clamp(LOS.state.detection + DATA.balance.detection.ispSuccess, 0, DATA.balance.detectionMax);
+    }
+    // раскрытие кольца
+    if (!LOS.state.ringRevealed) {
+      LOS.state.ringRevealed = true;
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        var n = LOS.state.nodes[id];
+        if (n.kind === 'ring') { n.hidden = false; n.visible = true; }
       });
-    });
-    return total ? Math.round((owned / total) * DATA.config.percentBase) : 0;
-  };
-
-  function nodeMultiplier(node) {
-    var c = LOS.control;
-    if (!c) return 1;
-    var mult = 1;
-    if (c.subnets[node.subnetId]) mult *= CTRL.subnetMultiplier;
-    if (c.city) mult *= CTRL.cityMultiplier;
-    return mult;
-  }
-
-  LOS.getNodeIncome = function (node) {
-    if (!node) return 0;
-    return node.income * nodeMultiplier(node);
-  };
-
-  LOS.getTotalIncome = function () {
-    var sum = 0;
-    var nodes = LOS.state.nodes;
-    for (var i = 0; i < nodes.length; i += 1) {
-      if (nodes[i].status === 'owned') sum += nodes[i].income * nodeMultiplier(nodes[i]);
+      LOS.addLog(DATA.logMessages.ringReveal);
+      LOS.setNews(DATA.av.success.news);
+      LOS.bus.emit('ring:reveal');
     }
-    return sum;
-  };
-
-  LOS.getDistrictStats = function (districtId) {
-    var d = LOS.world && LOS.world.districtById[districtId];
-    if (!d) return null;
-    ensureControl();
-    var nodes = LOS.state.nodes || [];
-    var owned = 0;
-    var total = 0;
-    var income = 0;
-    for (var i = 0; i < nodes.length; i += 1) {
-      var n = nodes[i];
-      if (n.districtId !== districtId) continue;
-      total += 1;
-      if (n.status === 'owned') {
-        owned += 1;
-        income += n.income * nodeMultiplier(n);
-      }
-    }
-    return {
-      id: d.id,
-      name: d.name,
-      generic: d.generic || d.name,
-      addressName: d.addressName,
-      kindName: d.kindName,
-      population: d.population,
-      owned: owned,
-      total: total,
-      streetsControlled: 0,
-      streetsTotal: 0,
-      income: income,
-      percent: total ? Math.round((owned / total) * DATA.config.percentBase) : 0,
-      controlled: !!LOS.control.subnets[districtId],
-      aabb: d.aabb
-    };
-  };
-
-  // Ближайший захваченный узел (приоритетно связанный ребром) для маршрута пакетов
-  function findCaptureSourceId(targetNode) {
-    var worldNode = LOS.world.nodeById[targetNode.id];
-    var bestId = null;
-    var bestDist = Infinity;
-    var dx, dy, d2;
-    if (worldNode && worldNode.links) {
-      for (var i = 0; i < worldNode.links.length; i += 1) {
-        var nb = getNodeById(worldNode.links[i]);
-        if (!nb || nb.status !== 'owned') continue;
-        dx = nb.x - targetNode.x;
-        dy = nb.y - targetNode.y;
-        d2 = dx * dx + dy * dy;
-        if (d2 < bestDist) { bestDist = d2; bestId = nb.id; }
-      }
-    }
-    if (bestId) return bestId;
-    var nodes = LOS.state.nodes;
-    for (var j = 0; j < nodes.length; j += 1) {
-      var cand = nodes[j];
-      if (cand.status !== 'owned' || cand.id === targetNode.id) continue;
-      dx = cand.x - targetNode.x;
-      dy = cand.y - targetNode.y;
-      d2 = dx * dx + dy * dy;
-      if (d2 < bestDist) { bestDist = d2; bestId = cand.id; }
-    }
-    return bestId;
-  }
-
-  function recomputeControl(silent) {
-    if (!LOS.world || !LOS.state.nodes.length) {
-      LOS.control = null;
-      return [];
-    }
-    var nodes = LOS.state.nodes;
-    var lookup = Object.create(null);
-    nodes.forEach(function (n) { lookup[n.id] = n; });
-
-    var snap = {
-      subnets: {},
-      streets: {},
-      districts: {},
-      gates: {},
-      city: false,
-      streetsCount: 0,
-      districtsCount: 0,
-      owned: 0,
-      total: nodes.length,
-      cityPercent: 0
-    };
-
-    var world = LOS.world;
-
-    world.subnets.forEach(function (sub) {
-      var homes = 0;
-      var homesOwned = 0;
-      var total = 0;
-      for (var i = 0; i < sub.nodeIds.length; i += 1) {
-        var n = lookup[sub.nodeIds[i]];
-        if (!n) continue;
-        total += 1;
-        if (n.status === 'owned') {
-          homesOwned += 1;
-          if (n.type === 'home') homesOwned = homesOwned; // учтём ниже
-        }
-        if (n.type === 'home') homes += 1;
-      }
-      // Подсеть контролируема: все home-узлы захвачены (≥100%)
-      snap.subnets[sub.id] = homes > 0 && homesOwned === homes;
-      if (snap.subnets[sub.id]) snap.districtsCount += 1;
-      // alias для compat
-      snap.districts[sub.id] = snap.subnets[sub.id];
-    });
-
-    snap.city = world.subnets.every(function (d) { return snap.subnets[d.id]; });
-
-    nodes.forEach(function (n) {
-      if (n.type === 'corp' && !snap.subnets[n.subnetId]) snap.gates[n.id] = 'subnet:' + n.subnetId;
-      else if (n.type === 'server' && !snap.subnets[n.districtId]) snap.gates[n.id] = 'subnet:' + n.districtId;
-      else snap.gates[n.id] = null;
-      if (n.status === 'owned') snap.owned += 1;
-    });
-    snap.cityPercent = Math.round((snap.owned / snap.total) * DATA.config.percentBase);
-
-    var prev = LOS.control;
-    var announcements = [];
-
-    if (!silent && prev) {
-      var bonus = 0;
-
-      world.subnets.forEach(function (sub) {
-        if (snap.subnets[sub.id] && !prev.subnets[sub.id]) {
-          bonus += CTRL.subnetBonus;
-          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.subnetControlled, {
-            name: sub.name, bonus: CTRL.subnetBonus, mult: LOS.formatMult(CTRL.subnetMultiplier)
-          }));
-          pushNews(LOS.util.template(DATA.news.milestones.subnetControlled, { name: sub.name }));
-          announcements.push({
-            type: 'districtControl',
-            params: { name: sub.name, bonus: CTRL.subnetBonus, mult: LOS.formatMult(CTRL.subnetMultiplier) }
-          });
-        }
-      });
-
-      if (snap.city && !prev.city) {
-        bonus += CTRL.cityBonus;
-        pushLog(logLevels.alert, LOS.util.template(DATA.logMessages.cityControlled, {
-          bonus: CTRL.cityBonus, mult: LOS.formatMult(CTRL.cityMultiplier)
-        }));
-        pushNews(DATA.news.milestones.cityControlled);
-        announcements.push({
-          type: 'cityControl',
-          params: { bonus: CTRL.cityBonus, mult: LOS.formatMult(CTRL.cityMultiplier) }
-        });
-      }
-
-      if (bonus > 0) LOS.state.resources.cpu += bonus;
-    }
-
-    LOS.control = snap;
-    LOS.bus.emit('control:change', snap);
-    return announcements;
-  }
-
-  LOS.recomputeControl = function () { return recomputeControl(true); };
-
-  function ensureControl() {
-    if (!LOS.control) recomputeControl(true);
-    return LOS.control;
-  }
-  LOS.ensureControl = ensureControl;
-
-  // ---------------------------------------------------------------------------
-  // Захват узла (максимум 2 одновременных захвата)
-  // ---------------------------------------------------------------------------
-  function tryCaptureNode(nodeId) {
-    var node = getNodeById(nodeId);
-    if (!node) return;
-    ensureControl();
-
-    if (node.status === 'owned') {
-      pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.nodeAlreadyOwned, {
-        id: node.id, income: node.income, os: node.osLabel || currentEraInfo().os
-      }));
-      return;
-    }
-    if (node.status === 'capturing') {
-      pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.nodeAlreadyCapturing, {
-        id: node.id, pct: Math.round(node.progress * DATA.config.percentBase)
-      }));
-      return;
-    }
-
-    var gate = getNodeGate(node);
-    if (gate.locked) {
-      var entityText;
-      if (gate.kind === 'gap') {
-        entityText = DATA.logMessages.gateGapEntity;
-      } else {
-        entityText = LOS.util.template(DATA.logMessages.gateSubnetEntity, { name: gate.name });
-      }
-      pushLog(logLevels.warn, LOS.util.template(DATA.logMessages.nodeLocked, {
-        id: node.id, entity: entityText
-      }));
-      return;
-    }
-
-    if (countCapturing() >= BAL.captureSlots) {
-      pushLog(logLevels.warn, LOS.util.template(DATA.logMessages.captureSlotsBusy, { max: BAL.captureSlots }));
-      return;
-    }
-
-    node.status = 'capturing';
-    node.progress = 0;
-    node.captureSourceId = findCaptureSourceId(node);
-
-    var sec = BAL.nodeTypes[node.type].captureSec;
-    pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.captureStart, {
-      id: node.id, type: DATA.map.typeNames[node.type], sec: sec
-    }));
-
+    LOS.addLog(DATA.logMessages.avSuccess);
+    LOS.bus.emit('network:change');
     LOS.bus.emit('state:change');
-    LOS.bus.emit('map:dirty');
-  }
-  LOS.tryCaptureNode = tryCaptureNode;
+    LOS.save();
+  };
 
-  LOS.bus.on('map:nodeClick', function (nodeId) { tryCaptureNode(nodeId); });
+  LOS.avFail = function (detectionDelta, cooldownTicks) {
+    LOS.state.detection = LOS.util.clamp(LOS.state.detection + detectionDelta, 0, DATA.balance.detectionMax);
+    LOS.addLog(DATA.logMessages.avFail);
+    LOS.setNews(DATA.av.fail.news);
+    if (cooldownTicks) {
+      LOS.state.avCooldown = cooldownTicks;
+    }
+    LOS.bus.emit('av:fail', { detection: detectionDelta, cooldown: cooldownTicks });
+    LOS.bus.emit('state:change');
+    LOS.save();
+  };
 
-  // ---------------------------------------------------------------------------
-  // Тиковый цикл
-  // ---------------------------------------------------------------------------
-  var tickTimerId = null;
-  var autosaveTimerId = null;
+  LOS.avRetreat = function () {
+    LOS.state.detection = LOS.util.clamp(LOS.state.detection + DATA.av.retreat.detection, 0, DATA.balance.detectionMax);
+    LOS.state.avCooldown = DATA.av.retreat.cooldown;
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.avRetreat
+      .replace('{d}', String(DATA.av.retreat.detection))
+      .replace('{cd}', String(DATA.av.retreat.cooldown))));
+    LOS.bus.emit('av:retreat');
+    LOS.bus.emit('state:change');
+    LOS.save();
+  };
+
+  // --- тиковый цикл -----------------------------------------------------------
+  var tickTimer = null;
+  var lastTickAt = 0;
 
   function stopTickTimer() {
-    if (tickTimerId !== null) {
-      global.clearTimeout(tickTimerId);
-      tickTimerId = null;
+    if (tickTimer) {
+      global.clearInterval(tickTimer);
+      tickTimer = null;
     }
   }
 
-  function scheduleNextTick() {
+  function tick() {
+    if (LOS.state.screen !== 'game' || LOS.state.paused) return;
+    if (LOS.state.avCooldown > 0) {
+      LOS.state.avCooldown -= 1;
+    }
+    // доход owned-узлов
+    var inc = 0;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.owned && !n.hidden && n.income) inc += n.income;
+    });
+    if (inc > 0) {
+      LOS.state.cpu += inc;
+      LOS.bus.emit('state:change');
+    }
+    LOS.state.week += 1;
+    if (LOS.state.week > 52) {
+      LOS.state.week = 1;
+      LOS.state.year += 1;
+    }
+    LOS.tickCaptures();
+    LOS.bus.emit('tick', { year: LOS.state.year, week: LOS.state.week });
+  }
+
+  LOS.startTicks = function () {
     stopTickTimer();
-    if (LOS.state.screen !== 'game' || LOS.state.paused) return;
-    var interval = Math.max(50, Math.round(BAL.tickMs / (LOS.state.speed || 1)));
-    tickTimerId = global.setTimeout(function () {
-      tickTimerId = null;
-      if (LOS.state.screen !== 'game' || LOS.state.paused) return;
-      stepTick();
-      scheduleNextTick();
-    }, interval);
-  }
-
-  function rescheduleTickTimer() {
-    if (LOS.state.screen === 'game' && !LOS.state.paused) scheduleNextTick();
-    else stopTickTimer();
-  }
-
-  function stopAutosaveTimer() {
-    if (autosaveTimerId !== null) {
-      global.clearTimeout(autosaveTimerId);
-      autosaveTimerId = null;
-    }
-  }
-
-  function scheduleAutosave() {
-    stopAutosaveTimer();
-    if (LOS.state.screen !== 'game' || LOS.state.paused) return;
-    autosaveTimerId = global.setTimeout(function () {
-      autosaveTimerId = null;
-      if (LOS.state.screen !== 'game' || LOS.state.paused) return;
-      LOS.saveGame(true);
-      scheduleAutosave();
-    }, BAL.autosaveSec * DATA.config.msPerSecond);
-  }
-
-  function syncTimers() {
-    rescheduleTickTimer();
-    if (LOS.state.screen === 'game' && !LOS.state.paused) scheduleAutosave();
-    else stopAutosaveTimer();
-  }
-
-  function stepTick() {
-    var state = LOS.state;
-    if (!state.nodes.length) return;
-
-    state.tick += 1;
-    state.week += 1;
-    if (state.week > BAL.weeksPerYear) {
-      state.week = 1;
-      state.year += 1;
-      pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.newYear, {
-        year: state.year, owned: countOwned(), total: state.nodes.length
-      }));
-    }
-
-    ensureControl();
-    var eraOs = currentEraInfo().os;
-    var incomeSum = LOS.getTotalIncome();
-    if (incomeSum > 0) state.resources.cpu += incomeSum;
-
-    var nodes = state.nodes;
-    var mapChanged = false;
-    var capturedNodes = [];
-
-    for (var i = 0; i < nodes.length; i += 1) {
-      var node = nodes[i];
-      if (node.status !== 'capturing') continue;
-      var capSec = BAL.nodeTypes[node.type].captureSec;
-      node.progress = Math.min(1, node.progress + 1 / capSec);
-      mapChanged = true;
-      if (node.progress >= 0.9999) {
-        node.progress = 1;
-        node.status = 'owned';
-        node.captureSourceId = null;
-        node.osLabel = eraOs;
-        state.resources.detection = Math.min(BAL.detectionMax, state.resources.detection + BAL.detectionOnCapture);
-        mapChanged = true;
-        capturedNodes.push(node);
-        pushLog(logLevels.success, LOS.util.template(DATA.logMessages.captureDone, {
-          id: node.id, income: node.income, os: node.osLabel, det: BAL.detectionOnCapture
-        }));
-        // Gateway-шлюз: +150 CPU, лог, открывает нижний кластер
-        if (node.type === 'gateway') {
-          state.resources.cpu += BAL.gatewayReward;
-          var gname = LOS.gatewayName(node) || '';
-          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.gatewayCaptured, {
-            name: gname, reward: BAL.gatewayReward
-          }));
-          pushNews(LOS.util.template(DATA.news.milestones.gatewayCaptured, { name: gname }));
-          if (LOS.gatewayCapturedCount() === 1) {
-            pushLog(logLevels.alert, LOS.util.template(DATA.logMessages.lowerClusterOpened, { name: gname }));
-            pushNews(LOS.util.template(DATA.news.milestones.gatewayOpened, { name: gname }));
-          } else {
-            pushLog(logLevels.success, LOS.util.template(DATA.logMessages.gatewaySlot, { name: gname }));
-          }
-        }
+    lastTickAt = 0;
+    tickTimer = global.setInterval(function () {
+      var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
+      if (lastTickAt && (now - lastTickAt) >= DATA.balance.tickMs / LOS.state.speed) {
+        lastTickAt = now;
+        tick();
+      } else {
+        lastTickAt = now;
       }
-    }
+    }, 100);
+  };
 
-    // Ambient-новость примерно раз в 40 тиков (атмосфера, без последствий)
-    var ambientEvery = DATA.news.ambientEveryTicks || 40;
-    if (DATA.news.ambient && DATA.news.ambient.length && (state.tick % ambientEvery) === 0) {
-      pushNews(DATA.news.ambient[Math.floor(Math.random() * DATA.news.ambient.length)]);
-    }
+  LOS.setSpeed = function (level) {
+    LOS.state.speed = level;
+    LOS.bus.emit('state:change');
+  };
 
-    var announcements = [];
-    if (capturedNodes.length) {
-      capturedNodes.forEach(function (n) {
-        LOS.bus.emit('node:captured', { nodeId: n.id, buildingId: null });
-        if (n.type === 'server') {
-          pushNews(LOS.util.template(DATA.news.milestones.serverBreached, { id: n.id }));
-        }
+  LOS.togglePause = function () {
+    LOS.state.paused = !LOS.state.paused;
+    LOS.bus.emit('state:change');
+    return LOS.state.paused;
+  };
+
+  // --- сейв v5 ----------------------------------------------------------------
+  LOS.save = function () {
+    try {
+      var payload = {
+        v: DATA.save.version,
+        year: LOS.state.year,
+        week: LOS.state.week,
+        cpu: LOS.state.cpu,
+        btc: LOS.state.btc,
+        influence: LOS.state.influence,
+        detection: LOS.state.detection,
+        speed: LOS.state.speed,
+        paused: LOS.state.paused,
+        ringRevealed: LOS.state.ringRevealed,
+        avUnlockedExploit: LOS.state.avUnlockedExploit,
+        avVectors: LOS.state.avVectors,
+        avCooldown: LOS.state.avCooldown || 0,
+        nodes: {}
+      };
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        var n = LOS.state.nodes[id];
+        payload.nodes[id] = { owned: n.owned, hidden: n.hidden, visible: n.visible };
       });
-
-      var ownedNow = countOwned();
-      if (ownedNow === 6) pushNews(DATA.news.milestones.trafficSpike);
-      if (ownedNow === 8 || ownedNow === 15) pushNews(DATA.news.milestones.antivirusUpdate);
-
-      announcements = recomputeControl(false);
+      global.localStorage.setItem(DATA.save.key, JSON.stringify(payload));
+      LOS.addLog(DATA.logMessages.saveOn);
+      LOS.bus.emit('save:change', true);
+    } catch (e) {
+      LOS.addLog(DATA.logMessages.saveOff);
+      LOS.bus.emit('save:change', false);
     }
-
-    LOS.bus.emit('state:change');
-    if (mapChanged) LOS.bus.emit('map:dirty');
-
-    for (var a = 0; a < announcements.length; a += 1) {
-      LOS.bus.emit('modal:open', announcements[a]);
-    }
-  }
-  LOS.stepTick = stepTick;
-
-  LOS.setPaused = function (paused) {
-    var next = !!paused;
-    if (LOS.state.paused === next) return;
-    LOS.state.paused = next;
-    pushLog(DATA.log.defaultLevel, next ? DATA.logMessages.pauseOn : DATA.logMessages.pauseOff);
-    syncTimers();
-    LOS.bus.emit('state:change');
-    LOS.bus.emit('map:dirty');
   };
 
-  // ---------------------------------------------------------------------------
-  // Камера
-  // ---------------------------------------------------------------------------
-  function clampCameraZ(z) {
-    var value = Number(z);
-    if (!isFinite(value)) value = CAM.defaultZ;
-    return Math.max(CAM.minZ, Math.min(CAM.maxZ, value));
-  }
-
-  LOS.setCamera = function (camera) {
-    if (!camera) return;
-    LOS.camera.x = Number(camera.x);
-    LOS.camera.y = Number(camera.y);
-    LOS.camera.z = clampCameraZ(camera.z);
-    if (!isFinite(LOS.camera.x)) LOS.camera.x = LOS.world.size * DATA.config.half;
-    if (!isFinite(LOS.camera.y)) LOS.camera.y = LOS.world.size * DATA.config.half;
-    LOS.bus.emit('camera:change', LOS.camera);
-  };
-
-  LOS.resetCamera = function () {
-    LOS.setCamera(defaultCamera());
-  };
-
-  // ---------------------------------------------------------------------------
-  // Сохранение и загрузка (v4: + networkVisible, captureSourceId, news)
-  // ---------------------------------------------------------------------------
-  function roundCamera(value) {
-    var p = Math.pow(10, CAM.savePrecision);
-    return Math.round(value * p) / p;
-  }
-
-  function serializeSave() {
-    ensureControl();
-    return {
-      version: DATA.stateVersion,
-      tick: LOS.state.tick,
-      week: LOS.state.week,
-      year: LOS.state.year,
-      era: LOS.state.era,
-      speed: LOS.state.speed,
-      paused: LOS.state.paused,
-      networkVisible: !!LOS.state.networkVisible,
-      resources: {
-        cpu: LOS.state.resources.cpu,
-        btc: LOS.state.resources.btc,
-        influence: LOS.state.resources.influence,
-        detection: LOS.state.resources.detection
-      },
-      nodes: LOS.state.nodes.map(function (n) {
-        return {
-          id: n.id, type: n.type, x: n.x, y: n.y,
-          subnetId: n.subnetId, districtId: n.districtId,
-          status: n.status, progress: n.progress,
-          captureSourceId: n.captureSourceId || null,
-          income: n.income, osLabel: n.osLabel || ''
-        };
-      }),
-      skills: Object.assign({}, LOS.state.skills),
-      log: LOS.state.log.slice(-DATA.log.maxItems),
-      news: (LOS.state.news || []).slice(-(DATA.news.maxItems || 14)),
-      tutorialStep: LOS.state.tutorialStep,
-      tutorialDone: !!LOS.state.tutorialDone,
-      consciousness: LOS.state.consciousness || 0,
-      camera: {
-        x: roundCamera(LOS.camera.x),
-        y: roundCamera(LOS.camera.y),
-        z: roundCamera(LOS.camera.z)
-      },
-      control: {
-        subnets: Object.keys(LOS.control.subnets).filter(function (id) { return LOS.control.subnets[id]; }),
-        districts: Object.keys(LOS.control.districts).filter(function (id) { return LOS.control.districts[id]; }),
-        streets: Object.keys(LOS.control.streets).filter(function (id) { return LOS.control.streets[id]; }),
-        city: !!LOS.control.city,
-        gates: Object.assign({}, LOS.control.gates)
-      }
-    };
-  }
-
-  function parseSaveRaw() {
-    var raw = safeReadStorage(DATA.saveKey);
-    if (!raw) return null;
+  LOS.load = function () {
     try {
-      var parsed = JSON.parse(raw);
-      if (
-        !parsed || parsed.version !== DATA.stateVersion || !parsed.resources ||
-        !Array.isArray(parsed.nodes) || parsed.nodes.length === 0
-      ) {
-        return null;
+      var raw = global.localStorage.getItem(DATA.save.key);
+      if (!raw) return false;
+      var data = JSON.parse(raw);
+      if (!data || data.v !== DATA.save.version) return false; // старые city-сейвы не читаем
+      LOS.buildWorld();
+      LOS.state.year = data.year;
+      LOS.state.week = data.week;
+      LOS.state.cpu = data.cpu;
+      LOS.state.btc = data.btc || 0;
+      LOS.state.influence = data.influence || 0;
+      LOS.state.detection = data.detection || 0;
+      LOS.state.speed = data.speed || 1;
+      LOS.state.paused = !!data.paused;
+      LOS.state.ringRevealed = !!data.ringRevealed;
+      LOS.state.avUnlockedExploit = !!data.avUnlockedExploit;
+      LOS.state.avVectors = data.avVectors || [];
+      LOS.state.avCooldown = data.avCooldown || 0;
+      if (data.nodes) {
+        Object.keys(data.nodes).forEach(function (id) {
+          var n = LOS.state.nodes[id];
+          if (n) {
+            n.owned = !!data.nodes[id].owned;
+            n.hidden = !!data.nodes[id].hidden;
+            n.visible = !!data.nodes[id].visible;
+          }
+        });
       }
-      return parsed;
-    } catch (err) {
-      return null;
-    }
-  }
-
-  LOS.hasSave = function () { return !!parseSaveRaw(); };
-
-  LOS.getSaveSummary = function () {
-    var data = parseSaveRaw();
-    if (!data) return null;
-    return {
-      year: data.year,
-      week: data.week,
-      cpu: Math.floor(data.resources.cpu),
-      owned: countOwned(data.nodes),
-      total: data.nodes.length
-    };
-  };
-
-  LOS.saveGame = function (isAuto) {
-    if (!LOS.state.nodes || !LOS.state.nodes.length) return false;
-    var ok = safeWriteStorage(DATA.saveKey, JSON.stringify(serializeSave()));
-    if (ok) {
-      if (isAuto) {
-        pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.savedAuto, {
-          year: LOS.state.year, week: LOS.state.week
-        }));
-      } else {
-        pushLog(logLevels.success, LOS.util.template(DATA.logMessages.savedManual, {
-          year: LOS.state.year,
-          week: LOS.state.week,
-          cpu: Math.floor(LOS.state.resources.cpu),
-          z: LOS.camera.z.toFixed(1)
-        }));
-        if (!LOS.state.paused && LOS.state.screen === 'game') scheduleAutosave();
-      }
-      LOS.bus.emit('save:change');
+      LOS.addLog('Сейв v5 загружен.');
       return true;
+    } catch (e) {
+      return false;
     }
-    pushLog(logLevels.warn, DATA.logMessages.saveFailed);
-    return false;
   };
 
-  LOS.loadGame = function () {
-    var data = parseSaveRaw();
-    if (!data) return false;
-
-    LOS.state.version = data.version;
-    LOS.state.tick = Number(data.tick) || 0;
-    LOS.state.week = Number(data.week) || BAL.startWeek;
-    LOS.state.year = Number(data.year) || BAL.startYear;
-    LOS.state.era = typeof data.era === 'number' ? data.era : BAL.startEra;
-    LOS.state.speed = isValidSpeed(data.speed) ? data.speed : LOS.settings.speed;
-    LOS.state.paused = false;
-    LOS.state.networkVisible = typeof data.networkVisible === 'boolean'
-      ? data.networkVisible
-      : !!DATA.initialState.networkVisible;
-    LOS.state.resources = {
-      cpu: Number(data.resources.cpu) || 0,
-      btc: Number(data.resources.btc) || 0,
-      influence: Number(data.resources.influence) || 0,
-      detection: Number(data.resources.detection) || 0
-    };
-
-    LOS.state.nodes = data.nodes.map(function (n) {
-      var template = LOS.world.nodeById[n.id] || {};
-      return {
-        id: n.id,
-        type: n.type || template.type,
-        x: Number(n.x) || template.x,
-        y: Number(n.y) || template.y,
-        subnetId: n.subnetId || template.subnetId,
-        districtId: n.districtId || template.districtId,
-        status: n.status || 'free',
-        progress: Number(n.progress) || 0,
-        captureSourceId: n.captureSourceId || null,
-        income: Number(n.income) || template.income || 0,
-        osLabel: n.osLabel || ''
-      };
-    });
-
-    LOS.state.skills = (data.skills && typeof data.skills === 'object') ? Object.assign({}, data.skills) : {};
-    LOS.state.log = Array.isArray(data.log)
-      ? data.log.slice(-DATA.log.maxItems)
-      : buildInitialLog(LOS.state.year, LOS.state.week);
-    LOS.state.news = Array.isArray(data.news) && data.news.length
-      ? data.news.slice(-(DATA.news.maxItems || 14))
-      : buildInitialNews();
-    LOS.state.tutorialStep = Number(data.tutorialStep) || 0;
-    LOS.state.tutorialDone = !!data.tutorialDone;
-    LOS.state.consciousness = Number(data.consciousness) || 0;
-    LOS.state.tab = DATA.initialState.tab;
-    LOS.state.screen = 'game';
-
-    if (data.camera) {
-      LOS.camera.x = Number(data.camera.x);
-      LOS.camera.y = Number(data.camera.y);
-      LOS.camera.z = clampCameraZ(data.camera.z);
-      if (!isFinite(LOS.camera.x) || !isFinite(LOS.camera.y)) {
-        var def = defaultCamera();
-        LOS.camera.x = def.x;
-        LOS.camera.y = def.y;
-      }
-    } else {
-      LOS.setCamera(defaultCamera());
-    }
-
-    LOS.control = null;
-    recomputeControl(true);
-
-    if (storageFallbackActive && !logHasStorageWarning()) insertStorageWarningEntry();
-
-    pushLog(logLevels.success, LOS.util.template(DATA.logMessages.loadedSave, {
-      year: LOS.state.year,
-      week: LOS.state.week,
-      cpu: Math.floor(LOS.state.resources.cpu),
-      owned: countOwned(),
-      total: LOS.state.nodes.length
-    }));
-
-    LOS.bus.emit('network:change', LOS.state.networkVisible);
-    LOS.bus.emit('news:change');
-    LOS.bus.emit('tab:change', LOS.state.tab);
-    LOS.bus.emit('state:change');
-    LOS.bus.emit('screen:change', 'game');
-    LOS.bus.emit('camera:change', LOS.camera);
-    LOS.bus.emit('map:dirty');
-    syncTimers();
-    return true;
-  };
-
-  // ---------------------------------------------------------------------------
-  // Полноэкранный режим
-  // ---------------------------------------------------------------------------
-  function isFullscreen() {
-    var d = global.document;
-    return !!(d.fullscreenElement || d.webkitFullscreenElement);
-  }
-  LOS.isFullscreen = isFullscreen;
-
-  LOS.toggleFullscreen = function () {
-    var d = global.document;
-    var root = d.documentElement;
+  LOS.hasSave = function () {
     try {
-      if (isFullscreen()) {
-        var exitFn = d.exitFullscreen || d.webkitExitFullscreen;
-        if (!exitFn) { pushLog(logLevels.warn, DATA.logMessages.fullscreenFailed); return; }
-        var resExit = exitFn.call(d);
-        if (resExit && typeof resExit.catch === 'function') {
-          resExit.catch(function () { pushLog(logLevels.warn, DATA.logMessages.fullscreenFailed); });
-        }
-      } else {
-        var reqFn = root.requestFullscreen || root.webkitRequestFullscreen;
-        if (!reqFn) { pushLog(logLevels.warn, DATA.logMessages.fullscreenFailed); return; }
-        var resReq = reqFn.call(root);
-        if (resReq && typeof resReq.catch === 'function') {
-          resReq.catch(function () { pushLog(logLevels.warn, DATA.logMessages.fullscreenFailed); });
-        }
-      }
-    } catch (err) {
-      pushLog(logLevels.warn, DATA.logMessages.fullscreenFailed);
+      var raw = global.localStorage.getItem(DATA.save.key);
+      if (!raw) return false;
+      var data = JSON.parse(raw);
+      return !!(data && data.v === DATA.save.version);
+    } catch (e) {
+      return false;
     }
   };
 
-  function handleFullscreenChange() {
-    var active = isFullscreen();
-    if (LOS.state.screen === 'game') {
-      pushLog(DATA.log.defaultLevel, active ? DATA.logMessages.fullscreenOn : DATA.logMessages.fullscreenOff);
+  var autosaveTimer = null;
+  function stopAutosaveTimer() {
+    if (autosaveTimer) {
+      global.clearInterval(autosaveTimer);
+      autosaveTimer = null;
     }
-    LOS.bus.emit('fullscreen:change', active);
   }
 
-  global.document.addEventListener('fullscreenchange', handleFullscreenChange);
-  global.document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
-  LOS.onDestroy(function () {
-    global.document.removeEventListener('fullscreenchange', handleFullscreenChange);
-    global.document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
-  });
-
-  // ---------------------------------------------------------------------------
-  // Обучение
-  // ---------------------------------------------------------------------------
-  LOS.advanceTutorial = function () {
-    if (LOS.state.tutorialDone) return;
-    if (LOS.state.tutorialStep + 1 < DATA.tutorial.steps.length) LOS.state.tutorialStep += 1;
-    else LOS.state.tutorialDone = true;
-    LOS.bus.emit('state:change');
+  LOS.startAutosave = function () {
+    stopAutosaveTimer();
+    autosaveTimer = global.setInterval(function () {
+      if (LOS.state.screen === 'game' && !LOS.state.paused) LOS.save();
+    }, 30000);
   };
 
-  LOS.skipTutorial = function () {
-    LOS.state.tutorialDone = true;
-    LOS.bus.emit('state:change');
+  // --- рендер-бэкенд ---------------------------------------------------------
+  LOS.pickBackend = function (preference) {
+    var pref = preference || LOS.settings.renderBackend || 'auto';
+    if (pref === 'webgl2') return 'webgl2';
+    if (pref === 'webgpu') return 'webgpu';
+    return LOS.GPUBackend.available() ? 'webgpu' : 'webgl2';
   };
 
-  // ---------------------------------------------------------------------------
-  // Экраны, вкладки, новая партия
-  // ---------------------------------------------------------------------------
-  LOS.showScreen = function (screenId) {
-    LOS.state.screen = screenId;
-    LOS.bus.emit('tooltip:hide');
-    syncTimers();
-    LOS.bus.emit('screen:change', screenId);
-    LOS.bus.emit('save:change');
+  LOS.backendLabel = function (backend) {
+    return backend === 'webgpu' ? LOS.GPUBackend.label : LOS.GLBackend.label;
   };
 
-  LOS.setTab = function (tabId) {
-    var found = null;
-    DATA.tabs.forEach(function (tab) { if (tab.id === tabId) found = tab; });
-    if (!found || found.locked) return false;
-    LOS.state.tab = found.id;
-    LOS.bus.emit('tooltip:hide');
-    LOS.bus.emit('tab:change', found.id);
-    return true;
-  };
-
-  LOS.newGame = function () {
-    var world = LOS.world;
-    var startOs = DATA.eras[BAL.startEra].os;
-
-    LOS.state.version = DATA.stateVersion;
-    LOS.state.tick = 0;
-    LOS.state.week = BAL.startWeek;
-    LOS.state.year = BAL.startYear;
-    LOS.state.era = BAL.startEra;
-    LOS.state.speed = LOS.settings.speed;
-    LOS.state.paused = false;
-    LOS.state.networkVisible = !!DATA.initialState.networkVisible;
-    LOS.state.resources = {
-      cpu: BAL.startResources.cpu,
-      btc: BAL.startResources.btc,
-      influence: BAL.startResources.influence,
-      detection: BAL.startResources.detection
-    };
-    LOS.state.nodes = world.nodes.map(function (t) {
-      return {
-        id: t.id,
-        type: t.type,
-        x: t.x,
-        y: t.y,
-        subnetId: t.subnetId,
-        districtId: t.districtId,
-        status: t.startOwned ? 'owned' : 'free',
-        progress: t.startOwned ? 1 : 0,
-        captureSourceId: null,
-        income: t.income,
-        osLabel: t.startOwned ? startOs : ''
-      };
-    });
-    LOS.state.skills = {};
-    LOS.state.log = buildInitialLog(BAL.startYear, BAL.startWeek);
-    LOS.state.news = buildInitialNews();
-    LOS.state.tutorialStep = 0;
-    LOS.state.tutorialDone = false;
-    LOS.state.consciousness = 0;
-    if (storageFallbackActive) insertStorageWarningEntry();
-
-    LOS.state.tab = DATA.initialState.tab;
+  // --- запуск -----------------------------------------------------------------
+  LOS.startGame = function () {
     LOS.state.screen = 'game';
-
-    LOS.camera = defaultCamera();
-    LOS.control = null;
-    recomputeControl(true);
-
-    pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.cityAlive, {
-      population: totalCityPopulation(),
-      cars: 0
-    }));
-
-    safeWriteStorage(DATA.saveKey, JSON.stringify(serializeSave()));
-
-    LOS.bus.emit('network:change', LOS.state.networkVisible);
-    LOS.bus.emit('news:change');
-    LOS.bus.emit('log:change');
-    LOS.bus.emit('tab:change', LOS.state.tab);
-    LOS.bus.emit('state:change');
-    LOS.bus.emit('save:change');
-    LOS.bus.emit('camera:change', LOS.camera);
     LOS.bus.emit('screen:change', 'game');
-    LOS.bus.emit('map:dirty');
-    syncTimers();
+    LOS.startTicks();
+    LOS.startAutosave();
+    LOS.bus.emit('state:change');
   };
 
-  LOS.bus.on('ui:gotoMenu', function () { LOS.showScreen('menu'); });
-  LOS.bus.on('ui:newGame', function () { LOS.newGame(); });
-  LOS.bus.on('ui:continueGame', function () { LOS.loadGame(); });
-  LOS.bus.on('ui:saveGame', function () { LOS.saveGame(false); });
-  LOS.bus.on('ui:toggleFullscreen', function () { LOS.toggleFullscreen(); });
-  LOS.bus.on('ui:toggleNetwork', function () { LOS.toggleNetworkVisible(); });
-  LOS.bus.on('ui:tab', function (tabId) { LOS.setTab(tabId); });
-  LOS.bus.on('ui:resetCamera', function () { LOS.resetCamera(); });
+  LOS.goMenu = function () {
+    LOS.state.screen = 'menu';
+    stopTickTimer();
+    LOS.bus.emit('screen:change', 'menu');
+  };
 })(window);
