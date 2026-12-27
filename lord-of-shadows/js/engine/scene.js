@@ -138,6 +138,7 @@
     this.waves = [];        // {x,y,z, r, maxR, life, color}
     this.particles = [];    // {x,y,z, vx,vy,vz, size, color}
     this.rays = [];         // {x1,y1,z1, x2,y2,z2, life, color}
+    this.vfx = [];          // {x,y,z, vx,vy,vz, size, color, alpha, life, kind}
     this.nodeIndex = {};
     this._linkIndex = {};
   }
@@ -185,26 +186,62 @@
       return Math.abs(nx) < 1.6 + margin && Math.abs(ny) < 1.6 + margin;
     }
 
-    // --- узлы -------------------------------------------------------------
+    // --- узлы (захваченные → машинные глифы: корпус + экран + ядро) --------
     for (var i = 0; i < this.nodes.length; i += 1) {
       var n = this.nodes[i];
       if (n.hidden || !n.visible) continue;
       if (!inFrustum(n.x, n.y, n.z, 0.6)) continue;
-      var colorKey = n.owned ? 'owned' : (n.capturing ? 'capturing' : 'free');
-      if (n.kind === 'isp' && !n.owned) colorKey = 'isp';
-      if (n.kind === 'ring') colorKey = n.owned ? 'owned' : 'ring';
-      var c = PALETTE[colorKey];
       var size = baseSize;
       if (n.kind === 'switch') size = baseSize * 1.3;
       if (n.kind === 'isp') size = baseSize * 1.7;
       if (hoverNode === n) { size *= 1.4; }
-      var q = quadCount * 9;
-      quads[q] = n.x; quads[q + 1] = n.y; quads[q + 2] = n.z;
-      quads[q + 3] = size;
-      quads[q + 4] = c[0]; quads[q + 5] = c[1]; quads[q + 6] = c[2];
-      quads[q + 7] = n.owned ? 0.95 : 0.6;
-      quads[q + 8] = 0; // kind 0 — сплошной quad с glow
-      quadCount += 1;
+
+      if (n.owned) {
+        // корпус
+        var bodyC = PALETTE.owned;
+        var q = quadCount * 9;
+        quads[q] = n.x; quads[q + 1] = n.y; quads[q + 2] = n.z;
+        quads[q + 3] = size;
+        quads[q + 4] = bodyC[0]; quads[q + 5] = bodyC[1]; quads[q + 6] = bodyC[2];
+        quads[q + 7] = n.lost ? 0.5 : 0.85;
+        quads[q + 8] = 0; // kind 0 — сплошной quad с glow
+        quadCount += 1;
+        // светящийся экран (ближе к зрителю)
+        var scrC = PALETTE.screen;
+        var sz = size * 0.62;
+        var q2 = quadCount * 9;
+        quads[q2] = n.x; quads[q2 + 1] = n.y; quads[q2 + 2] = n.z + size * 0.5;
+        quads[q2 + 3] = sz;
+        quads[q2 + 4] = scrC[0]; quads[q2 + 5] = scrC[1]; quads[q2 + 6] = scrC[2];
+        quads[q2 + 7] = n.quiet && n.quiet > 0 ? 0.25 : (n.lost ? 0.4 : 0.9);
+        quads[q2 + 8] = 0;
+        quadCount += 1;
+        // ядро червя — точка
+        var coreC = PALETTE.core;
+        var pnt = pointCount * 8;
+        points[pnt] = n.x; points[pnt + 1] = n.y; points[pnt + 2] = n.z + size * 0.5;
+        points[pnt + 3] = 10;
+        points[pnt + 4] = coreC[0]; points[pnt + 5] = coreC[1]; points[pnt + 6] = coreC[2]; points[pnt + 7] = 0.95;
+        pointCount += 1;
+        // lost — красный крест-щит (корпус в lost-цвете)
+        if (n.lost) {
+          var lostC = PALETTE.lost;
+          quads[q + 4] = lostC[0]; quads[q + 5] = lostC[1]; quads[q + 6] = lostC[2];
+        }
+      } else {
+        // свободный / захватываемый / isp — прежний контур-корпус
+        var colorKey = n.capturing ? 'capturing' : 'free';
+        if (n.kind === 'isp' && !n.owned) colorKey = 'isp';
+        if (n.kind === 'ring') colorKey = n.owned ? 'owned' : 'ring';
+        var c = PALETTE[colorKey];
+        var q = quadCount * 9;
+        quads[q] = n.x; quads[q + 1] = n.y; quads[q + 2] = n.z;
+        quads[q + 3] = size;
+        quads[q + 4] = c[0]; quads[q + 5] = c[1]; quads[q + 6] = c[2];
+        quads[q + 7] = n.capturing ? 0.8 : 0.6;
+        quads[q + 8] = 0; // kind 0 — сплошной quad с glow
+        quadCount += 1;
+      }
     }
 
     // --- волны (распаковка кольца / захват) ---------------------------------
@@ -290,6 +327,18 @@
         points[ppr + 4] = ppc[0]; points[ppr + 5] = ppc[1]; points[ppr + 6] = ppc[2]; points[ppr + 7] = part.alpha;
         pointCount += 1;
       }
+      for (var va = 0; va < this.vfx.length; va += 1) {
+        var vfx = this.vfx[va];
+        if (vfx.life <= 0) continue;
+        if (!inFrustum(vfx.x, vfx.y, vfx.z, 0.7)) continue;
+        var vpc = vfx.color;
+        var valpha = vfx.alpha * (vfx.life / vfx.maxLife);
+        var vpr = pointCount * 8;
+        points[vpr] = vfx.x; points[vpr + 1] = vfx.y; points[vpr + 2] = vfx.z;
+        points[vpr + 3] = vfx.size;
+        points[vpr + 4] = vpc[0]; points[vpr + 5] = vpc[1]; points[vpr + 6] = vpc[2]; points[vpr + 7] = valpha;
+        pointCount += 1;
+      }
     }
 
     return {
@@ -324,6 +373,14 @@
       this.rays[i].life -= dt;
     }
     this.rays = this.rays.filter(function (r) { return r.life > 0; });
+    for (i = 0; i < this.vfx.length; i += 1) {
+      var v = this.vfx[i];
+      v.x += v.vx * dt;
+      v.y += v.vy * dt;
+      v.z += v.vz * dt;
+      v.life -= dt;
+    }
+    this.vfx = this.vfx.filter(function (v) { return v.life > 0; });
     for (i = 0; i < this.particles.length; i += 1) {
       var part = this.particles[i];
       part.x += part.vx * dt;
@@ -339,6 +396,70 @@
 
   Scene.prototype.spawnRay = function (x1, y1, z1, x2, y2, z2) {
     this.rays.push({ x1: x1, y1: y1, z1: z1, x2: x2, y2: y2, z2: z2, life: 0.6, maxLife: 0.6 });
+  };
+
+  // --- VFX-аспахи (искры дренажа, пульс «заметил», glitch, шиммер декодера) --
+  Scene.prototype.spawnDrainSparks = function (x, y, z, size) {
+    var n = 8 + Math.floor(Math.random() * 4);
+    for (var i = 0; i < n; i += 1) {
+      this.vfx.push({
+        x: x, y: y, z: z + size * 0.5,
+        vx: (Math.random() - 0.5) * 8,
+        vy: (Math.random() - 0.5) * 8,
+        vz: Math.random() * 6,
+        size: 2 + Math.random() * 3,
+        color: PALETTE.spark,
+        alpha: 1,
+        life: 0.5 + Math.random() * 0.4,
+        maxLife: 0.9,
+        kind: 'spark'
+      });
+    }
+  };
+
+  Scene.prototype.spawnNoticePulse = function (x, y, z, size) {
+    this.vfx.push({
+      x: x, y: y, z: z,
+      vx: 0, vy: 0, vz: 0,
+      size: size,
+      color: PALETTE.lost,
+      alpha: 1,
+      life: 0.8,
+      maxLife: 0.8,
+      kind: 'pulse'
+    });
+  };
+
+  Scene.prototype.spawnGlitch = function (x, y, z, size) {
+    for (var i = 0; i < 12; i += 1) {
+      this.vfx.push({
+        x: x + (Math.random() - 0.5) * size * 2,
+        y: y + (Math.random() - 0.5) * size * 2,
+        z: z + (Math.random() - 0.5) * size * 2,
+        vx: (Math.random() - 0.5) * 16,
+        vy: (Math.random() - 0.5) * 16,
+        vz: (Math.random() - 0.5) * 16,
+        size: 3 + Math.random() * 4,
+        color: PALETTE.spark,
+        alpha: 1,
+        life: 0.6 + Math.random() * 0.3,
+        maxLife: 0.9,
+        kind: 'glitch'
+      });
+    }
+  };
+
+  Scene.prototype.spawnDecodeShimmer = function (x, y, z, size) {
+    this.vfx.push({
+      x: x, y: y, z: z,
+      vx: 0, vy: 0, vz: 0,
+      size: size,
+      color: PALETTE.packet,
+      alpha: 1,
+      life: 0.8,
+      maxLife: 0.8,
+      kind: 'shimmer'
+    });
   };
 
   Scene.prototype.initParticles = function () {

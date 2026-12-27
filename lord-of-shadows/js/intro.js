@@ -3,12 +3,12 @@
  * Строгая шаговая машина: ОДИН активный шаг, переход только по колбэку завершения.
  * Параллельных setTimeout-таймеров между шагами НЕТ.
  * Каждый шаг владеет СВОИМ слоем и чистит его на выходе:
- *   шаг1 титр «14 марта 1995…» (слой титра, гаснет к шагу2);
+ *   шаг1 титр «14 марта 1985…» (слой титра, гаснет к шагу2);
  *   шаг2 консоль + typewriter worm.c (слой консоли);
  *   шаг3 run worm.exe + AT-последовательность + dial-up (тот же слой, ДОБАВЛЯЕТ строки);
  *   шаг4 «Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)» — печатается В консоли ПОСЛЕ строки CONNECT;
  *   шаг5 CRT-выключение очищает слой консоли;
- *   шаг6 счётчик 1995→2005 на чистом экране.
+ *   шаг6 счётчик 1985→1995 на чистом экране.
  * «Пропустить ⏭» и Esc — с любого шага → брифинг → игра.
  * «Анимации: ВЫКЛ» → текст выводится сразу, без typewriter/глитчей/счётчика.
  */
@@ -158,7 +158,7 @@
       LOS.intro.titleEl.hidden = false;
       LOS.intro.consoleEl.textContent = '';
       LOS.intro.counterEl.hidden = true;
-      typeText(LOS.intro.titleEl, intro.title1995, function () {
+      typeText(LOS.intro.titleEl, intro.title1985, function () {
         if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOn', 0.4);
         machine.stepTimer = global.setTimeout(function () {
           machine.completeStep();

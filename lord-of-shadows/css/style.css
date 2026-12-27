@@ -901,3 +901,190 @@ body {
   background: #122026;
   border-color: var(--accent);
 }
+
+/* ============================================================ ЭТАП 2: МАШИНА */
+.machine-modal .modal__box,
+.evolution-modal .modal__box,
+.hiding-modal .modal__box {
+  width: min(560px, 92vw);
+}
+.machine-body, .evolution-body, .hiding-body {
+  padding: 16px;
+  color: var(--text);
+  font-size: 13px;
+}
+.machine-grid {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 16px;
+}
+.machine-svg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a1014;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+}
+.machine-svg {
+  width: 100%;
+  height: auto;
+  max-width: 170px;
+}
+.machine-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.machine-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(255,255,255,0.06);
+}
+.machine-row span { color: var(--text-dim); }
+.machine-row b { color: var(--text); font-weight: 600; }
+.machine-pips { display: flex; gap: 2px; font-size: 12px; color: #2f6f8f; }
+.machine-pips .pip { opacity: 0.3; }
+.machine-pips .pip.is-on { opacity: 1; color: var(--accent); }
+.machine-risk-low { color: #3fd27a; }
+.machine-risk-mid { color: #ffb020; }
+.machine-risk-high { color: #ff4d5e; }
+.machine-drain {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: #0a1014;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.machine-drain label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+.machine-drain-val { color: var(--accent); font-weight: 600; }
+.machine-drain input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.machine-drain-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 6px;
+}
+.machine-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+/* ============================================================ ЭВОЛЮЦИЯ */
+.evo-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: #0a1014;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.evo-branch { margin-bottom: 14px; }
+.evo-branch-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+}
+.evo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.evo-card {
+  position: relative;
+  background: #0a1014;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.evo-card.is-installed { border-color: #3fd27a; }
+.evo-card.is-locked { opacity: 0.55; }
+.evo-icon { width: 26px; height: 26px; }
+.evo-card__name {
+  font-size: 12px;
+  font-family: monospace;
+  color: var(--text);
+}
+.evo-card__desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.35;
+  min-height: 30px;
+}
+.evo-card__cost { font-size: 11px; color: var(--accent); }
+.evo-card__state { font-size: 11px; color: var(--text-dim); }
+.evo-buy {
+  margin-top: 4px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+.evo-kernel {
+  margin-top: 14px;
+  padding: 10px;
+  background: #05080b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.evo-kernel-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.evo-kernel-src {
+  font-family: monospace;
+  font-size: 11px;
+  color: #29d9ff;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* ============================================================ HIDING МИНИИГРА */
+.hiding-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+}
+.hiding-wave-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ff5c7a;
+  margin-bottom: 10px;
+}
+.hiding-telegraph {
+  font-size: 16px;
+  font-weight: 700;
+  font-family: monospace;
+  color: #ffb020;
+  padding: 12px;
+  text-align: center;
+  background: #1a0a10;
+  border: 1px solid #5c2a30;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  letter-spacing: 1px;
+}
+.hiding-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hiding-btn { width: 100%; text-align: center; }

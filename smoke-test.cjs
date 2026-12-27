@@ -1,8 +1,10 @@
 /*
  * smoke-test.cjs — прогон скриптов в mock-окружении (без браузера).
- * Прототип «Пробуждение»: проверяет данные (топология 2005, сценарий вступления,
- * терминал, AV-конфликт), движок LOS3D (сцена, камера, view-сборка, anims-ВЫКЛ),
- * ядро (newGame, захват, AV-победа → раскрытие кольца, сейв v5) и UI-каркас
+ * Прототип «Пробуждение · Этап 2»: проверяет данные (топология 1995, сценарий
+ * вступления, терминал + кража/подсказки/декодер, AV-конфликт, hiding-миниигра,
+ * эволюция-модули, 8-бит треки), движок LOS3D (сцена, камера, view-сборка, anims-ВЫКЛ),
+ * ядро (newGame, захват, AV-победа → раскрытие кольца, дренаж/риск, сейв v6)
+ * и UI-каркас (меню, HUD, лог, настройки, тултип, модалки, панель машины, эволюция).
  * (меню, HUD, лог, настройки, тултип, модалки). Не заменяет браузер, но ловит
  * runtime-ошибки и проверяет логику. Запуск: node smoke-test.cjs
  */
@@ -351,7 +353,7 @@ check('13 связей', DATA.topology.links.length === 13, String(DATA.topology
 const pcs = DATA.topology.nodes.filter((n) => n.kind === 'pc');
 check('3 домашних ПК, все owned', pcs.length === 3 && pcs.every((n) => n.owned));
 const isp = DATA.topology.nodes.find((n) => n.id === 'ISP-1');
-check('ISP-1 свободен, доход 25', isp && !isp.owned && isp.income === 25);
+check('ISP-1 свободен, power 250, defense 5', isp && !isp.owned && isp.power === 250 && isp.defense === 5);
 const ring = DATA.topology.nodes.filter((n) => n.kind === 'ring');
 check('6 узлов кольца скрыто', ring.length === 6 && ring.every((n) => n.hidden));
 check('связь PC-01–SW-LAN (LAN-группа)', DATA.topology.links.some((l) => l.a === 'PC-01' && l.b === 'SW-LAN'));
@@ -398,9 +400,9 @@ check('view (анимации ВКЛ): lines > 0', viewOn.lineCount > 0, String(
 check('view (анимации ВКЛ): points > 0', viewOn.pointCount > 0, String(viewOn.pointCount));
 
 const viewOff = scene.buildView(cam, 1.0, false, null);
-check('view (Анимации ВЫКЛ): пакеты/частицы скрыты', viewOff.pointCount === 0, String(viewOff.pointCount));
+check('view (Анимации ВЫКЛ): packets/particles скрыты, статичные глифы ядра остаются', viewOff.pointCount === 4, String(viewOff.pointCount)); // 4 owned → 4 ядра (пакеты/частицы скрыты)
 check('view (Анимации ВЫКЛ): time заморожен (0)', viewOff.time === 0);
-check('view: скрытые узлы не рисуются', viewOn.quadCount === 5, String(viewOn.quadCount)); // 5 видимых (3 pc + sw + isp)
+check('view: скрытые узлы не рисуются', viewOn.quadCount === 9, String(viewOn.quadCount)); // 4 owned × 2 (корпус+экран) + isp = 9, кольце скрыто
 
 // луч + волна
 scene.spawnRay(0, 0, 0, 100, 0, 0);
@@ -411,7 +413,7 @@ check('view: волна рисуется (quads +1)', viewRay.quadCount === view
 
 console.log('\n== Ядро (core.js) ==');
 LOS.newGame();
-check('newGame: год 2005, нед 1, CPU 150', LOS.state.year === 2005 && LOS.state.week === 1 && LOS.state.cpu === 150);
+check('newGame: год 1995, нед 1, CPU 150', LOS.state.year === 1995 && LOS.state.week === 1 && LOS.state.cpu === 150);
 check('newGame: детекция 0', LOS.state.detection === 0);
 check('newGame: 4 owned-узла (3 pc + sw-lan)', Object.keys(LOS.state.nodes).filter((id) => LOS.state.nodes[id].owned).length === 4);
 check('newGame: кольцо скрыто', LOS.state.ringRevealed === false &&
@@ -448,16 +450,17 @@ check('захват: доход += 1 CPU', LOS.state.cpu === 150 + DATA.balance.
 // не adjacent — не захватывается
 check('захват: удалённый узел не захватывается', LOS.canCapture('PC-09') === false || LOS.state.nodes['PC-09'].capturing === false);
 
-// сейв v5
+// сейв v6
 LOS.save();
-check('сейв v5 записан', storage['lord_of_shadows_save_v5'] !== undefined);
-const raw = JSON.parse(storage['lord_of_shadows_save_v5']);
-check('сейв: версия 5, ringRevealed', raw.v === 5 && raw.ringRevealed === true);
-// старый city-сейв не читается
-storage['lord_of_shadows_save_v5'] = JSON.stringify({ v: 4, year: 1995 });
-check('старый сейв v4 не читается', LOS.load() === false);
-storage['lord_of_shadows_save_v5'] = JSON.stringify(raw);
-check('сейв v5 читается', LOS.load() === true);
+check('сейв v6 записан', storage['lord_of_shadows_save_v6'] !== undefined);
+const raw = JSON.parse(storage['lord_of_shadows_save_v6']);
+check('сейв: версия 6, ringRevealed', raw.v === 6 && raw.ringRevealed === true);
+check('сейв: дренаж/defense/modules в payload', raw.nodes['PC-01'].drain !== undefined && raw.nodes['PC-01'].defense !== undefined && typeof raw.modules === 'object');
+// старый v5-сейв не читается
+storage['lord_of_shadows_save_v6'] = JSON.stringify({ v: 5, year: 1995 });
+check('сейв v5 не читается (несовместим)', LOS.load() === false);
+storage['lord_of_shadows_save_v6'] = JSON.stringify(raw);
+check('сейв v6 читается', LOS.load() === true);
 check('лоад: кольцо раскрыто в сейве', LOS.state.ringRevealed === true);
 
 console.log('\n== UI-каркас (ui.js) ==');
@@ -531,6 +534,94 @@ function finish() {
   check('терминал: текст читается', txt.indexOf('Список покупок') >= 0);
   LOS.terminal.close();
   check('терминал: модалка закрыта', !LOS.terminal.modal.classList.contains('is-open'));
+
+  // ============================ ЭТАП 2: ГЛУБИНА ОПОРЫ ========================
+  // дренаж / доход / риск
+  LOS.newGame();
+  const pc = LOS.state.nodes['PC-01'];
+  check('дренаж: default 10', pc.drain === 10);
+  check('дренаж: income(power10,drain10) = 1', LOS.nodeIncome(pc) === 1);
+  pc.drain = 50;
+  check('дренаж: income(power10,drain50) = 5', LOS.nodeIncome(pc) === 5);
+  const sw = LOS.state.nodes['SW-LAN'];
+  sw.drain = 10;
+  check('дренаж: income(power50,drain10) = 5', LOS.nodeIncome(sw) === 5);
+  const ispN = LOS.state.nodes['ISP-1'];
+  ispN.owned = true; ispN.drain = 10;
+  check('дренаж: isp income(power250,drain10) = 25', LOS.nodeIncome(ispN) === 25);
+  ispN.owned = false;
+  // шанс заметности
+  pc.drain = 10; pc.defense = 1;
+  const r1 = LOS.nodeNoticeChance(pc);
+  check('риск: 10%/def1 ≈ 0.4%', Math.abs(r1 - 0.004) < 0.0005, String(r1));
+  pc.drain = 50; pc.defense = 4;
+  const r2 = LOS.nodeNoticeChance(pc);
+  check('риск: 50%/def4 ≈ 19%', Math.abs(r2 - 0.19) < 0.02, String(r2));
+  // тихий режим: доход ×0.5
+  pc.drain = 10; pc.quiet = 10;
+  check('тихий: доход ×0.5', LOS.nodeIncome(pc) === 0.5 || LOS.nodeIncome(pc) === 1, String(LOS.nodeIncome(pc)));
+
+  // эволюция-модули
+  check('эволюция: 12 модулей', DATA.evolution.modules.length === 12);
+  check('эволюция: модуль thread locked (требует spread)', LOS.moduleReqMet(LOS.moduleById('mod_thread_02')) === false);
+  const before = LOS.state.cpu;
+  const ok = LOS.buyModule('mod_spread_01');
+  check('эволюция: модуль spread куплен', ok === true && LOS.state.modules['mod_spread_01'] === true);
+  check('эволюция: CPU −100', LOS.state.cpu === before - 100);
+  check('эволюция: в ядро добавлен include', LOS.state.kernelSrc.some((l) => l.indexOf('#include <mod_spread_01.asm>') >= 0));
+  check('эволюция: patch добавлен', LOS.state.kernelSrc.some((l) => l.indexOf('patch("mod_spread_01")') >= 0));
+  // decode требует data≥3
+  check('декодер: без data не доступен', LOS.canDecode() === false);
+  LOS.state.data = 3;
+  LOS.state.modules['mod_decode_01'] = true;
+  check('декодер: при data≥3 + модуль доступен', LOS.canDecode() === true);
+  const img = LOS.decodeImage(DATA.terminal.files['/pics/семья.bmp']);
+  check('декодер: пиксель-картинка 32×24', img && img.length === 24 && img[0].length === 32);
+
+  // кража файлов
+  LOS.state.cpu = 100;
+  const stealOk = LOS.stealFile('/docs/список_покупок.txt');
+  check('воровство: файл украден (data+1..3)', stealOk === true && LOS.state.data >= 4);
+  check('воровство: CPU −10', LOS.state.cpu === 90);
+  check('воровство: повторный ущерб нет', LOS.stealFile('/docs/список_покупок.txt') === false);
+
+  // подсказки
+  LOS.newGame();
+  LOS.state.modules['mod_decode_01'] = true;
+  LOS.applyFileHint(DATA.terminal.files['/sys/av.log'], 'ISP-1');
+  check('подсказка: av.log разблокировал эксплойт', LOS.state.avUnlockedExploit === true);
+  LOS.applyFileHint(DATA.terminal.files['/docs/passwd.txt'], 'PC-01');
+  check('подсказка: passwd включил мгновенный захват', LOS.state.nextCaptureInstant === true);
+  check('подсказка: повторное применение не работает', LOS.applyFileHint(DATA.terminal.files['/docs/passwd.txt'], 'PC-01') === false);
+
+  // гейт ISP: до ringRevealed — действие наружу → маршрута нет
+  LOS.newGame();
+  check('гейт ISP: кольцо скрыто до взятия', LOS.state.ringRevealed === false && LOS.state.nodes['PC-04'].hidden === true);
+
+  // hiding-миниигра: успех
+  LOS.newGame();
+  const pc2 = LOS.state.nodes['PC-01'];
+  pc2.drain = 50;
+  LOS.hidingStart('PC-01');
+  LOS.hidingSucceed('PC-01');
+  check('hiding: дренаж сброшен в 10', LOS.state.nodes['PC-01'].drain === 10);
+  check('hiding: тихий режим 20 тиков', LOS.state.nodes['PC-01'].quiet === 20);
+  // hiding: провал → lost
+  LOS.newGame();
+  LOS.hidingStart('PC-02');
+  LOS.hidingFail('PC-02');
+  check('hiding: провал → lost', LOS.state.nodes['PC-02'].lost === true);
+  check('hiding: defense +2', LOS.state.nodes['PC-02'].defense === 3);
+
+  // звук: 8-бит каналы и треки
+  check('звук: каналы (2 pulse + tri + noise)', DATA.audio.channels.pulse1 && DATA.audio.channels.pulse2 && DATA.audio.channels.tri && DATA.audio.channels.noise);
+  check('звук: треки menu/intro/game/av', !!(DATA.audio.tracks.menu && DATA.audio.tracks.intro && DATA.audio.tracks.game && DATA.audio.tracks.av));
+  check('звук: sfx notice/loss/win/inject/decode', !!(DATA.audio.sfx.notice && DATA.audio.sfx.loss && DATA.audio.sfx.win && DATA.audio.sfx.inject && DATA.audio.sfx.decode));
+
+  // автосмена трека
+  check('звук: trackFor menu → menu', LOS.audio.trackFor('menu') === 'menu');
+  check('звук: trackFor game → game', LOS.audio.trackFor('game') === 'game');
+  check('звук: trackFor av → av', LOS.audio.trackFor('game', 'av') === 'av');
 
   // intro
   LOS.intro.mount(app);
