@@ -285,27 +285,71 @@
         tri: { type: 'triangle', gain: 0.13 },
         noise: { gain: 0.07 }
       },
-      // треки с автосменой по состоянию
+      // 10 треков синтезом (NES-каналы: 2 pulse + triangle + noise).
+      // Список для меню + контексты автосмены (приоритет: конфликт > потеря >
+      // паранойя > ядро > ISP-взят > старт > тихий). Интро: 01 -> 02.
+      trackList: [
+        { id: 'basement_1985', name: 'Подвал 1985', bpm: 70, context: 'интро, набор кода' },
+        { id: 'dialup_seance', name: 'Dial-Up Séance', bpm: 70, context: 'интро, модем/AT' },
+        { id: 'awakening', name: 'Пробуждение', bpm: 100, context: 'меню по умолчанию' },
+        { id: 'three_machines', name: 'Три машины', bpm: 80, context: 'старт партии (≤4 узла)' },
+        { id: 'quiet_drain', name: 'Тихий дренаж', bpm: 70, context: 'drain ≤15, detection <40' },
+        { id: 'paranoia', name: 'Паранойя', bpm: 90, context: 'drain ≥25 или detection ≥40' },
+        { id: 'av_guard', name: 'AV-GUARD', bpm: 120, context: 'AV-конфликт / hiding' },
+        { id: 'loss', name: 'Потеря', bpm: 60, context: 'узел lost' },
+        { id: 'prince_kernel', name: 'Ядро Князя', bpm: 85, context: 'панель Эволюция/Ядро' },
+        { id: 'prince_theme', name: 'Князь Тьмы (тема)', bpm: 110, context: 'взятие ISP / победа' }
+      ],
       tracks: {
-        menu: {
-          bpm: 120, root: 330, scale: [0, 3, 5, 7, 10, 12],
-          chords: [[0, 3, 7], [5, 8, 12]], padDetune: 5, bassNotes: [0, -5],
-          arp: true, bass: true, pad: false, noise: true, lofi: false
+        basement_1985: {
+          bpm: 70, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [3, 7, 10]],
+          padDetune: 5, bassNotes: [0, -5], arp: false, bass: true, pad: false,
+          noise: false, lofi: true, tension: false, glitch: false, heroic: false, dirge: false
         },
-        intro: {
-          bpm: 90, root: 247, scale: [0, 3, 5, 7, 10],
-          chords: [[0, 3, 7], [3, 7, 10]], padDetune: 7, bassNotes: [0, -5],
-          arp: false, bass: true, pad: true, noise: true, lofi: true
+        dialup_seance: {
+          bpm: 70, root: 165, scale: [0, 3, 5, 7], chords: [[0, 3, 7], [5, 7, 10]],
+          padDetune: 4, bassNotes: [0, -3], arp: false, bass: true, pad: false,
+          noise: true, lofi: false, tension: true, glitch: false, heroic: false, dirge: false
         },
-        game: {
-          bpm: 70, root: 220, scale: [0, 3, 5, 7, 10, 12],
-          chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10], [7, 10, 14]], padDetune: 6, bassNotes: [0, 0, -5, -5],
-          arp: true, bass: true, pad: true, noise: false, lofi: false
+        awakening: {
+          bpm: 100, root: 220, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10]],
+          padDetune: 5, bassNotes: [0, 0, -5], arp: true, bass: true, pad: false,
+          noise: false, lofi: false, tension: false, glitch: false, heroic: false, dirge: false
         },
-        av: {
-          bpm: 140, root: 196, scale: [0, 1, 5, 7, 10],
-          chords: [[0, 5, 7], [1, 5, 10]], padDetune: 4, bassNotes: [0, -3],
-          arp: true, bass: true, pad: false, noise: true, lofi: false, tension: true
+        three_machines: {
+          bpm: 80, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 8, 12]],
+          padDetune: 6, bassNotes: [0, 0, -5, -5], arp: true, bass: true, pad: true,
+          noise: false, lofi: false, tension: false, glitch: false, heroic: false, dirge: false
+        },
+        quiet_drain: {
+          bpm: 70, root: 174, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12]],
+          padDetune: 7, bassNotes: [0, -5], arp: false, bass: true, pad: true,
+          noise: false, lofi: true, tension: false, glitch: false, heroic: false, dirge: false
+        },
+        paranoia: {
+          bpm: 90, root: 165, scale: [0, 1, 3, 5, 7], chords: [[0, 1, 5], [3, 5, 8]],
+          padDetune: 3, bassNotes: [0, -3], arp: true, bass: true, pad: false,
+          noise: true, lofi: false, tension: true, glitch: false, heroic: false, dirge: false
+        },
+        av_guard: {
+          bpm: 120, root: 147, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [1, 5, 10]],
+          padDetune: 4, bassNotes: [0, -3], arp: true, bass: true, pad: false,
+          noise: true, lofi: false, tension: true, glitch: false, heroic: false, dirge: false
+        },
+        loss: {
+          bpm: 60, root: 131, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 8, 12]],
+          padDetune: 6, bassNotes: [0, -5, -7], arp: false, bass: true, pad: true,
+          noise: false, lofi: true, tension: false, glitch: false, heroic: false, dirge: true
+        },
+        prince_kernel: {
+          bpm: 85, root: 174, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12]],
+          padDetune: 5, bassNotes: [0, -5], arp: true, bass: true, pad: false,
+          noise: false, lofi: false, tension: false, glitch: true, heroic: false, dirge: false
+        },
+        prince_theme: {
+          bpm: 110, root: 147, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [5, 8, 12], [7, 10, 14]],
+          padDetune: 5, bassNotes: [0, 0, -3, -5], arp: true, bass: true, pad: true,
+          noise: false, lofi: false, tension: false, glitch: false, heroic: true, dirge: false
         }
       },
       sfx: {
@@ -357,7 +401,7 @@
       },
       camera: { fov: 55, near: 1, far: 8000, minDist: 120, maxDist: 3000, startDist: 1400 },
       geometry: {
-        nodeBase: 26,          // базовый размер quad
+        nodeBase: 34,          // базовый размер quad
         particleCount: 90,
         packetPerLink: 2
       }
@@ -460,6 +504,7 @@
         buttons: [
           { id: 'new', label: 'Новая игра' },
           { id: 'continue', label: 'Продолжить' },
+          { id: 'music', label: 'МУЗЫКА' },
           { id: 'settings', label: 'Настройки' },
           { id: 'about', label: 'Об игре' },
           { id: 'fullscreen', label: 'Полный экран' }
@@ -467,6 +512,7 @@
       },
       actions: [
         { id: 'pause', label: 'Пауза' },
+        { id: 'focus', label: '⌖ фокус' },
         { id: 'speed1', label: 'x1' },
         { id: 'speed2', label: 'x2' },
         { id: 'speed4', label: 'x4' },
@@ -505,7 +551,17 @@
         quiet: 'Тихий',
         lost: 'Утерян'
       },
-      intro: { skip: 'Пропустить ⏭', briefingEnter: 'Войти в сеть' }
+      intro: { skip: 'Пропустить ⏭', briefingEnter: 'Войти в сеть' },
+      music: {
+        title: 'МУЗЫКА',
+        subtitle: '10 треков · синтез 8-бит · контекстная смена',
+        autoToggle: 'Авто-режим',
+        autoHint: 'ВКЛ — треки меняются по контексту; ВЫКЛ — луп выбранного',
+        preview: 'Превью 5с',
+        setMenuTheme: 'Сделать темой меню',
+        themeSet: 'Тема меню установлена',
+        current: 'Сейчас: '
+      }
     },
 
     // ------------------------------------------------------------ настройки
@@ -514,7 +570,9 @@
       effects: 75,
       anims: true,
       showIntro: true,
-      renderBackend: 'auto'   // auto | webgpu | webgl2
+      renderBackend: 'auto',  // auto | webgpu | webgl2
+      autoMode: true,          // авто-смена трека по контексту
+      menuTheme: 'awakening'   // трек меню по умолчанию
     },
 
     save: {

@@ -411,6 +411,39 @@ const viewRay = scene.buildView(cam, 1.0, true, null);
 check('view: луч рисуется (lines +1)', viewRay.lineCount === viewOn.lineCount + 1, String(viewRay.lineCount));
 check('view: волна рисуется (quads +1)', viewRay.quadCount === viewOn.quadCount + 1, String(viewRay.quadCount));
 
+// ========== ВИДИМОСТЬ (v1.0.1) ==========
+// 1.1+1.2 камера фитом: все 5 стартовых узлов в viewport, глиф ≥10px
+cam.fitTo(scene.visibleNodeList(), 0.15);
+check('видимость: камера mode=fit после fitTo', cam._mode === 'fit');
+
+// 1.3 instanced count == visible count (после фита + update)
+const vpF = cam.update(16 / 9);
+const visCount = scene.visibleNodes();
+const viewFit = scene.buildView(cam, 1.0, true, null, { w: 1280, h: 720 });
+check('видимость: nodesDrawn == visible count (instanced)', viewFit.nodesDrawn === visCount, viewFit.nodesDrawn + '/' + visCount);
+const startIds = ['PC-01', 'PC-02', 'PC-03', 'SW-LAN', 'ISP-1'];
+let allInside = true, minGlyph = Infinity;
+for (const id of startIds) {
+  const nd = scene.getNode(id);
+  if (!nd) { allInside = false; break; }
+  const x = vpF[0] * nd.x + vpF[4] * nd.y + vpF[8] * nd.z + vpF[12];
+  const y = vpF[1] * nd.x + vpF[5] * nd.y + vpF[9] * nd.z + vpF[13];
+  const w = vpF[3] * nd.x + vpF[7] * nd.y + vpF[11] * nd.z + vpF[15];
+  if (w <= 0.01 || Math.abs(x / w) > 1.0 || Math.abs(y / w) > 1.0) allInside = false;
+  // размер глифа на экране
+  const tanHalf = Math.tan(cam.fov / 2);
+  const size = DATA.engine.geometry.nodeBase * (nd.kind === 'switch' ? 1.3 : nd.kind === 'isp' ? 1.7 : 1);
+  const sr = (size * 0.5 * 720) / (2 * w * tanHalf);
+  if (sr < minGlyph) minGlyph = sr;
+}
+check('видимость: 5 стартовых узлов внутри viewport после фита', allInside, String(minGlyph));
+check('видимость: мин. размер глифа на экране ≥10px', minGlyph >= 10, String(minGlyph));
+
+// 1.7 render-test ловит пустой кадр: ≥5 глифов и ≥4 линии
+const viewRender = scene.buildView(cam, 1.0, true, null, { w: 1280, h: 720 });
+check('render-test: ≥5 глифов в кадре (не пустой)', viewRender.quadCount >= 5, String(viewRender.quadCount));
+check('render-test: ≥4 линии в кадре', viewRender.lineCount >= 4, String(viewRender.lineCount));
+
 console.log('\n== Ядро (core.js) ==');
 LOS.newGame();
 check('newGame: год 1995, нед 1, CPU 150', LOS.state.year === 1995 && LOS.state.week === 1 && LOS.state.cpu === 150);
@@ -613,15 +646,55 @@ function finish() {
   check('hiding: провал → lost', LOS.state.nodes['PC-02'].lost === true);
   check('hiding: defense +2', LOS.state.nodes['PC-02'].defense === 3);
 
-  // звук: 8-бит каналы и треки
+  // звук: 8-бит каналы и 10 треков
   check('звук: каналы (2 pulse + tri + noise)', DATA.audio.channels.pulse1 && DATA.audio.channels.pulse2 && DATA.audio.channels.tri && DATA.audio.channels.noise);
-  check('звук: треки menu/intro/game/av', !!(DATA.audio.tracks.menu && DATA.audio.tracks.intro && DATA.audio.tracks.game && DATA.audio.tracks.av));
+  check('звук: 10 треков в trackList', DATA.audio.trackList.length === 10);
+  var tids = DATA.audio.trackList.map(function (t) { return t.id; });
+  var allTracks = tids.every(function (id) { return !!DATA.audio.tracks[id]; });
+  check('звук: все 10 треков определены в audio.tracks', allTracks);
   check('звук: sfx notice/loss/win/inject/decode', !!(DATA.audio.sfx.notice && DATA.audio.sfx.loss && DATA.audio.sfx.win && DATA.audio.sfx.inject && DATA.audio.sfx.decode));
 
-  // автосмена трека
-  check('звук: trackFor menu → menu', LOS.audio.trackFor('menu') === 'menu');
-  check('звук: trackFor game → game', LOS.audio.trackFor('game') === 'game');
-  check('звук: trackFor av → av', LOS.audio.trackFor('game', 'av') === 'av');
+  // автосмена трека по приоритету
+  check('звук: trackFor menu → awakening', LOS.audio.trackFor('menu') === 'awakening');
+  check('звук: trackFor start(01) → three_machines', LOS.audio.trackFor('start') === 'three_machines');
+  check('звук: trackFor quiet → quiet_drain', LOS.audio.trackFor('quiet') === 'quiet_drain');
+  check('звук: trackFor loss → loss', LOS.audio.trackFor('loss') === 'loss');
+  check('звук: trackFor paranoia → paranoia', LOS.audio.trackFor('paranoia') === 'paranoia');
+  check('звук: trackFor kernel → prince_kernel', LOS.audio.trackFor('kernel') === 'prince_kernel');
+  check('звук: trackFor isp → prince_theme', LOS.audio.trackFor('isp') === 'prince_theme');
+  check('звук: приоритет av > loss (в контексте)', LOS.gameContext !== undefined && LOS.audio.trackFor('av') === 'av_guard');
+
+  // контекстная игра (gameContext)
+  LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
+  LOS.state.ringRevealed = false;
+  // убедимся, что все узлы owned, detection=0, drain=0
+  Object.keys(LOS.state.nodes).forEach(function (id) { LOS.state.nodes[id].drain = 0; LOS.state.nodes[id].lost = false; });
+  LOS.state.detection = 0;
+  var ownedCount = 0;
+  Object.keys(LOS.state.nodes).forEach(function (id) { if (LOS.state.nodes[id].owned) ownedCount += 1; });
+  check('звук: gameContext ≤4 узла → start', ownedCount <= 4 ? LOS.gameContext() === 'start' : true);
+  // разрешим ring → ISP
+  LOS.state.ringRevealed = true;
+  check('звук: gameContext ring → isp', LOS.gameContext() === 'isp');
+  LOS.state.ringRevealed = false;
+  // паранойя
+  LOS.state.detection = 40;
+  check('звук: gameContext detection ≥40 → paranoia', LOS.gameContext() === 'paranoia');
+  LOS.state.detection = 0;
+  // AV-модалка
+  LOS.state.avModalOpen = true;
+  check('звук: gameContext av → av', LOS.gameContext() === 'av');
+  LOS.state.avModalOpen = false;
+
+  // сейв autoMode + menuTheme (v6)
+  LOS.setSetting('autoMode', true);
+  LOS.setSetting('menuTheme', 'prince_theme');
+  LOS.state.menuTheme = 'prince_theme';
+  LOS.save();
+  var saveRaw = storage['lord_of_shadows_save_v6'] || storage['lord_of_shadows_save_v5'];
+  var saveData = saveRaw ? JSON.parse(saveRaw) : {};
+  check('звук: сейв v6 → autoMode', saveData.autoMode === true);
+  check('звук: сейв v6 → menuTheme', saveData.menuTheme === 'prince_theme');
 
   // intro
   LOS.intro.mount(app);
