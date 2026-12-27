@@ -181,6 +181,7 @@
       LOS.intro.titleEl.hidden = true;
       LOS.intro.counterEl.hidden = true;
       if (LOS.audio && LOS.audio.dialup) LOS.audio.dialup();
+      if (LOS.audio) LOS.audio.setTrack('dialup_seance');
       LOS.intro.consoleEl.textContent += '\n' + intro.runLine;
       // последовательная цепочка: каждая AT-строка после предыдущей (без параллельных таймеров)
       var seq = intro.atSequence;

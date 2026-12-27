@@ -93,6 +93,7 @@
     this.dist = c.startDist;
     this.yaw = 0.6;
     this.pitch = 0.35;
+    this._mode = 'fit';
     this.viewProj = mat4Identity();
   }
 
@@ -128,6 +129,38 @@
   Camera.prototype.focusOn = function (point) {
     this.target = [point[0], point[1], point[2]];
     this.dist = Math.max(this.minDist, Math.min(this.maxDist, this.dist * 0.6));
+    this._mode = 'manual';
+  };
+
+  // Подгонка камеры под bounding-sphere видимых+owned узлов с отступом.
+  // cam: fit|manual
+  Camera.prototype.fitTo = function (nodes, margin) {
+    if (!nodes || !nodes.length) return;
+    var m = margin === undefined ? 0.15 : margin;
+    var cx = 0, cy = 0, cz = 0, n = 0;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var p = nodes[i];
+      if (p.hidden || !p.visible) continue;
+      cx += p.x; cy += p.y; cz += p.z; n += 1;
+    }
+    if (!n) return;
+    cx /= n; cy /= n; cz /= n;
+    var radius = 0;
+    for (var j = 0; j < nodes.length; j += 1) {
+      var q = nodes[j];
+      if (q.hidden || !q.visible) continue;
+      var dx = q.x - cx, dy = q.y - cy, dz = q.z - cz;
+      var r = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (r > radius) radius = r;
+    }
+    radius = Math.max(radius, 1);
+    var halfFov = this.fov / 2;
+    var distV = radius / Math.sin(halfFov) * (1 + m);
+    this.target = [cx, cy, cz];
+    this.dist = Math.max(this.minDist, Math.min(this.maxDist, distV));
+    this.yaw = 0.6;
+    this.pitch = 0.35;
+    this._mode = 'fit';
   };
 
   // --- граф сцены ------------------------------------------------------------
@@ -161,20 +194,42 @@
     if (n) n.visible = !!visible;
   };
 
+  // количество видимых (не скрытых) узлов в сцене
+  Scene.prototype.visibleNodes = function () {
+    var c = 0;
+    for (var i = 0; i < this.nodes.length; i += 1) {
+      if (!this.nodes[i].hidden && this.nodes[i].visible) c += 1;
+    }
+    return c;
+  };
+
+  // координаты видимых узлов (для камеры-фита и теста)
+  Scene.prototype.visibleNodeList = function () {
+    var out = [];
+    for (var i = 0; i < this.nodes.length; i += 1) {
+      if (!this.nodes[i].hidden && this.nodes[i].visible) out.push(this.nodes[i]);
+    }
+    return out;
+  };
+
   // Построение view: instanced-квады (x,y,z,size,r,g,b,a,kind), линии, точки.
-  Scene.prototype.buildView = function (camera, time, animsOn, hoverNode) {
+  Scene.prototype.buildView = function (camera, time, animsOn, hoverNode, viewport) {
     var quads = new Float32Array(512 * 9);
     var quadCount = 0;
     var lines = new Float32Array(2048 * 8);
     var lineCount = 0;
     var points = new Float32Array(1024 * 8);
     var pointCount = 0;
+    var nodesDrawn = 0;
 
     var baseSize = ENG.geometry.nodeBase;
     var vp = camera.viewProj;
     var aspect = 1;
-    // аспект для culling-примера (пока без viewport — аппроксимируем)
-    aspect = 1.6;
+    if (viewport && viewport.w && viewport.h) {
+      aspect = viewport.w / viewport.h;
+    } else {
+      aspect = 1.6;
+    }
 
     // кулинг по фрустуму: точки в clip-пространстве
     function inFrustum(x, y, z, margin) {
@@ -186,15 +241,30 @@
       return Math.abs(nx) < 1.6 + margin && Math.abs(ny) < 1.6 + margin;
     }
 
+    // размер глифа на экране в px (при наличии viewport); для culling
+    function screenRadius(x, y, z, size) {
+      var cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      if (cw <= 0.01) return 0;
+      var h = viewport && viewport.h ? viewport.h : 720;
+      var tanHalf = Math.tan(camera.fov / 2);
+      return (size * 0.5 * h) / (2 * cw * tanHalf);
+    }
+
     // --- узлы (захваченные → машинные глифы: корпус + экран + ядро) --------
     for (var i = 0; i < this.nodes.length; i += 1) {
       var n = this.nodes[i];
       if (n.hidden || !n.visible) continue;
-      if (!inFrustum(n.x, n.y, n.z, 0.6)) continue;
       var size = baseSize;
       if (n.kind === 'switch') size = baseSize * 1.3;
       if (n.kind === 'isp') size = baseSize * 1.7;
       if (hoverNode === n) { size *= 1.4; }
+      // culling: фрустум + минимальный размер на экране (≥10px при известном viewport)
+      if (!inFrustum(n.x, n.y, n.z, 0.6)) continue;
+      if (viewport && viewport.w && viewport.h) {
+        var sr = screenRadius(n.x, n.y, n.z, size);
+        if (sr < 10) continue;
+      }
+      nodesDrawn += 1;
 
       if (n.owned) {
         // корпус
@@ -349,6 +419,7 @@
       lineCount: lineCount,
       points: points,
       pointCount: pointCount,
+      nodesDrawn: nodesDrawn,
       time: animsOn ? time : 0,
       animsOn: animsOn
     };
@@ -604,14 +675,9 @@
       if (LOS.ui.hoverNode === n) r *= 1.4;
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.arc(p[0], p[1], Math.max(r, 4), 0, Math.PI * 2);
       ctx.fill();
-      // подпись
-      if (LOS.settings.anims !== false) {
-        ctx.fillStyle = 'rgba(220,230,235,0.7)';
-        ctx.font = (10 * dpr) + 'px monospace';
-        ctx.fillText(n.name, p[0] + r + 2, p[1] - r);
-      }
+      // подписи узлов рисуются DOM-оверлеем (.node-labels, id узла ВСЕГДА)
     }
   };
 

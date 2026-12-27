@@ -103,8 +103,13 @@
       var btn = el('button', 'menu-btn', b.label);
       btn.setAttribute('data-menu', b.id);
       btn.addEventListener('click', function () {
-        // первый жест — контекст + музыка
-        if (LOS.audio) { LOS.audio.resume(); LOS.audio.startMusic(); LOS.audio.sfx('click', 0.4); }
+        // первый жест — контекст + музыка (меню-трек)
+        if (LOS.audio) {
+          LOS.audio.resume();
+          LOS.audio.setTrack(LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening');
+          LOS.audio.startMusic();
+          LOS.audio.sfx('click', 0.4);
+        }
         onMenu(b.id);
       });
       list.appendChild(btn);
@@ -121,23 +126,31 @@
       if (LOS.settings.showIntro) {
         showScreen('game');
         startEngineIfNeeded();
-        if (LOS.audio) LOS.audio.setTrack('intro');
+        if (LOS.audio) LOS.audio.setTrack('basement_1985');
         LOS.intro.start(function () {
           LOS.intro.showBriefing(function () {
             LOS.startGame();
+            LOS.ui.fitCamera();
           });
         });
       } else {
         showScreen('game');
         startEngineIfNeeded();
         LOS.startGame();
+        LOS.ui.fitCamera();
+        if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
       }
     } else if (id === 'continue') {
       if (LOS.continueGame()) {
         showScreen('game');
         startEngineIfNeeded();
         LOS.startGame();
+        LOS.ui.fitCamera();
+        if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
       }
+    } else if (id === 'music') {
+      if (LOS.audio) { LOS.audio.resume(); LOS.audio.startMusic(); LOS.audio.sfx('click', 0.4); }
+      openMusicPanel();
     } else if (id === 'settings') {
       openSettings();
     } else if (id === 'about') {
@@ -230,12 +243,20 @@
     screen.appendChild(tooltip);
     LOS.ui.tooltipEl = tooltip;
 
+    // слой подписей узлов (DOM-overlay с проекцией, всегда виден) — над canvas
+    var labels = el('div', 'node-labels');
+    canvasWrap.appendChild(labels);
+    LOS.ui.labelsEl = labels;
+    LOS.ui.labels = {};
+
     // F3-оверлей
     var f3 = el('div', 'overlay-f3');
-    f3.innerHTML = '<div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
+    f3.innerHTML = '<div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
     screen.appendChild(f3);
     LOS.ui.overlayF3 = f3;
     LOS.ui.backendEl = f3.querySelector('#f3-backend');
+    LOS.ui.nodesEl = f3.querySelector('#f3-nodes');
+    LOS.ui.camEl = f3.querySelector('#f3-cam');
     LOS.ui.musicEl = f3.querySelector('#f3-music');
     LOS.ui.fpsEl = f3.querySelector('#f3-fps');
 
@@ -263,6 +284,9 @@
       if (LOS.audio) LOS.audio.sfx('click', 0.2);
     } else if (id === 'speed1' || id === 'speed2' || id === 'speed4') {
       LOS.setSpeed(Number(id.replace('speed', '')));
+      if (LOS.audio) LOS.audio.sfx('click', 0.2);
+    } else if (id === 'focus') {
+      LOS.ui.fitCamera();
       if (LOS.audio) LOS.audio.sfx('click', 0.2);
     } else if (id === 'evolution') {
       openEvolutionPanel();
@@ -401,6 +425,71 @@
     LOS.ui.renderer.resize(w, h, global.devicePixelRatio || 1);
   }
 
+  // фит камеры под все видимые узлы (с отступом 15%)
+  LOS.ui.fitCamera = function (margin) {
+    if (!LOS.ui.camera || !LOS.ui.scene) return;
+    var nodes = LOS.ui.scene.visibleNodeList();
+    if (!nodes.length) return;
+    LOS.ui.camera.fitTo(nodes, margin === undefined ? 0.15 : margin);
+    LOS.bus.emit('camera:fit');
+  };
+
+  // проекция узла на экран (как в pickNode)
+  function projectToScreen(node, vp, rect) {
+    var x = vp[0] * node.x + vp[4] * node.y + vp[8] * node.z + vp[12];
+    var y = vp[1] * node.x + vp[5] * node.y + vp[9] * node.z + vp[13];
+    var w = vp[3] * node.x + vp[7] * node.y + vp[11] * node.z + vp[15];
+    if (w <= 0.01) return null;
+    return {
+      x: ((x / w) * 0.5 + 0.5) * rect.width,
+      y: (-(y / w) * 0.5 + 0.5) * rect.height
+    };
+  }
+
+  // обновление DOM-подписей узлов каждый кадр
+  function updateLabels() {
+    var labelsEl = LOS.ui.labelsEl;
+    if (!labelsEl || !LOS.ui.camera || !LOS.ui.scene) return;
+    var canvas = LOS.ui.canvas;
+    if (!canvas) return;
+    var rect = canvas.getBoundingClientRect();
+    var vp = LOS.ui.camera.viewProj;
+    var scene = LOS.ui.scene;
+    var seen = {};
+    for (var i = 0; i < scene.nodes.length; i += 1) {
+      var n = scene.nodes[i];
+      if (n.hidden || !n.visible) continue;
+      seen[n.id] = true;
+      var pr = projectToScreen(n, vp, rect);
+      if (!pr) continue;
+      // цвет по статусу
+      var col = '#9fb4c0';
+      if (n.lost) col = '#ff4d5e';
+      else if (n.owned) col = '#00ff9c';
+      else if (n.capturing) col = '#ffb020';
+      else if (n.kind === 'isp') col = '#ff5c7a';
+      else if (n.kind === 'ring') col = '#b07cff';
+      var lbl = LOS.ui.labels[n.id];
+      if (!lbl) {
+        lbl = el('div', 'node-label');
+        lbl.textContent = n.id;
+        labelsEl.appendChild(lbl);
+        LOS.ui.labels[n.id] = lbl;
+      }
+      lbl.style.left = pr.x + 'px';
+      lbl.style.top = (pr.y + 16) + 'px';
+      lbl.style.color = col;
+      lbl.style.display = 'block';
+    }
+    // прячем подписи узлов, которые более не видны
+    Object.keys(LOS.ui.labels).forEach(function (id) {
+      if (!seen[id]) {
+        var el = LOS.ui.labels[id];
+        if (el) el.style.display = 'none';
+      }
+    });
+  }
+
   var onResize = null;
   LOS.ui.bindResize = function () {
     if (onResize) global.removeEventListener('resize', onResize);
@@ -423,10 +512,23 @@
     }
     if (LOS.ui.renderer && LOS.ui.camera && LOS.ui.scene) {
       var canvas = LOS.ui.canvas;
+      var wrap = canvas.parentNode;
+      var vpW = (wrap && wrap.clientWidth) || global.innerWidth;
+      var vpH = (wrap && wrap.clientHeight) || global.innerHeight;
       var aspect = (canvas.width || 1) / (canvas.height || 1);
       LOS.ui.camera.update(aspect);
-      var view = LOS.ui.scene.buildView(LOS.ui.camera, now / 1000, animsOn, LOS.ui.hoverNode);
+      var view = LOS.ui.scene.buildView(LOS.ui.camera, now / 1000, animsOn, LOS.ui.hoverNode, { w: vpW, h: vpH });
       LOS.ui.renderer.render(view);
+      // подписи узлов (всегда, независимо от анимаций)
+      updateLabels();
+      // F3: nodes drawn / cam mode
+      if (LOS.ui.nodesEl) {
+        var vis = LOS.ui.scene.visibleNodes();
+        LOS.ui.nodesEl.textContent = 'nodes drawn: ' + view.nodesDrawn + '/' + vis;
+      }
+      if (LOS.ui.camEl) {
+        LOS.ui.camEl.textContent = 'cam: ' + (LOS.ui.camera._mode || 'fit');
+      }
     }
     // FPS + музыка
     LOS.ui.fpsAcc += dt;
@@ -440,8 +542,8 @@
       }
     }
     if (LOS.ui.musicEl && LOS.audio) {
-      LOS.ui.musicEl.textContent = 'music: ' + (LOS.audio.started ? 'running' : 'stopped') +
-        ', sfx: ' + (LOS.audio.sfxCount || 0) + ' событий';
+      LOS.ui.musicEl.textContent = 'music: ' + (LOS.audio.trackDisplay || '—') +
+        ' (' + (LOS.audio.started ? 'running' : 'stopped') + '), sfx: ' + (LOS.audio.sfxCount || 0);
     }
   }
 
@@ -685,6 +787,8 @@
     sliderRow('effects', DATA.ui.settings.effects);
     toggleRow('anims', DATA.ui.settings.anims, DATA.ui.settings.animsHint);
     toggleRow('showIntro', DATA.ui.settings.showIntro);
+    toggleRow('autoMode', DATA.ui.music.autoToggle, DATA.ui.music.autoHint);
+    if (LOS.audio) LOS.audio.setAutoMode(LOS.settings.autoMode !== false);
 
     var renderRow = el('div', 'settings-row');
     renderRow.appendChild(el('span', 'settings-row__label', DATA.ui.settings.render));
@@ -842,10 +946,14 @@
       LOS.ui.evolutionPanel = modal;
       modal.querySelector('#evo-close').addEventListener('click', function () {
         LOS.ui.evolutionPanel.classList.remove('is-open');
+        LOS.state.evolutionOpen = false;
+        if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
       });
     }
     LOS.ui.evolutionPanel.classList.add('is-open');
+    LOS.state.evolutionOpen = true;
     renderEvolutionBody();
+    if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
   }
 
   function renderEvolutionBody() {
@@ -940,8 +1048,10 @@
       modal.querySelector('#hiding-close').addEventListener('click', function () { LOS.ui.hidingClose(true); });
     }
     LOS.ui.hidingModal.classList.add('is-open');
+    LOS.state.hidingOpen = true;
     LOS.ui.hidingModal.querySelector('#hiding-title').textContent = DATA.hiding.title;
     startHidingWaves(nodeId);
+    if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
   };
 
   LOS.ui.hidingClose = function (failed) {
@@ -950,7 +1060,9 @@
       if (LOS.ui.hidingActionTimer) global.clearInterval(LOS.ui.hidingActionTimer);
       LOS.ui.hidingModal.classList.remove('is-open');
       LOS.ui.hidingModal = null;
+      LOS.state.hidingOpen = false;
       LOS.bus.emit('hiding:close');
+      if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
     }
   };
 
@@ -1045,8 +1157,103 @@
     LOS.bus.emit('fullscreen:change', !isFs);
   }
 
+  // --- панель «МУЗЫКА» (10 треков, превью, тема меню, авто-режим) ----------
+  LOS.ui.musicPanel = null;
+
+  function openMusicPanel() {
+    var doc = global.document;
+    if (!LOS.ui.musicPanel) {
+      var modal = doc.createElement('div');
+      modal.className = 'modal music-modal';
+      modal.innerHTML = [
+        '<div class="modal__box music-box">',
+        '  <div class="modal__head">',
+        '    <span class="modal__title">' + DATA.ui.music.title + '</span>',
+        '    <button type="button" class="modal__close" id="music-close">✕</button>',
+        '  </div>',
+        '  <div class="music-body" id="music-body"></div>',
+        '</div>'
+      ].join('');
+      doc.body.appendChild(modal);
+      LOS.ui.musicPanel = modal;
+      modal.querySelector('#music-close').addEventListener('click', function () {
+        LOS.ui.musicPanel.classList.remove('is-open');
+      });
+    }
+    LOS.ui.musicPanel.classList.add('is-open');
+    renderMusicBody();
+  }
+
+  function renderMusicBody() {
+    var body = LOS.ui.musicPanel.querySelector('#music-body');
+    var M = DATA.ui.music;
+    var cur = LOS.audio ? LOS.audio.track : null;
+    var menuTheme = LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening';
+    var html = '<div class="music-subtitle">' + M.subtitle + '</div>';
+    // авто-режим
+    var auto = LOS.audio ? LOS.audio.autoMode : LOS.settings.autoMode;
+    html += '<div class="music-auto">' +
+      '<label><input type="checkbox" id="music-auto"' + (auto ? ' checked' : '') + '> ' + M.autoToggle + '</label>' +
+      '<div class="music-hint">' + M.autoHint + '</div></div>';
+    // список треков
+    html += '<div class="music-list">';
+    DATA.audio.trackList.forEach(function (t, idx) {
+      var isCurrent = cur === t.id;
+      var isMenu = menuTheme === t.id;
+      html += '<div class="music-row' + (isCurrent ? ' is-current' : '') + '">' +
+        '<span class="music-row__num">' + String(idx + 1).padStart(2, '0') + '</span>' +
+        '<div class="music-row__info">' +
+        '<div class="music-row__name">' + t.name + (isCurrent ? ' · ▶' : '') + (isMenu ? ' · меню' : '') + '</div>' +
+        '<div class="music-row__meta">' + t.bpm + ' BPM · ' + t.context + '</div>' +
+        '</div>' +
+        '<button type="button" class="btn music-preview" data-preview="' + t.id + '">' + M.preview + '</button>' +
+        (t.id === 'awakening' ? '<button type="button" class="btn music-theme" data-theme="' + t.id + '">' + M.setMenuTheme + '</button>' : '') +
+        '</div>';
+    });
+    html += '</div>';
+    html += '<div class="music-current">' + M.current + '<b>' + (LOS.audio ? LOS.audio.trackDisplay : '—') + '</b></div>';
+    body.innerHTML = html;
+
+    // авто-режим
+    var autoChk = body.querySelector('#music-auto');
+    autoChk.addEventListener('change', function () {
+      LOS.setSetting('autoMode', autoChk.checked);
+      if (LOS.audio) LOS.audio.setAutoMode(autoChk.checked);
+      if (LOS.audio && !autoChk.checked) {
+        // ручной режим — оставляем текущий трек
+        LOS.audio.startMusic();
+      } else if (LOS.audio) {
+        LOS.audio.updateContext(LOS.state.screen === 'game' ? LOS.gameContext() : 'menu');
+      }
+    });
+    // превью
+    body.querySelectorAll('[data-preview]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-preview');
+        if (LOS.audio) { LOS.audio.preview(id); renderMusicBody(); }
+      });
+    });
+    // тема меню
+    body.querySelectorAll('[data-theme]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-theme');
+        LOS.state.menuTheme = id;
+        LOS.setSetting('menuTheme', id);
+        LOS.addLog(DATA.ui.music.themeSet);
+        if (LOS.audio) { LOS.audio.setTrack(id, true); LOS.audio.startMusic(); }
+        renderMusicBody();
+      });
+    });
+  }
+
   // --- подписки на шину ------------------------------------------------------
-  LOS.bus.on('state:change', function () { updateHud(); });
+  LOS.bus.on('state:change', function () {
+    updateHud();
+    // контекстная смена трека (только в игре, авто-режим)
+    if (LOS.state.screen === 'game' && LOS.audio) {
+      LOS.audio.updateContext(LOS.gameContext());
+    }
+  });
   LOS.bus.on('log:change', function () { renderLog(); });
   LOS.bus.on('news:change', function (text) { renderNews(text); });
   LOS.bus.on('network:change', function () {

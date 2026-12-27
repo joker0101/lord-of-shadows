@@ -60,6 +60,7 @@
     LOS.av.chosen = [];
     LOS.av.wave = 0;
     LOS.av.open = true;
+    LOS.state.avModalOpen = true;
     LOS.av.modal.classList.add('is-open');
     LOS.av.modal.querySelector('#av-title').textContent = DATA.av.title;
 
@@ -239,9 +240,11 @@
     clearTimeout(LOS.av.actionTimer);
     LOS.av.actionTimer = null;
     LOS.av.open = false;
+    LOS.state.avModalOpen = false;
     if (LOS.av.modal) LOS.av.modal.classList.remove('is-open');
     // возобновление мира
     if (LOS.state.paused && !LOS.av.pausedBefore) LOS.togglePause();
+    if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
     LOS.bus.emit('av:close');
     if (retreat && LOS.av.phase === 1) {
       LOS.avRetreat();

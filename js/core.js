@@ -96,7 +96,11 @@
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    nextCaptureInstant: false
+    nextCaptureInstant: false,
+    menuTheme: 'awakening',  // трек меню (из настроек/сейва)
+    avModalOpen: false,
+    hidingOpen: false,
+    evolutionOpen: false
   };
 
   LOS.camera = null;
@@ -194,6 +198,8 @@
     LOS.state.modules = {};
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
+    LOS.state.nextCaptureInstant = false;
+    LOS.state.menuTheme = LOS.settings.menuTheme || 'awakening';
     LOS.log = [];
     LOS.addLog('Червь «Князь Тьмы» проснулся. 3 ПК у одного провайдера.');
     LOS.setNews(DATA.news[0]);
@@ -703,6 +709,8 @@
         kernelSrc: LOS.state.kernelSrc,
         stealUsed: LOS.state.stealUsed,
         nextCaptureInstant: !!LOS.state.nextCaptureInstant,
+        menuTheme: LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening',
+        autoMode: LOS.settings.autoMode !== false,
         nodes: {}
       };
       Object.keys(LOS.state.nodes).forEach(function (id) {
@@ -753,6 +761,9 @@
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.state.stealUsed = data.stealUsed || {};
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
+      LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
+      if (typeof data.autoMode === 'boolean') LOS.settings.autoMode = data.autoMode;
+      if (LOS.audio) LOS.audio.setAutoMode(LOS.settings.autoMode !== false);
       if (data.nodes) {
         Object.keys(data.nodes).forEach(function (id) {
           var n = LOS.state.nodes[id];
@@ -802,6 +813,37 @@
     autosaveTimer = global.setInterval(function () {
       if (LOS.state.screen === 'game' && !LOS.state.paused) LOS.save();
     }, 30000);
+  };
+
+  // --- контекст музыки (приоритет: конфликт > потеря > паранойя > ядро > ISP > старт > тихий) ---
+  LOS.gameContext = function () {
+    // конфликт / hiding — при открытой AV-модалке или hiding
+    if (LOS.state.avModalOpen || LOS.state.hidingOpen) return 'av';
+    // утеря узла
+    var hasLost = false;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      if (LOS.state.nodes[id].lost) hasLost = true;
+    });
+    if (hasLost) return 'loss';
+    // паранойя: drain ≥25 ИЛИ detection ≥40
+    var drainHigh = false;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.owned && !n.lost && n.drain >= 25) drainHigh = true;
+    });
+    if (drainHigh || LOS.state.detection >= 40) return 'paranoia';
+    // ядро — открыта панель эволюции
+    if (LOS.state.evolutionOpen) return 'kernel';
+    // ISP взят
+    if (LOS.state.ringRevealed) return 'isp';
+    // старт — ≤4 узла
+    var ownedCount = 0;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      if (LOS.state.nodes[id].owned && !LOS.state.nodes[id].hidden) ownedCount += 1;
+    });
+    if (ownedCount <= 4) return 'start';
+    // тихий
+    return 'quiet';
   };
 
   // --- рендер-бэкенд ---------------------------------------------------------
