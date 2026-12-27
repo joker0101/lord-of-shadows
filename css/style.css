@@ -850,3 +850,54 @@ body {
 ::-webkit-scrollbar-track {
   background: var(--panel-2);
 }
+
+/* --- Пункт 4: панель отсутствия 3D-бэкенда --------------------------------- */
+.overlay-backend-msg {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 4, 6, 0.72);
+  transition: opacity 0.3s ease;
+}
+.overlay-backend-msg.is-off {
+  opacity: 0;
+  pointer-events: none;
+}
+.backend-msg {
+  max-width: 460px;
+  padding: 28px 30px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: center;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
+.backend-msg__title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+.backend-msg__text {
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-bottom: 22px;
+  line-height: 1.5;
+}
+.backend-msg button {
+  padding: 9px 22px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  font-family: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+.backend-msg button:hover {
+  background: #122026;
+  border-color: var(--accent);
+}

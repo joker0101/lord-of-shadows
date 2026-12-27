@@ -488,11 +488,18 @@
     var pref = preference || LOS.settings.renderBackend || 'auto';
     if (pref === 'webgl2') return 'webgl2';
     if (pref === 'webgpu') return 'webgpu';
-    return LOS.GPUBackend.available() ? 'webgpu' : 'webgl2';
+    if (pref === 'flat2d') return 'flat2d';
+    if (LOS.GPUBackend.available()) return 'webgpu';
+    // WebGL2: реальная проверка контекста
+    if (LOS.GLBackend.canWebGL2(global)) return 'webgl2';
+    return 'flat2d';
   };
 
   LOS.backendLabel = function (backend) {
-    return backend === 'webgpu' ? LOS.GPUBackend.label : LOS.GLBackend.label;
+    if (backend === 'webgpu') return LOS.GPUBackend.label;
+    if (backend === 'webgl2') return LOS.GLBackend.label;
+    if (backend === 'flat2d') return 'Рендер: 2D-фолбэк (планировщик сеток)';
+    return 'Рендер: не определен';
   };
 
   // --- запуск -----------------------------------------------------------------

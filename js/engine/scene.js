@@ -379,4 +379,129 @@
   LOS.Scene = Scene;
   LOS.mat4 = { identity: mat4Identity, multiply: mat4Multiply, perspective: mat4Perspective, lookAt: mat4LookAt };
   LOS.palette = PALETTE;
+
+  // --- плоский 2D-фолбэк рендерер (без постобработки) --------------------------
+  // Вызывается, когда ни WebGPU, ни WebGL2 недоступны. Рисует сеть на canvas 2D:
+  // узлы — точки, связи — линии. Проекция: простой orthographic по x/z.
+  function Flat2DRenderer() {
+    this.ctx = null;
+    this.w = 0;
+    this.h = 0;
+    this.scale = 1;
+    this.ox = 0;
+    this.oy = 0;
+  }
+
+  Flat2DRenderer.create = function (canvas) {
+    return new Flat2DRenderer();
+  };
+
+  Flat2DRenderer.prototype.init = function () {
+    var self = this;
+    return new Promise(function (resolve) {
+      self.canvas = self.canvas; // запоминаем
+      // ctx создаётся из переданного canvas в resize/render
+      resolve(self);
+    });
+  };
+
+  Flat2DRenderer.prototype.resize = function (w, h, dpr) {
+    this.w = w;
+    this.h = h;
+    this.dpr = dpr || 1;
+    this._fit();
+  };
+
+  // подгонка масштаба под точки сети
+  Flat2DRenderer.prototype._fit = function () {
+    if (!LOS.ui.scene) return;
+    var nodes = LOS.ui.scene.nodes;
+    if (!nodes.length) return;
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var n = nodes[i];
+      if (n.hidden || n.visible === false) continue;
+      if (n.x < minX) minX = n.x;
+      if (n.x > maxX) maxX = n.x;
+      if (n.z < minZ) minZ = n.z;
+      if (n.z > maxZ) maxZ = n.z;
+    }
+    var spanX = (maxX - minX) || 1;
+    var spanZ = (maxZ - minZ) || 1;
+    var scaleX = (this.w * 0.7) / spanX;
+    var scaleZ = (this.h * 0.7) / spanZ;
+    this.scale = Math.min(scaleX, scaleZ);
+    this.ox = (this.w - (minX + maxX) * this.scale) / 2;
+    this.oy = this.h - (this.scale * (minZ + maxZ)) / 2;
+  };
+
+  // px/py: проекция world(x,z) → canvas
+  Flat2DRenderer.prototype._px = function (x, z) {
+    return [x * this.scale + this.ox, this.oy - z * this.scale];
+  };
+
+  Flat2DRenderer.prototype.render = function (view) {
+    var ctx = this._ctx();
+    if (!ctx) return;
+    var self = this;
+    ctx.clearRect(0, 0, this.w, this.h);
+    var scene = LOS.ui.scene;
+    if (!scene) return;
+    this._fit();
+    var dpr = this.dpr || 1;
+
+    // связь: линии
+    ctx.lineWidth = 1.5 * dpr;
+    var links = scene.links;
+    for (var li = 0; li < links.length; li += 1) {
+      var lk = links[li];
+      var na = scene.getNode(lk.idA);
+      var nb = scene.getNode(lk.idB);
+      if (!na || !nb) continue;
+      if (na.hidden || nb.hidden) continue;
+      var p1 = self._px(na.x, na.z);
+      var p2 = self._px(nb.x, nb.z);
+      ctx.strokeStyle = 'rgba(120,180,200,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.stroke();
+    }
+
+    // узлы: точки
+    for (var i = 0; i < scene.nodes.length; i += 1) {
+      var n = scene.nodes[i];
+      if (n.hidden || n.visible === false) continue;
+      var p = self._px(n.x, n.z);
+      var col;
+      if (n.owned) col = '#3fd27a';
+      else if (n.capturing) col = '#f5b942';
+      else if (n.kind === 'isp') col = '#7aa2ff';
+      else if (n.kind === 'ring') col = '#9a7bff';
+      else col = '#6a7080';
+      var r = (n.kind === 'isp' ? 7 : n.kind === 'switch' ? 5 : 4) * dpr;
+      if (LOS.ui.hoverNode === n) r *= 1.4;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.fill();
+      // подпись
+      if (LOS.settings.anims !== false) {
+        ctx.fillStyle = 'rgba(220,230,235,0.7)';
+        ctx.font = (10 * dpr) + 'px monospace';
+        ctx.fillText(n.name, p[0] + r + 2, p[1] - r);
+      }
+    }
+  };
+
+  Flat2DRenderer.prototype._ctx = function () {
+    if (this._ctxCache && this._canvas === LOS.ui.canvas) {
+      return this._ctxCache;
+    }
+    this._canvas = LOS.ui.canvas;
+    this._ctxCache = LOS.ui.canvas.getContext('2d');
+    return this._ctxCache;
+  };
+
+  LOS.Flat2DRenderer = Flat2DRenderer;
 })(window);

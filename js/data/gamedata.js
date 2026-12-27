@@ -354,7 +354,7 @@
 
     // ------------------------------------------------------------ настройки
     settingsDefaults: {
-      music: 60,
+      music: 70,
       effects: 75,
       anims: true,
       showIntro: true,
