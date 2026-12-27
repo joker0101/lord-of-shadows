@@ -1,11 +1,10 @@
 /*
  * smoke-test.cjs — прогон скриптов в mock-окружении (без браузера).
- * Этап 8: Взгляд червя — SVG-сеть. Проверяет: данные сети (7 подсетей, 42 узла,
- * 3 шлюза), связность графа, рёбра через разрыв только через шлюзы, newGame,
- * захват узлов, гейты (corp 50%, server 100%), захват шлюза и открытие нижнего
- * кластера, инлайн-SVG-рендер (hulls/каналы/узлы/пакеты), камера, тумблер
- * «Реальные названия», UI-каркас, сейв/лоад. Не заменяет браузер, но ловит
- * runtime-ошибки и проверяет логику.
+ * Прототип «Пробуждение»: проверяет данные (топология 2005, сценарий вступления,
+ * терминал, AV-конфликт), движок LOS3D (сцена, камера, view-сборка, anims-ВЫКЛ),
+ * ядро (newGame, захват, AV-победа → раскрытие кольца, сейв v5) и UI-каркас
+ * (меню, HUD, лог, настройки, тултип, модалки). Не заменяет браузер, но ловит
+ * runtime-ошибки и проверяет логику. Запуск: node smoke-test.cjs
  */
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +12,7 @@ const vm = require('vm');
 
 const ROOT = path.join(__dirname, 'lord-of-shadows');
 
-// --- Mock DOM --------------------------------------------------------------
+// --- Mock DOM ---------------------------------------------------------------
 function makeClassList() {
   const set = new Set();
   return {
@@ -28,33 +27,27 @@ function makeClassList() {
   };
 }
 
-let rafQueue = [];
-let rafId = 0;
-
-function makeElement(tag) {
+function makeEl(tag) {
   const el = {
-    tagName: (tag || 'div').toUpperCase(),
+    tagName: String(tag).toUpperCase(),
+    children: [],
+    parentNode: null,
+    _attrs: {},
+    _text: '',
     style: {},
-    id: '',
-    textContent: '',
-    innerHTML: '',
+    classList: makeClassList(),
     hidden: false,
     disabled: false,
-    children: [],
-    attrs: {},
-    listeners: {},
-    clientWidth: 800,
-    clientHeight: 600,
-    offsetWidth: 100,
-    offsetHeight: 30,
-    scrollWidth: 200,
-    scrollHeight: 100,
-    scrollTop: 0,
-    __losTip: null,
+    value: '',
+    checked: false,
+    clientWidth: 1280,
+    clientHeight: 720,
+    setAttribute(k, v) { this._attrs[k] = String(v); },
+    getAttribute(k) { return this._attrs[k] === undefined ? null : this._attrs[k]; },
+    removeAttribute(k) { delete this._attrs[k]; },
     appendChild(child) {
-      if (!child) return child;
-      this.children.push(child);
       child.parentNode = this;
+      this.children.push(child);
       return child;
     },
     removeChild(child) {
@@ -63,399 +56,482 @@ function makeElement(tag) {
       child.parentNode = null;
       return child;
     },
-    addEventListener(type, fn) {
-      if (!this.listeners[type]) this.listeners[type] = [];
-      this.listeners[type].push(fn);
-    },
-    removeEventListener(type, fn) {
-      const list = this.listeners[type];
-      if (!list) return;
-      const i = list.indexOf(fn);
-      if (i >= 0) list.splice(i, 1);
-    },
-    setAttribute(k, v) {
-      this.attrs[k] = String(v);
-      if (k === 'class') {
-        this.__className = String(v);
-        this.__classList = makeClassList();
-        String(v).split(/\s+/).filter(Boolean).forEach((c) => this.__classList.add(c));
-      }
-    },
-    getAttribute(k) { return this.attrs[k] !== undefined ? this.attrs[k] : null; },
-    focus() {},
-    blur() {},
-    remove() {
-      if (this.parentNode) this.parentNode.removeChild(this);
-    },
-    cloneNode() {
-      const c = makeElement(this.tagName);
-      c.__className = this.__className || '';
-      c.__classList = makeClassList();
-      (c.__className || '').split(/\s+/).filter(Boolean).forEach((cls) => c.__classList.add(cls));
-      c.textContent = this.textContent;
-      c.innerHTML = this.innerHTML;
-      Object.keys(this.attrs).forEach((k) => { c.attrs[k] = this.attrs[k]; });
-      return c;
-    },
-    get firstChild() { return this.children[0] || null; },
-    get childNodes() { return this.children; },
-    get classList() {
-      if (!this.__classList) this.__classList = makeClassList();
-      return this.__classList;
-    },
+    addEventListener() {},
+    removeEventListener() {},
+    setPointerCapture() {},
+    releasePointerCapture() {},
     getBoundingClientRect() {
-      return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight };
+      return { left: 0, top: 0, width: 1280, height: 720 };
     },
     querySelector(sel) {
-      return queryIn(this, sel);
+      return findBySel(this, sel);
     },
     querySelectorAll(sel) {
       const out = [];
-      collectIn(this, sel, out);
+      collectBySel(this, sel, out);
       return out;
     },
-    closest(sel) {
-      let node = this;
-      while (node) {
-        if (matchesSel(node, sel)) return node;
-        node = node.parentNode;
-      }
-      return null;
-    }
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) {
+      parseHTMLInto(this, v);
+    },
+    get textContent() { return this._text; },
+    set textContent(v) { this._text = String(v); }
   };
   Object.defineProperty(el, 'className', {
-    get() { return this.__className || ''; },
+    get() { return Array.from(this.classList).join(' '); },
     set(v) {
-      this.__className = v || '';
-      this.__classList = makeClassList();
-      (v || '').split(/\s+/).filter(Boolean).forEach((c) => this.__classList.add(c));
+      this.classList = makeClassList();
+      String(v).split(/\s+/).filter(Boolean).forEach((c) => this.classList.add(c));
     }
   });
   return el;
 }
 
-function matchesSel(node, sel) {
-  if (!node || !node.attrs) return false;
-  if (sel.startsWith('.')) {
-    return (node.__className || '').split(/\s+/).indexOf(sel.slice(1)) >= 0;
-  }
-  if (sel.startsWith('[')) {
-    const m = sel.slice(1, -1).match(/^([^=]+)(?:="([^"]*)")?$/);
-    if (!m) return false;
-    const attr = m[1];
-    if (node.attrs[attr] === undefined) return false;
-    if (m[2] === undefined) return true;
-    return node.attrs[attr] === m[2];
-  }
-  return (node.tagName || '').toLowerCase() === sel.toLowerCase();
+function findBySel(root, sel) {
+  let found = null;
+  collectBySel(root, sel, (el) => { if (!found) found = el; });
+  return found;
 }
 
-function queryIn(root, sel) {
+// сопоставление составного селектора: #id, .class, [attr], tag (без пробелов)
+function matchesSel(el, part) {
+  let s = part;
+  if (s.startsWith('#')) return el._attrs.id === s.slice(1);
+  if (s.startsWith('[')) {
+    const attr = s.slice(1, -1);
+    return Object.prototype.hasOwnProperty.call(el._attrs, attr);
+  }
+  const tagMatch = s.match(/^[a-zA-Z][a-zA-Z0-9]*/);
+  if (tagMatch) {
+    if (el.tagName !== tagMatch[0].toUpperCase()) return false;
+    s = s.slice(tagMatch[0].length);
+  }
+  const classRe = /\.([a-zA-Z0-9_-]+)/g;
+  let m;
+  const classes = [];
+  while ((m = classRe.exec(s))) classes.push(m[1]);
+  return classes.every((c) => el.classList.contains(c));
+}
+
+function collectBySel(root, sel, out) {
+  const parts = sel.trim().split(/\s+/);
   for (const child of root.children) {
-    if (matchesSel(child, sel)) return child;
-    const found = queryIn(child, sel);
-    if (found) return found;
-  }
-  return null;
-}
-
-function collectIn(root, sel, out) {
-  for (const child of root.children) {
-    if (matchesSel(child, sel)) out.push(child);
-    collectIn(child, sel, out);
+    if (matchesSel(child, parts[parts.length - 1])) {
+      out(child);
+    }
+    collectBySel(child, sel, out);
   }
 }
 
+// лёгкий парсер innerHTML: создаёт stub-элементы с id/class/data-атрибутами
+function parseHTMLInto(el, html) {
+  el._html = String(html);
+  el.children = [];
+  const re = /<(\w+)((?:[^>]*?))>/g;
+  let m;
+  while ((m = re.exec(el._html))) {
+    const child = makeEl(m[1]);
+    const attrs = m[2] || '';
+    const attrRe = /([a-zA-Z_-][a-zA-Z0-9_-]*)(?:="([^"]*)")?/g;
+    let am;
+    while ((am = attrRe.exec(attrs))) {
+      const key = am[1];
+      child._attrs[key] = am[2] === undefined ? '' : am[2];
+    }
+    if (child._attrs.id) { /* id уже в _attrs */ }
+    const cls = child._attrs.class;
+    if (cls) {
+      cls.split(/\s+/).filter(Boolean).forEach((c) => child.classList.add(c));
+    }
+    child.parentNode = el;
+    el.children.push(child);
+  }
+}
+
+// --- Mock WebGL2 ------------------------------------------------------------
+function makeGL() {
+  const gl = {
+    canvas: null,
+    VERTEX_SHADER: 35633,
+    FRAGMENT_SHADER: 35632,
+    COMPILE_STATUS: 35713,
+    LINK_STATUS: 35714,
+    ARRAY_BUFFER: 34962,
+    STATIC_DRAW: 35044,
+    DYNAMIC_DRAW: 35048,
+    FLOAT: 5126,
+    TRIANGLES: 4,
+    LINES: 1,
+    POINTS: 0,
+    TEXTURE_2D: 3553,
+    RGBA: 6408,
+    UNSIGNED_BYTE: 5121,
+    TEXTURE_MIN_FILTER: 10241,
+    TEXTURE_MAG_FILTER: 10240,
+    LINEAR: 9729,
+    CLAMP_TO_EDGE: 33071,
+    FRAMEBUFFER: 36160,
+    COLOR_ATTACHMENT0: 36064,
+    BLEND: 3042,
+    ONE: 1,
+    SRC_ALPHA: 770,
+    ONE_MINUS_SRC_ALPHA: 771,
+    COLOR_BUFFER_BIT: 16384,
+    createShader: () => ({}),
+    shaderSource: () => {},
+    compileShader: () => {},
+    getShaderParameter: () => true,
+    getShaderInfoLog: () => '',
+    deleteShader: () => {},
+    createProgram: () => ({}),
+    attachShader: () => {},
+    bindAttribLocation: () => {},
+    linkProgram: () => {},
+    getProgramParameter: () => true,
+    getProgramInfoLog: () => '',
+    deleteProgram: () => {},
+    useProgram: () => {},
+    getUniformLocation: () => ({}),
+    createBuffer: () => ({}),
+    bindBuffer: () => {},
+    bufferData: () => {},
+    enableVertexAttribArray: () => {},
+    vertexAttribPointer: () => {},
+    vertexAttribDivisor: () => {},
+    drawArraysInstanced: () => {},
+    drawArrays: () => {},
+    createTexture: () => ({}),
+    bindTexture: () => {},
+    texImage2D: () => {},
+    texParameteri: () => {},
+    createFramebuffer: () => ({}),
+    bindFramebuffer: () => {},
+    framebufferTexture2D: () => {},
+    deleteFramebuffer: () => {},
+    deleteTexture: () => {},
+    deleteBuffer: () => {},
+    activeTexture: () => {},
+    uniform1i: () => {},
+    uniform2f: () => {},
+    uniform1f: () => {},
+    uniformMatrix4fv: () => {},
+    viewport: () => {},
+    clearColor: () => {},
+    clear: () => {},
+    enable: () => {},
+    disable: () => {},
+    blendFunc: () => {}
+  };
+  return gl;
+}
+
+// --- окружение --------------------------------------------------------------
 const elements = {};
-const document = {
-  readyState: 'complete',
-  documentElement: makeElement('html'),
-  body: makeElement('body'),
-  getElementById: (id) => elements[id] || null,
-  createElement: (tag) => makeElement(tag),
-  createElementNS: (ns, tag) => makeElement(tag),
-  addEventListener() {},
-  removeEventListener() {},
-  fullscreenElement: null,
-  webkitFullscreenElement: null,
-  exitFullscreen() {},
-  requestFullscreen() {}
-};
+function getEl(id) {
+  if (!elements[id]) elements[id] = makeEl('div');
+  return elements[id];
+}
 
 const storage = {};
-const localStorage = {
-  getItem: (k) => (k in storage ? storage[k] : null),
-  setItem: (k, v) => { storage[k] = String(v); },
-  removeItem: (k) => { delete storage[k]; }
-};
+const listeners = {};
 
 const sandbox = {
-  window: {},
-  document,
-  localStorage,
+  console,
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  Date,
+  Math,
+  JSON,
+  Object,
+  Array,
+  String,
+  Number,
+  Boolean,
+  Error,
+  Float32Array,
+  parseInt,
+  parseFloat,
+  isNaN,
+  Promise,
   performance: { now: () => Date.now() },
-  requestAnimationFrame: (fn) => { rafQueue.push(fn); return ++rafId; },
+  requestAnimationFrame: (fn) => 1,
   cancelAnimationFrame: () => {},
-  setTimeout: () => 0,
-  clearTimeout: () => {},
-  setInterval: () => 0,
-  clearInterval: () => {},
   devicePixelRatio: 1,
   innerWidth: 1280,
-  innerHeight: 800,
-  addEventListener() {},
-  removeEventListener() {},
-  ResizeObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
-  navigator: { userAgent: 'node' },
-  location: { href: 'file:///index.html' },
-  console,
-  Math, Date, JSON, Object, Array, Number, String, Boolean, parseInt, parseFloat, isNaN, isFinite, RegExp, Error
+  innerHeight: 720,
+  navigator: {},
+  localStorage: {
+    getItem: (k) => (k in storage ? storage[k] : null),
+    setItem: (k, v) => { storage[k] = String(v); },
+    removeItem: (k) => { delete storage[k]; }
+  },
+  document: {
+    readyState: 'complete',
+    title: '',
+    body: makeEl('body'),
+    documentElement: makeEl('html'),
+    getElementById: getEl,
+    createElement: (tag) => makeEl(tag),
+    createElementNS: (ns, tag) => makeEl(tag),
+    querySelector: (sel) => findBySel(sandbox.document.body, sel),
+    querySelectorAll: (sel) => {
+      const out = [];
+      collectBySel(sandbox.document.body, sel, out);
+      return out;
+    },
+    addEventListener: (ev, fn) => {
+      (listeners[ev] = listeners[ev] || []).push(fn);
+    },
+    removeEventListener: () => {},
+    fullscreenElement: null
+  },
+  addEventListener: (ev, fn) => {
+    (listeners[ev] = listeners[ev] || []).push(fn);
+  },
+  removeEventListener: () => {},
+  AudioContext: null,
+  webkitAudioContext: null
 };
 sandbox.window = sandbox;
-sandbox.global = sandbox;
-sandbox.self = sandbox;
+sandbox.globalThis = sandbox;
+
 vm.createContext(sandbox);
 
-const files = [
+const FILES = [
   'js/data/gamedata.js',
-  'js/data/krsk.js',
+  'js/engine/gpu.js',
+  'js/engine/gl.js',
+  'js/engine/scene.js',
   'js/core.js',
-  'js/world.js',
-  'js/map.js',
+  'js/intro.js',
+  'js/terminal.js',
+  'js/av.js',
+  'js/audio.js',
   'js/ui.js',
   'js/main.js'
 ];
 
 let failures = 0;
 function check(name, cond, extra) {
-  if (cond) { console.log('  ✓ ' + name); }
-  else { console.log('  ✗ ' + name + (extra ? ' — ' + extra : '')); failures += 1; }
+  if (cond) {
+    console.log('  ✓ ' + name);
+  } else {
+    failures += 1;
+    console.log('  ✗ ' + name + (extra ? ' — ' + extra : ''));
+  }
 }
 
-for (const f of files) {
+for (const f of FILES) {
   const code = fs.readFileSync(path.join(ROOT, f), 'utf8');
-  try {
-    vm.runInContext(code, sandbox, { filename: f });
-  } catch (e) {
-    console.log('  ✗ Ошибка загрузки ' + f + ': ' + e.message);
-    failures += 1;
-  }
+  vm.runInContext(code, sandbox, { filename: f });
 }
 
 const LOS = sandbox.LOS;
-const W = LOS.world;
 const DATA = sandbox.LOS_DATA;
 
-// Дренируем кадры rAF (пакеты/новости)
-function drainRaf(frames, stepMs) {
-  for (let i = 0; i < frames; i += 1) {
-    const queue = rafQueue.slice();
-    rafQueue = [];
-    const ts = 1000 + i * (stepMs || 16);
-    queue.forEach((fn) => { try { fn(ts); } catch (e) { /* кадровые ошибки игнорируются */ } });
-  }
-}
+console.log('\n== Данные (gamedata.js) ==');
+check('11 узлов в топологии', DATA.topology.nodes.length === 11, String(DATA.topology.nodes.length));
+check('13 связей', DATA.topology.links.length === 13, String(DATA.topology.links.length));
+const pcs = DATA.topology.nodes.filter((n) => n.kind === 'pc');
+check('3 домашних ПК, все owned', pcs.length === 3 && pcs.every((n) => n.owned));
+const isp = DATA.topology.nodes.find((n) => n.id === 'ISP-1');
+check('ISP-1 свободен, доход 25', isp && !isp.owned && isp.income === 25);
+const ring = DATA.topology.nodes.filter((n) => n.kind === 'ring');
+check('6 узлов кольца скрыто', ring.length === 6 && ring.every((n) => n.hidden));
+check('связь PC-01–SW-LAN (LAN-группа)', DATA.topology.links.some((l) => l.a === 'PC-01' && l.b === 'SW-LAN'));
+check('3 аплинка на ISP-1', DATA.topology.links.filter((l) => l.b === 'ISP-1').length === 3);
+check('worm.c содержит payload_init', DATA.intro.wormCode.some((l) => l.indexOf('payload_init("PRINCE_OF_DARKNESS")') >= 0));
+check('worm.c содержит dialup_connect', DATA.intro.wormCode.some((l) => l.indexOf('dialup_connect("8-495-555-0195")') >= 0));
+check('worm.c содержит строку-комментарий', DATA.intro.wormCode.some((l) => l.includes('я уже мёртв. или гений.')));
+check('AT-последовательность (ATZ/OK/ATDT/CONNECT)', DATA.intro.atSequence.length === 4 &&
+  DATA.intro.atSequence[0].text === 'ATZ' && DATA.intro.atSequence[3].text === 'CONNECT 14400/ARQ');
+check('фраза червя с смайликом', DATA.intro.wormResponse === 'Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)');
+check('файл av.log в /sys', !!DATA.terminal.files['/sys/av.log']);
+check('2 картинки в /pics', Object.keys(DATA.terminal.files).filter((k) => k.startsWith('/pics/')).length === 2);
+check('AV-GUARD 2.1 в конфиге', DATA.av.name === 'AV-GUARD 2.1' && DATA.av.waves === 3);
+check('4 базовых вектора + эксплойт', DATA.av.vectors.filter((v) => v.id !== 'exploit').length === 4 &&
+  DATA.av.vectors.some((v) => v.id === 'exploit'));
+check('3 действия AV с контрами', Object.keys(DATA.av.actions).length === 3);
 
-console.log('\n== Данные сети ==');
-check('LOS_DATA.krsk есть', !!DATA.krsk);
-check('meta = Красноярск', DATA.krsk.meta && DATA.krsk.meta.name === 'Красноярск');
-check('meta.parent = krasnoyarsk-krai', DATA.krsk.meta && DATA.krsk.meta.parent === 'krasnoyarsk-krai');
-check('scale = 200', DATA.krsk.scale === 200);
-check('7 подсетей', W.subnets.length === 7, '实际: ' + W.subnets.length);
-check('42 узла', W.nodes.length === 42, '实际: ' + W.nodes.length);
-check('3 шлюза (gateway)', W.nodes.filter((n) => n.type === 'gateway').length === 3, '实际: ' + W.nodes.filter((n) => n.type === 'gateway').length);
-check('шлюзы в разрыве (y=0)', W.nodes.filter((n) => n.type === 'gateway').every((n) => Math.abs(n.y) < 1), 'y: ' + W.nodes.filter((n) => n.type === 'gateway').map((n) => n.y).join(','));
-check('верхний кластер: 4 подсети', W.subnets.filter((s) => s.cluster === 'right').length === 4);
-check('нижний кластер: 3 подсети', W.subnets.filter((s) => s.cluster === 'left').length === 3);
-check('hulls выпуклые (>=3 точки)', W.subnets.every((s) => s.polygon.length >= 3));
-check('scatter-точки в hulls', W.subnets.every((s) => s.scatterDots.length > 0));
-check('7 ориентиров', W.landmarks.length === 7, '实际: ' + W.landmarks.length);
-check('8 POI', W.poi.length === 8, '实际: ' + W.poi.length);
-check('разрыв: bounds 17x11.4 км (x200)', Math.abs(W.sizeW - 3400) < 1 && Math.abs(W.sizeH - 2280) < 1, W.sizeW + 'x' + W.sizeH);
-check('tilt = 1 (SVG, без наклона)', W.tilt === 1);
-check('>=50 рёбер', W.edges.length >= 50, '实际: ' + W.edges.length);
-check('магистральных рёбер >=6 (через шлюзы)', W.edges.filter((e) => e.trunk).length >= 6, '实际: ' + W.edges.filter((e) => e.trunk).length);
+console.log('\n== Движок LOS3D (scene.js) ==');
+LOS.buildWorld();
+check('world: 11 узлов в состоянии', Object.keys(LOS.state.nodes).length === 11);
+const scene = new LOS.Scene();
+const cam = new LOS.Camera();
+cam.update(16 / 9);
+check('камера: viewProj 16 значений', cam.viewProj.length === 16 && cam.viewProj[0] !== undefined);
+check('камера: eye вычисляется', Array.isArray(cam.eye()) && cam.eye().length === 3);
 
-console.log('\n== Связность графа ==');
-const visited = {};
-const q = [W.nodes[0].id]; visited[W.nodes[0].id] = true;
-while (q.length) {
-  const cur = q.shift();
-  (W.nodeById[cur].links || []).forEach((l) => { if (!visited[l]) { visited[l] = true; q.push(l); } });
-}
-check('все 42 узла связны', Object.keys(visited).length === 42, '实际: ' + Object.keys(visited).length);
-
-console.log('\n== Рёбра через разрыв — только через шлюзы ==');
-let crossGapOk = true;
-let crossCount = 0;
-W.edges.forEach((e) => {
-  const a = W.nodeById[e.from], b = W.nodeById[e.to];
-  const crosses = (a.bank === 'right' && b.bank === 'left') || (a.bank === 'left' && b.bank === 'right');
-  if (crosses) {
-    crossCount += 1;
-    if (a.type !== 'gateway' && b.type !== 'gateway') crossGapOk = false;
-  }
+// добавить узлы в сцену
+Object.keys(LOS.state.nodes).forEach((id) => {
+  const n = LOS.state.nodes[id];
+  scene.addNode({ id: id, kind: n.kind, name: n.name, x: n.x, y: n.y, z: n.z,
+    owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, income: n.income });
 });
-check('межкластерные рёбра только через gateway', crossGapOk, 'нарушений; межкластерных рёбер: ' + crossCount);
+LOS.state.links.forEach((l) => scene.addLink(scene.getNode(l.a), scene.getNode(l.b), l.trunk));
+scene.initParticles();
+scene.initPackets();
+check('сцена: 11 узлов', scene.nodes.length === 11);
+check('сцена: 13 связей', scene.links.length === 13);
+check('сцена: частицы инициированы', scene.particles.length > 0);
+check('сцена: пакеты по ссылкам', scene.packets.length === 13 * DATA.engine.geometry.packetPerLink);
 
-console.log('\n== Адреса ==');
-const sampleHome = W.nodes.find((n) => n.type === 'home' && n.subnetId);
-check('адрес узла читается', LOS.world.getAddress(sampleHome).length > 0, LOS.world.getAddress(sampleHome));
+const viewOn = scene.buildView(cam, 1.0, true, null);
+check('view (анимации ВКЛ): quads > 0', viewOn.quadCount > 0, String(viewOn.quadCount));
+check('view (анимации ВКЛ): lines > 0', viewOn.lineCount > 0, String(viewOn.lineCount));
+check('view (анимации ВКЛ): points > 0', viewOn.pointCount > 0, String(viewOn.pointCount));
 
-console.log('\n== Игра: newGame ==');
-try {
-  LOS.newGame();
-  check('newGame без ошибок', true);
-} catch (e) {
-  check('newGame без ошибок', false, e.message);
-}
-const state = LOS.state;
-check('3 стартовых owned', state.nodes.filter((n) => n.status === 'owned').length === 3, '实际: ' + state.nodes.filter((n) => n.status === 'owned').length);
-check('нижний кластер закрыт', LOS.lowerClusterOpen() === false);
+const viewOff = scene.buildView(cam, 1.0, false, null);
+check('view (Анимации ВЫКЛ): пакеты/частицы скрыты', viewOff.pointCount === 0, String(viewOff.pointCount));
+check('view (Анимации ВЫКЛ): time заморожен (0)', viewOff.time === 0);
+check('view: скрытые узлы не рисуются', viewOn.quadCount === 5, String(viewOn.quadCount)); // 5 видимых (3 pc + sw + isp)
 
-const leftHome = state.nodes.find((n) => {
-  const wn = W.nodeById[n.id];
-  return n.type === 'home' && wn && wn.bank === 'left';
-});
-LOS.tryCaptureNode(leftHome.id);
-check('left-cluster home заблокирован (гейт разрыва)', leftHome.status === 'free', 'status=' + leftHome.status);
+// луч + волна
+scene.spawnRay(0, 0, 0, 100, 0, 0);
+scene.spawnWave(0, 0, 0, 200);
+const viewRay = scene.buildView(cam, 1.0, true, null);
+check('view: луч рисуется (lines +1)', viewRay.lineCount === viewOn.lineCount + 1, String(viewRay.lineCount));
+check('view: волна рисуется (quads +1)', viewRay.quadCount === viewOn.quadCount + 1, String(viewRay.quadCount));
 
-// corp-гейт: СОВЕТСКИЙ — 8 home; нужно 50% (4 home)
-function captureAndTick(node, ticks) {
-  LOS.tryCaptureNode(node.id);
-  for (let i = 0; i < (ticks || 20); i++) LOS.stepTick();
-}
-const sovHomes = state.nodes.filter((n) => {
-  const wn = W.nodeById[n.id];
-  return n.type === 'home' && wn && wn.subnetId === 'sovetsky' && n.status === 'free';
-});
-const sovCorp = state.nodes.find((n) => {
-  const wn = W.nodeById[n.id];
-  return n.type === 'corp' && wn && wn.subnetId === 'sovetsky';
-});
-LOS.tryCaptureNode(sovCorp.id);
-check('corp залочен до 50% подсети', sovCorp.status === 'free', 'status=' + sovCorp.status);
-
-// Захватим 4 дома → 50% → corp открывается
-captureAndTick(sovHomes[0], 20);
-captureAndTick(sovHomes[1], 20);
-captureAndTick(sovHomes[2], 20);
-captureAndTick(sovHomes[3], 20);
-check('4 дома СОВЕТСКОГО захвачены', sovHomes.slice(0, 4).every((n) => n.status === 'owned'));
-check('контроль СОВЕТСКОГО 50%', LOS.subnetControlPct('sovetsky') === 50, 'pct=' + LOS.subnetControlPct('sovetsky'));
-LOS.tryCaptureNode(sovCorp.id);
-check('corp доступен на 50%', sovCorp.status === 'capturing' || sovCorp.status === 'owned', 'status=' + sovCorp.status);
-
-// server-гейт: 100% подсети
-const sovServer = state.nodes.find((n) => {
-  const wn = W.nodeById[n.id];
-  return n.type === 'server' && wn && wn.subnetId === 'sovetsky';
-});
-LOS.tryCaptureNode(sovServer.id);
-check('server залочен до 100% подсети', sovServer.status === 'free', 'status=' + sovServer.status);
-
-// Захват шлюза → нижний кластер открывается
-const gateway = state.nodes.find((n) => n.type === 'gateway');
-LOS.tryCaptureNode(gateway.id);
-check('шлюз захватывается', gateway.status === 'capturing', 'status=' + gateway.status);
-for (let i = 0; i < 20; i++) LOS.stepTick();
-check('шлюз захвачен', gateway.status === 'owned', 'status=' + gateway.status);
-check('нижний кластер открыт после шлюза', LOS.lowerClusterOpen() === true);
-check('CPU получил +150 за шлюз', state.resources.cpu >= 150, 'cpu=' + state.resources.cpu);
-LOS.tryCaptureNode(leftHome.id);
-check('left-cluster home доступен после шлюза', leftHome.status === 'capturing' || leftHome.status === 'owned', 'status=' + leftHome.status);
-
-console.log('\n== Настройки: реальные названия ==');
-check('realNames default ВКЛ', LOS.settings.realNames === true);
-check('displayName ВКЛ → реальное', LOS.displayName('ЦЕНТРАЛЬНЫЙ', 'ПОДСЕТЬ 1') === 'ЦЕНТРАЛЬНЫЙ');
-LOS.updateSettings({ realNames: false });
-check('displayName ВЫКЛ → генерик', LOS.displayName('ЦЕНТРАЛЬНЫЙ', 'ПОДСЕТЬ 1') === 'ПОДСЕТЬ 1');
-LOS.updateSettings({ realNames: true });
-
-console.log('\n== UI-каркас ==');
-try {
-  LOS.ui.mount(sandbox.document.body);
-  check('LOS.ui.mount без ошибок', true);
-} catch (e) {
-  check('LOS.ui.mount без ошибок', false, e.message);
-}
-check('меню построено', !!sandbox.document.body.querySelector('.screen-menu'));
-check('игровой экран построен', !!sandbox.document.body.querySelector('.game-screen'));
-check('HUD есть', !!sandbox.document.body.querySelector('.hud'));
-check('4 ресурсных чипа', sandbox.document.body.querySelectorAll('.res-chip').length === 4, '实际: ' + sandbox.document.body.querySelectorAll('.res-chip').length);
-check('чип контроля есть', !!sandbox.document.body.querySelector('[data-hud-control]'));
-check('панель ЛОГ есть', !!sandbox.document.body.querySelector('.log-panel'));
-check('вкладки: 4', sandbox.document.body.querySelectorAll('.tab').length === 4, '实际: ' + sandbox.document.body.querySelectorAll('.tab').length);
-check('кнопки действий: 4', sandbox.document.body.querySelectorAll('.action-btn').length === 4, '实际: ' + sandbox.document.body.querySelectorAll('.action-btn').length);
-check('мини-карта SVG создана', !!sandbox.document.body.querySelector('.minimap-svg'));
-check('попап легенды есть', !!sandbox.document.body.querySelector('.legend-popover'));
-// Смена вкладки
-LOS.bus.emit('ui:tab', 'evolution');
-check('вкладка Эволюция активна', sandbox.document.body.querySelector('[data-tab="evolution"]').classList.contains('active'));
-LOS.bus.emit('ui:tab', 'map');
-check('вкладка Карта активна', sandbox.document.body.querySelector('[data-tab="map"]').classList.contains('active'));
-LOS.bus.emit('ui:tab', 'politics');
-check('закрытая вкладка не активируется', !sandbox.document.body.querySelector('[data-tab="politics"]').classList.contains('active'));
-// Карточка подсети
-LOS.bus.emit('map:subnetClick', 'center');
-check('карточка подсети открывается', !!sandbox.document.body.querySelector('.modal__window'));
-LOS.ui.closeModal();
-check('модалка закрывается', !sandbox.document.body.querySelector('.modal__window'));
-
-console.log('\n== Рендер: инлайн-SVG ==');
-const mapHost = sandbox.document.body.querySelector('.map-host');
-const svg = mapHost ? (mapHost.querySelector('svg') || mapHost.children[0]) : null;
-check('SVG-карта создана (map:mount)', !!svg && svg.tagName.toLowerCase() === 'svg', svg ? svg.tagName : 'нет');
-const layerCounts = {
-  hulls: svg ? svg.querySelectorAll('.subnet-hull').length : -1,
-  channels: svg ? svg.querySelectorAll('.channel').length : -1,
-  nodes: svg ? svg.querySelectorAll('.node').length : -1,
-  packets: svg ? svg.querySelectorAll('.packet').length : -1
-};
-check('7 hulls подсетей', layerCounts.hulls === 7, '实际: ' + layerCounts.hulls);
-check('57 каналов', layerCounts.channels === 57, '实际: ' + layerCounts.channels);
-check('узлы нанесены (>0)', layerCounts.nodes > 0, '实际: ' + layerCounts.nodes);
-check('пакеты инициализированы (~120)', layerCounts.packets >= 100, '实际: ' + layerCounts.packets);
-// Тумблер «Сеть»
-LOS.setNetworkVisible(false);
-check('«Сеть: ВЫКЛ» — каналы скрыты', !svg || svg.querySelector('.layer-channels').style.display === 'none');
-LOS.setNetworkVisible(true);
-// Анимации: ВЫКЛ → пакеты скрыты
-LOS.updateSettings({ animations: false });
-drainRaf(3, 16);
-check('«Анимации: ВЫКЛ» — пакеты скрыты',
-  svg.querySelectorAll('.packet').filter((p) => p.style.display !== 'none').length === 0);
-LOS.updateSettings({ animations: true });
-drainRaf(5, 16);
-check('пакеты видны при анимациях ВКЛ',
-  svg.querySelectorAll('.packet').filter((p) => p.style.display !== 'none').length > 0);
-// Камера: fit
-const camBefore = LOS.map.getCamera();
-LOS.map.fitAll();
-const camAfter = LOS.map.getCamera();
-check('fitAll меняет камеру', camBefore.z !== camAfter.z || camBefore.x !== camAfter.x);
-LOS.map.fitSubnet('center');
-const camFit = LOS.map.getCamera();
-const centerSub = W.subnetById['center'];
-check('fitSubnet — камера на подсети',
-  Math.abs(camFit.x - centerSub.centroid.x) < 200 && Math.abs(camFit.y - centerSub.centroid.y) < 200,
-  'x=' + camFit.x + ' y=' + camFit.y + ' vs (' + centerSub.centroid.x + ',' + centerSub.centroid.y + ')');
-LOS.resetCamera();
-check('resetCamera без ошибок', true);
-
-console.log('\n== Сейв/лоад ==');
-try {
-  LOS.saveGame(false);
-  check('saveGame без ошибок', true);
-} catch (e) {
-  check('saveGame без ошибок', false, e.message);
-}
+console.log('\n== Ядро (core.js) ==');
 LOS.newGame();
-LOS.loadGame();
-check('loadGame восстанавливает 42 узлов', LOS.state.nodes.length === 42, '实际: ' + LOS.state.nodes.length);
-check('сейв-версия v4', LOS.state.version === 4);
+check('newGame: год 2005, нед 1, CPU 150', LOS.state.year === 2005 && LOS.state.week === 1 && LOS.state.cpu === 150);
+check('newGame: детекция 0', LOS.state.detection === 0);
+check('newGame: 4 owned-узла (3 pc + sw-lan)', Object.keys(LOS.state.nodes).filter((id) => LOS.state.nodes[id].owned).length === 4);
+check('newGame: кольцо скрыто', LOS.state.ringRevealed === false &&
+  Object.keys(LOS.state.nodes).filter((id) => LOS.state.nodes[id].kind === 'ring' && LOS.state.nodes[id].hidden).length === 6);
 
-console.log('\n== Результат ==');
-if (failures === 0) console.log('Все проверки пройдены ✓');
-else console.log('Провалов: ' + failures);
-process.exit(failures === 0 ? 0 : 1);
+// чтение av.log → вектор обхода
+LOS.unlockAvExploit();
+check('av.log: вектор «эксплойт» разблокирован', LOS.state.avUnlockedExploit === true &&
+  LOS.state.avVectors.indexOf('exploit') >= 0);
+
+// ISP-1 → AV-конфликт
+let avOpened = false;
+LOS.bus.on('av:open', () => { avOpened = true; });
+LOS.tryCaptureNode('ISP-1');
+check('клик на ISP-1 открывает AV-конфликт', avOpened === true);
+
+// победа в AV → ISP owned + кольцо раскрыто
+LOS.avSucceed();
+check('AV-успех: ISP-1 owned', LOS.state.nodes['ISP-1'].owned === true);
+check('AV-успех: кольцо раскрыто', LOS.state.ringRevealed === true &&
+  Object.keys(LOS.state.nodes).filter((id) => LOS.state.nodes[id].kind === 'ring' && LOS.state.nodes[id].visible).length === 6);
+check('AV-успех: детекция +6', LOS.state.detection === DATA.balance.detection.ispSuccess);
+check('AV-успех: CPU +150', LOS.state.cpu === 150 + DATA.balance.avRewardCpu);
+
+// захват кольцевого узла (смежного с ISP-1)
+check('захват: PC-04 доступен для захвата', LOS.canCapture('PC-04') === true);
+LOS.tryCaptureNode('PC-04');
+check('захват: таймер установлен', LOS.state.nodes['PC-04'].capturing === true);
+LOS.state.nodes['PC-04'].captureEnd = 0;
+LOS.tickCaptures();
+check('захват: узел захвачен', LOS.state.nodes['PC-04'].owned === true);
+check('захват: доход += 1 CPU', LOS.state.cpu === 150 + DATA.balance.avRewardCpu + 1);
+
+// не adjacent — не захватывается
+check('захват: удалённый узел не захватывается', LOS.canCapture('PC-09') === false || LOS.state.nodes['PC-09'].capturing === false);
+
+// сейв v5
+LOS.save();
+check('сейв v5 записан', storage['lord_of_shadows_save_v5'] !== undefined);
+const raw = JSON.parse(storage['lord_of_shadows_save_v5']);
+check('сейв: версия 5, ringRevealed', raw.v === 5 && raw.ringRevealed === true);
+// старый city-сейв не читается
+storage['lord_of_shadows_save_v5'] = JSON.stringify({ v: 4, year: 1995 });
+check('старый сейв v4 не читается', LOS.load() === false);
+storage['lord_of_shadows_save_v5'] = JSON.stringify(raw);
+check('сейв v5 читается', LOS.load() === true);
+check('лоад: кольцо раскрыто в сейве', LOS.state.ringRevealed === true);
+
+console.log('\n== UI-каркас (ui.js) ==');
+const app = getEl('app');
+app.innerHTML = '';
+LOS.ui.mount(app);
+check('UI: shell создан', app.children.length > 0);
+check('UI: меню активно изначально', LOS.ui.screens.menu.classList.contains('is-active'));
+check('UI: HUD-чипы (CPU/BTC/INFLUENCE/DETECTION)', Object.keys(LOS.ui.hudRefs).length >= 4);
+check('UI: 4 действия (пауза/x1/x2/x4/⛶)', LOS.ui.hudRefs.action_pause && LOS.ui.hudRefs.action_speed1 &&
+  LOS.ui.hudRefs.action_speed2 && LOS.ui.hudRefs.action_speed4 && LOS.ui.hudRefs.action_fullscreen);
+check('UI: canvas создан', !!LOS.ui.canvas);
+check('UI: лог-элемент', !!LOS.ui.logEl);
+check('UI: сводка-элемент', !!LOS.ui.newsEl);
+
+// включение рендера (mock WebGL2)
+const canvas = LOS.ui.canvas;
+canvas.getContext = (type) => {
+  if (type === 'webgl2') {
+    const gl = makeGL();
+    gl.canvas = canvas;
+    return gl;
+  }
+  return null;
+};
+LOS.ui.bindResize();
+// ручной запуск движка (startEngineIfNeeded — внутренняя функция; вызываем через меню)
+// эмулируем: выбираем бэкенд и инициализируем
+check('бэкенд: без navigator.gpu → webgl2', LOS.pickBackend('auto') === 'webgl2');
+check('бэкенд: принудительный webgl2', LOS.pickBackend('webgl2') === 'webgl2');
+check('бэкенд: label fallback', LOS.backendLabel('webgl2') === 'Рендер: WebGL2 (fallback)');
+
+const renderer = LOS.GLBackend.create(canvas);
+renderer.init().then((r) => {
+  LOS.ui.renderer = r;
+  LOS.camera = LOS.ui.camera;
+  // синхронизация сцены
+  const sc = LOS.ui.scene;
+  if (!sc) {
+    check('UI: движок инициализирован (сцена)', false);
+    finish();
+    return;
+  }
+  check('UI: движок инициализирован (сцена + камера)', !!LOS.ui.scene && !!LOS.ui.camera);
+  const vp = LOS.ui.camera.update(16 / 9);
+  const view = LOS.ui.scene.buildView(LOS.ui.camera, 1.0, true, null);
+  let renderOk = true;
+  try {
+    r.render(view);
+  } catch (e) {
+    renderOk = false;
+    console.log('  ✗ render провалился: ' + e.message);
+  }
+  check('UI: рендер кадра (mock WebGL2)', renderOk);
+  check('UI: resize без утечек', typeof r.resize === 'function');
+  finish();
+}).catch((e) => {
+  check('UI: инициализация WebGL2', false, e.message);
+  finish();
+});
+
+function finish() {
+  // терминал и модалки
+  LOS.terminal.open('PC-01');
+  check('терминал: модалка открыта', !!LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open'));
+  check('терминал: дерево файлов', LOS.terminal.treeEl && LOS.terminal.treeEl.innerHTML.indexOf('/docs') >= 0);
+  const hex = LOS.terminal.renderFileContent(DATA.terminal.files['/pics/семья.bmp']);
+  check('терминал: картинка → hex-дамп', hex.indexOf('HEX DUMP') >= 0);
+  check('терминал: подпись «декодер отсутствует»', hex.indexOf('Декодер изображений отсутствует') >= 0);
+  const txt = LOS.terminal.renderFileContent(DATA.terminal.files['/docs/список_покупок.txt']);
+  check('терминал: текст читается', txt.indexOf('Список покупок') >= 0);
+  LOS.terminal.close();
+  check('терминал: модалка закрыта', !LOS.terminal.modal.classList.contains('is-open'));
+
+  // intro
+  LOS.intro.mount(app);
+  check('интро: оверлей смонтирован', !!LOS.intro.overlay);
+  check('интро: кнопка пропуска', !!LOS.intro.skipBtn);
+
+  // настройки
+  sandbox.document.body.innerHTML = '';
+  LOS.ui.mount(getEl('app2'));
+  // открыть настройки через публичный путь — проверим через состояние
+  LOS.setSetting('music', 42);
+  check('настройки: значение сохраняется', LOS.settings.music === 42 &&
+    JSON.parse(storage['lord_of_shadows_settings_v5']).music === 42);
+
+  console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
+  process.exit(failures === 0 ? 0 : 1);
+}

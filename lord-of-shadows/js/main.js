@@ -1,8 +1,8 @@
 /*
- * main.js — точка входа и инициализация каркаса «Lord of Shadows.exe» (этап 1: макет).
+ * main.js — точка входа и инициализация «Lord of Shadows.exe» (прототип «Пробуждение»).
  * Подключается последним обычным <script src="js/main.js"></script>.
- * При обычном запуске (двойной клик по index.html) монтирует игру в <div id="app"></div>.
- * Также предоставляет LOS.boot(rootElement) для управляемого запуска из сборщика.
+ * При запуске двойным кликом по index.html монтирует игру в <div id="app"></div>:
+ * меню, интерфейс, движок LOS3D, вступление, терминал, AV-конфликт, звук.
  */
 (function (global) {
   'use strict';
@@ -10,7 +10,6 @@
   var DATA = global.LOS_DATA;
   var LOS = global.LOS;
 
-  // Управляемый запуск в любой DOM-контейнер (используется и автозапуском, и сборкой)
   LOS.boot = function (rootElement) {
     var mountEl = rootElement || global.document.getElementById('app');
     if (!mountEl) return false;
@@ -20,13 +19,16 @@
     LOS._mountRoot = mountEl;
     LOS.initialized = true;
 
-    // ui.js строит меню и игровой экран, подключает map.js и слушает шину LOS.bus
+    // интерфейс (меню + игровой экран + canvas + цикл)
     LOS.ui.mount(mountEl);
+    LOS.ui.bindResize();
+    // вступление монтируется в корень (оверлей поверх всего)
+    LOS.intro.mount(mountEl);
+
     LOS.bus.emit('app:ready');
     return true;
   };
 
-  // Автозапуск только для автономного index.html (где есть <div id="app">)
   function autoBoot() {
     var mountEl = global.document.getElementById('app');
     if (mountEl) LOS.boot(mountEl);
