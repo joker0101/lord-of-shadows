@@ -1,15 +1,15 @@
 /*
- * map.js — Карта в стиле Plague Inc. (Этап 4):
- * - Offscreen-город 2048² (city.js) + динамические полигоны районов, рёбра графа и пакеты.
- * - Рёбра графа рисуются всегда, когда включён тумблер «Сеть» (LOS.state.networkVisible).
- *   Базовые #1d3a4a 1.5px; owned-owned зелёные 40%; активный захват — анимированный пунктир
- *   + 3 бегущие точки-пакета (60 px/сек). Hover ребра → тултип с пропускной способностью.
- * - Захват узла: заливка здания зелёным за 1.0 сек + расходящееся кольцо 0.6 сек
- *   (при «Анимации: ВЫКЛ» — мгновенно, без кольца).
- * - L0: непрямоугольные полигоны районов, пунктир 2px #2a3a4a, зелёные точки заражения
- *   (owned × 3 scatter по seed), тусклые точки свободных узлов, подпись района и %.
- * - Клик по району на L0 (или ПКМ/dblclick по мини-карте) → карточка района.
- * - Камера: колесо ×1.15 к курсору, drag 4px, dblclick fit, сброс «⌂», мини-карта 180×140.
+ * map.js v4 — инлайн-SVG-рендер сети «Красноярск» (Этап 8: Взгляд червя).
+ * Одно <svg> с viewBox; камера через группу-трансформацию (translate+scale),
+ * y-ось перевернута (мир +y — верхний кластер наверху).
+ *
+ * Слои (порядок): фон/сетка → разрыв → hulls подсетей → каналы → пакеты →
+ * узлы → подписи.
+ *
+ * Интеракции: колесо — зум к курсору, ЛКМ-drag — панорама, dblclick — приблизить
+ * подсеть, «⌂» — сброс (LOS.resetCamera). Пакеты — детерминированный фоновый
+ * трафик по рёбрам (~120), пауза/x2/x4/«Анимации: ВЫКЛ» управляют движением.
+ * Туман-восприятие: unknown-узлы не рисуются, смежные с owned — blip, owned — полный.
  */
 (function (global) {
   'use strict';
@@ -17,1517 +17,1052 @@
   var DATA = global.LOS_DATA;
   var LOS = global.LOS;
   var M = DATA.map;
-  var C = DATA.config;
-  var BAL = DATA.balance;
+  var COL = M.colors;
   var CAM = DATA.camera;
-  var MINI = DATA.minimap;
-  var FULL = Math.PI * M.fullCircle;
 
-  var container = null;
-  var canvas = null;
-  var ctx = null;
-  var resizeObserver = null;
-
-  var viewW = 0;
-  var viewH = 0;
-  var dpr = C.dprFallback;
-
-  var hoveredNodeId = null;
-  var hoveredEdgeId = null;
-
+  var svg = null;
+  var mountEl = null;
+  var groups = {};
+  var packetEls = [];
+  var packets = [];
   var rafId = null;
-  var singleRafId = null;
-  var loopRunning = false;
-  var mountedOnce = false;
-  var lastStateTs = 0;
-  var animOriginTs = 0;
+  var lastTs = 0;
+  var drag = null;
+  var hover = { kind: null, id: null };
+  var phase = 0;
+  var destroyed = false;
 
-  // Активные эффекты захвата: [{ nodeId, buildingId, startTs }]
-  var captureEffects = [];
-
-  var dragState = null;
-  var lastClientX = 0;
-  var lastClientY = 0;
-
-  // Жизнь города (Этап 5): предвыделенные структуры, ноль аллокаций в кадре
-  var agentView = { scale: 1, ox: 0, oy: 0, x1: 0, y1: 0, x2: 0, y2: 0 };
-  var lastDrawTs = 0;
+  var cam = { x: 0, y: 0, z: 1 };
+  var dims = { w: 800, h: 600 };
+  var baseZ = 1;     // px на мировую единицу при полном фите
+  var effZ = 1;      // px на мировую единицу (baseZ * cam.z)
 
   // ---------------------------------------------------------------------------
-  // Камера и координаты (проекция 2.5D: sx = x, sy = y × tilt)
+  // PRNG (детерминированные пакеты)
   // ---------------------------------------------------------------------------
-  function tilt() { return LOS.world && LOS.world.tilt != null ? LOS.world.tilt : 1; }
-  function worldBounds() {
-    if (LOS.world) return LOS.world.bounds;
-    return { x1: 0, y1: 0, x2: DATA.world.size, y2: DATA.world.size };
-  }
-  function worldSize() { return LOS.world ? LOS.world.size : DATA.world.size; }
-  function fitScale() {
-    var b = worldBounds();
-    return Math.min(viewW / Math.max(1, (b.x2 - b.x1)), viewH / Math.max(1, (b.y2 - b.y1) * tilt()));
-  }
-  function scale() { return fitScale() * LOS.camera.z; }
-
-  function worldToScreen(wx, wy) {
-    var s = scale();
-    var t = tilt();
-    return {
-      x: viewW * C.half + (wx - LOS.camera.x) * s,
-      y: viewH * C.half + (wy - LOS.camera.y) * s * t
+  function createRng(seed) {
+    var a = seed >>> 0;
+    return function next() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
 
-  function screenToWorld(sx, sy) {
-    var s = scale();
-    var t = tilt();
+  // ---------------------------------------------------------------------------
+  // DOM-помощники
+  // ---------------------------------------------------------------------------
+  function svgEl(name, attrs) {
+    var el = global.document.createElementNS('http://www.w3.org/2000/svg', name);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (attrs[k] !== null && attrs[k] !== undefined) el.setAttribute(k, attrs[k]);
+      });
+    }
+    return el;
+  }
+
+  function clearNode(node) {
+    while (node && node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Координаты: мир (x, y) → экран; y перевернут
+  // ---------------------------------------------------------------------------
+  function w2s(wx, wy) {
     return {
-      x: LOS.camera.x + (sx - viewW * C.half) / s,
-      y: LOS.camera.y + (sy - viewH * C.half) / (s * t)
+      x: dims.w * 0.5 + (wx - cam.x) * effZ,
+      y: dims.h * 0.5 - (wy - cam.y) * effZ
     };
   }
 
-  function clampCamera() {
-    if (!viewW || !viewH) return;
-    var cam = LOS.camera;
-    cam.z = Math.max(CAM.minZ, Math.min(CAM.maxZ, cam.z));
-    var s = fitScale() * cam.z;
-    var b = worldBounds();
-    var bw = b.x2 - b.x1, bh = b.y2 - b.y1;
-    var halfW = (viewW * C.half) / s;
-    var halfH = (viewH * C.half) / (s * tilt());
-    if (halfW * 2 >= bw) cam.x = b.x1 + bw * C.half;
-    else cam.x = Math.max(b.x1 + halfW, Math.min(b.x2 - halfW, cam.x));
-    if (halfH * 2 >= bh) cam.y = b.y1 + bh * C.half;
-    else cam.y = Math.max(b.y1 + halfH, Math.min(b.y2 - halfH, cam.y));
-  }
-
-  function lodForZoom(z) {
-    if (z < CAM.lodL1From) return 'L0';
-    if (z <= CAM.lodL2From) return 'L1';
-    return 'L2';
-  }
-
-  function isMapVisible() {
-    return !!(LOS.state.screen === 'game' && LOS.state.tab === DATA.tabs[0].id);
-  }
-
-  function shouldLoop() {
-    return !!(LOS.settings.animations && isMapVisible());
-  }
-
-  function hexWithAlpha(hex, alpha) {
-    var clean = hex.replace('#', '');
-    var r = parseInt(clean.slice(0, 2), 16);
-    var g = parseInt(clean.slice(2, 4), 16);
-    var b = parseInt(clean.slice(4, 6), 16);
-    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha.toFixed(3) + ')';
-  }
-
-  function tracePolyScreen(context, poly) {
-    if (!poly || !poly.length) return;
-    var p0 = worldToScreen(poly[0][0], poly[0][1]);
-    context.beginPath();
-    context.moveTo(p0.x, p0.y);
-    for (var i = 1; i < poly.length; i += 1) {
-      var pi = worldToScreen(poly[i][0], poly[i][1]);
-      context.lineTo(pi.x, pi.y);
-    }
-    context.closePath();
-  }
-
-  function traceShape(context, type, cx, cy, scaleFactor) {
-    var geom = M.geometry[type] || M.geometry.home;
-    context.beginPath();
-    if (type === 'corp') {
-      var side = geom.size * scaleFactor;
-      context.rect(cx - side * C.half, cy - side * C.half, side, side);
-    } else if (type === 'server') {
-      var sides = geom.hexSides;
-      var radius = geom.radius * scaleFactor;
-      for (var i = 0; i < sides; i += 1) {
-        var angle = -Math.PI * C.half + (i / sides) * FULL;
-        var px = cx + Math.cos(angle) * radius;
-        var py = cy + Math.sin(angle) * radius;
-        if (i === 0) context.moveTo(px, py);
-        else context.lineTo(px, py);
-      }
-      context.closePath();
-    } else if (geom.diamond) {
-      // Diamond для bridge-relay (остров/мост)
-      var r = geom.radius * scaleFactor;
-      context.moveTo(cx, cy - r);
-      context.lineTo(cx + r, cy);
-      context.lineTo(cx, cy + r);
-      context.lineTo(cx - r, cy);
-      context.closePath();
-    } else {
-      context.arc(cx, cy, geom.radius * scaleFactor, 0, FULL);
-    }
-  }
-
-  function drawLockGlyph(context, x, y, size, color) {
-    context.save();
-    context.strokeStyle = color;
-    context.lineWidth = M.lines.lockGlyphWidth;
-    context.lineCap = 'round';
-    context.beginPath();
-    context.arc(x, y - size * 0.28, size * 0.3, Math.PI, FULL);
-    context.stroke();
-    context.beginPath();
-    context.rect(x - size * 0.42, y - size * 0.28, size * 0.84, size * 0.62);
-    context.stroke();
-    context.restore();
-  }
-
-  function buildAggregates() {
-    var world = LOS.world;
-    var nodes = LOS.state.nodes || [];
-    var districts = {};
-    var streets = {};
-    var i;
-    for (i = 0; i < world.districts.length; i += 1) districts[world.districts[i].id] = { owned: 0, total: 0 };
-    for (i = 0; i < world.streets.length; i += 1) streets[world.streets[i].id] = { owned: 0, total: 0, capturing: 0 };
-
-    for (i = 0; i < nodes.length; i += 1) {
-      var n = nodes[i];
-      if (districts[n.districtId]) {
-        districts[n.districtId].total += 1;
-        if (n.status === 'owned') districts[n.districtId].owned += 1;
-      }
-      if (streets[n.streetId]) {
-        streets[n.streetId].total += 1;
-        if (n.status === 'owned') streets[n.streetId].owned += 1;
-        if (n.status === 'capturing') streets[n.streetId].capturing += 1;
-      }
-    }
-    return { districts: districts, streets: streets };
-  }
-
-  // ---------------------------------------------------------------------------
-  // Границы районов, заливка по доле заражения, точки scatter и подписи L0
-  // ---------------------------------------------------------------------------
-  function drawDistrictOverlays(context, band, agg, control) {
-    var world = LOS.world;
-    var colors = M.colors;
-    var l0 = M.l0;
-
-    // Фоновые районы (zones kind 'district') — тинт + лёгкий контур (не в контроле)
-    for (var zdi = 0; zdi < world.zones.length; zdi += 1) {
-      var zd = world.zones[zdi];
-      if (zd.kind !== 'district') continue;
-      context.save();
-      tracePolyScreen(context, zd.polygon);
-      context.fillStyle = 'rgba(40, 48, 56, 0.10)';
-      context.fill();
-      context.strokeStyle = 'rgba(60, 74, 84, 0.55)';
-      context.lineWidth = 1;
-      context.setLineDash([4, 4]);
-      context.stroke();
-      context.setLineDash([]);
-      context.restore();
-    }
-
-    for (var di = 0; di < world.districts.length; di += 1) {
-      var d = world.districts[di];
-      var info = agg.districts[d.id] || { owned: 0, total: 1 };
-      var share = info.total ? info.owned / info.total : 0;
-      var controlled = control && control.districts && control.districts[d.id];
-
-      context.save();
-      tracePolyScreen(context, d.polygon);
-
-      // Заливка района по доле заражения: зелёный alpha 0.05..0.25 (при заражении > 0)
-      if (share > 0) {
-        var greenAlpha = colors.districtFillMinAlpha +
-          share * (colors.districtFillMaxAlpha - colors.districtFillMinAlpha);
-        context.fillStyle = hexWithAlpha(colors.owned, band === 'L0' ? greenAlpha : greenAlpha * 0.45);
-        context.fill();
-      }
-
-      // Граница района: пунктир 2px #2a3a4a; контролируемый — сплошная зелёная
-      if (controlled) {
-        context.strokeStyle = colors.districtControlledBorder;
-        context.lineWidth = l0.borderWidth;
-        context.setLineDash([]);
-      } else {
-        context.strokeStyle = colors.districtBorder;
-        context.lineWidth = l0.borderWidth;
-        context.setLineDash(l0.borderDash);
-      }
-      context.stroke();
-      context.setLineDash([]);
-      context.restore();
-    }
-
-    if (band !== 'L0') return;
-
-    // Точки заражения внутри района (owned × 3, scatter по seed) + тусклые точки свободных узлов
-    var nodes = LOS.state.nodes || [];
-    context.save();
-    for (var rdi = 0; rdi < world.districts.length; rdi += 1) {
-      var dist = world.districts[rdi];
-      var dInfo = agg.districts[dist.id] || { owned: 0 };
-      var dotCount = Math.min(dist.scatterDots.length, dInfo.owned * l0.scatterPerOwned);
-      if (dotCount > 0) {
-        context.fillStyle = colors.scatterOwned;
-        context.beginPath();
-        for (var si = 0; si < dotCount; si += 1) {
-          var spt = worldToScreen(dist.scatterDots[si][0], dist.scatterDots[si][1]);
-          context.moveTo(spt.x + l0.scatterRadius, spt.y);
-          context.arc(spt.x, spt.y, l0.scatterRadius, 0, FULL);
-        }
-        context.fill();
-      }
-    }
-
-    // Тусклые точки свободных узлов (и маркеры активных захватов)
-    context.fillStyle = colors.scatterFree;
-    context.beginPath();
-    for (var ni = 0; ni < nodes.length; ni += 1) {
-      var nd = nodes[ni];
-      if (nd.status !== 'free') continue;
-      var np = worldToScreen(nd.x, nd.y);
-      context.moveTo(np.x + l0.freeDotRadius, np.y);
-      context.arc(np.x, np.y, l0.freeDotRadius, 0, FULL);
-    }
-    context.fill();
-
-    // Подписи районов в центроиде: uppercase + процент заражения
-    var s = scale();
-    var fontPx = Math.max(l0.labelMinPx, Math.min(l0.labelMaxPx, Math.round(l0.labelWorldSize * s * 3.1)));
-    for (var li = 0; li < world.districts.length; li += 1) {
-      var dr = world.districts[li];
-      var cp = worldToScreen(dr.centroid.x, dr.centroid.y);
-      var dAgg = agg.districts[dr.id] || { owned: 0, total: 1 };
-      var pct = dAgg.total ? Math.round((dAgg.owned / dAgg.total) * C.percentBase) : 0;
-      var ctrlOk = control && control.districts && control.districts[dr.id];
-      var titleText = ctrlOk
-        ? (LOS.displayName(dr.name, dr.generic) + ' ' + M.checkGlyph)
-        : LOS.displayName(dr.name, dr.generic);
-
-      context.font = M.labelStyle.fontWeight + ' ' + fontPx + 'px ' + M.fontFamily;
-      context.textAlign = M.labelStyle.centerAlign;
-      context.textBaseline = M.labelStyle.baseline;
-      context.lineJoin = 'round';
-      context.strokeStyle = colors.districtLabelHalo;
-      context.lineWidth = 4;
-      context.strokeText(titleText, cp.x, cp.y - 4);
-      context.fillStyle = ctrlOk ? colors.owned : colors.districtLabel;
-      context.fillText(titleText, cp.x, cp.y - 4);
-
-      // Процент заражения под именем района
-      var pctText = pct + M.shareSuffix;
-      context.font = M.labelStyle.fontWeight + ' ' + l0.shareFontSize + 'px ' + M.fontFamily;
-      var tw = context.measureText(pctText).width;
-      var bw = tw + l0.sharePadX * 2;
-      var bh = l0.shareFontSize + l0.sharePadY * 2;
-      var py = cp.y + l0.shareOffsetY;
-      context.fillStyle = colors.districtShareBack;
-      context.fillRect(cp.x - bw * C.half, py - bh * C.half, bw, bh);
-      context.strokeStyle = ctrlOk ? colors.districtControlledBorder : colors.districtBorder;
-      context.lineWidth = 1;
-      context.strokeRect(cp.x - bw * C.half, py - bh * C.half, bw, bh);
-      context.fillStyle = ctrlOk ? colors.owned : colors.districtShareText;
-      context.fillText(pctText, cp.x, py);
-    }
-    context.restore();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Рёбра графа и пакеты распространения (аналог маршрутов Plague Inc.)
-  // ---------------------------------------------------------------------------
-  function drawEdgesAndPackets(context, nodeById, animActive, nowMs) {
-    if (!LOS.state.networkVisible) return;
-
-    var world = LOS.world;
-    var edges = world.edges || [];
-    var colors = M.colors;
-    var ec = M.edge;
-
-    var baseBatch = [];
-    var ownedBatch = [];
-    var hoverEdge = null;
-    var i;
-
-    for (i = 0; i < edges.length; i += 1) {
-      var e = edges[i];
-      var a = nodeById[e.from];
-      var b = nodeById[e.to];
-      if (!a || !b) continue;
-      var pa = worldToScreen(a.x, a.y);
-      var pb = worldToScreen(b.x, b.y);
-      // Culling по viewport
-      if (Math.max(pa.x, pb.x) < -20 || Math.min(pa.x, pb.x) > viewW + 20 ||
-          Math.max(pa.y, pb.y) < -20 || Math.min(pa.y, pb.y) > viewH + 20) {
-        continue;
-      }
-      if (e.id === hoveredEdgeId) {
-        hoverEdge = { e: e, pa: pa, pb: pb };
-      } else if (a.status === 'owned' && b.status === 'owned') {
-        ownedBatch.push(pa, pb);
-      } else {
-        baseBatch.push(pa, pb);
-      }
-    }
-
-    context.save();
-    context.lineCap = 'round';
-
-    // 1. Базовые рёбра #1d3a4a 1.5px (одним батчем)
-    if (baseBatch.length) {
-      context.strokeStyle = colors.edgeBase;
-      context.lineWidth = ec.baseWidth;
-      context.beginPath();
-      for (i = 0; i < baseBatch.length; i += 2) {
-        context.moveTo(baseBatch[i].x, baseBatch[i].y);
-        context.lineTo(baseBatch[i + 1].x, baseBatch[i + 1].y);
-      }
-      context.stroke();
-    }
-
-    // 2. Owned–Owned рёбра (зелёные 40% alpha)
-    if (ownedBatch.length) {
-      context.strokeStyle = colors.edgeOwned;
-      context.lineWidth = ec.ownedWidth;
-      context.beginPath();
-      for (i = 0; i < ownedBatch.length; i += 2) {
-        context.moveTo(ownedBatch[i].x, ownedBatch[i].y);
-        context.lineTo(ownedBatch[i + 1].x, ownedBatch[i + 1].y);
-      }
-      context.stroke();
-    }
-
-    // 3. Ребро при hover
-    if (hoverEdge) {
-      context.strokeStyle = colors.edgeHover;
-      context.lineWidth = ec.hoverWidth;
-      context.beginPath();
-      context.moveTo(hoverEdge.pa.x, hoverEdge.pa.y);
-      context.lineTo(hoverEdge.pb.x, hoverEdge.pb.y);
-      context.stroke();
-    }
-
-    // 4. Активные захваты: анимированный пунктир + 3 точки-пакета от источника к цели
-    var nodes = LOS.state.nodes || [];
-    var elapsedSec = (nowMs - animOriginTs) / C.msPerSecond;
-    for (i = 0; i < nodes.length; i += 1) {
-      var target = nodes[i];
-      if (target.status !== 'capturing') continue;
-      var src = target.captureSourceId ? nodeById[target.captureSourceId] : null;
-      if (!src) continue;
-      var ps = worldToScreen(src.x, src.y);
-      var pt = worldToScreen(target.x, target.y);
-      var dx = pt.x - ps.x;
-      var dy = pt.y - ps.y;
-      var len = Math.sqrt(dx * dx + dy * dy) || 1;
-
-      context.save();
-      context.strokeStyle = colors.edgeCapturing;
-      context.lineWidth = ec.capturingWidth;
-      context.setLineDash(ec.dashPattern);
-      context.lineDashOffset = animActive ? -(elapsedSec * ec.dashSpeedPxPerSec) : 0;
-      context.beginPath();
-      context.moveTo(ps.x, ps.y);
-      context.lineTo(pt.x, pt.y);
-      context.stroke();
-      context.setLineDash([]);
-
-      // 3 точки-пакета (скорость 60 px/сек по экрану)
-      var count = ec.packetCount;
-      var cycle = Math.max(40, len);
-      for (var k = 0; k < count; k += 1) {
-        var frac = animActive
-          ? (((elapsedSec * ec.packetSpeedScreenPx) / cycle) + k / count) % 1
-          : (k + 0.5) / count;
-        var px = ps.x + dx * frac;
-        var py = ps.y + dy * frac;
-
-        context.fillStyle = colors.packetGlow;
-        context.beginPath();
-        context.arc(px, py, ec.packetGlowRadius, 0, FULL);
-        context.fill();
-
-        context.fillStyle = colors.packetFill;
-        context.beginPath();
-        context.arc(px, py, ec.packetRadius, 0, FULL);
-        context.fill();
-
-        context.fillStyle = colors.packetCore;
-        context.beginPath();
-        context.arc(px, py, ec.packetRadius * 0.45, 0, FULL);
-        context.fill();
-      }
-      context.restore();
-    }
-
-    context.restore();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Подсветка контролируемых улиц и подписи улиц вдоль дороги под её углом (L1/L2)
-  // ---------------------------------------------------------------------------
-  function drawStreetLabelsAndGlow(context, agg, control) {
-    var world = LOS.world;
-    var colors = M.colors;
-    var sl = M.streetLabel;
-    var s = scale();
-
-    context.save();
-    for (var i = 0; i < world.streets.length; i += 1) {
-      var st = world.streets[i];
-      if (!st.points || st.points.length < 2) continue;
-      var p0 = st.points[0], pn = st.points[st.points.length - 1];
-      var a = worldToScreen(p0[0], p0[1]);
-      var b = worldToScreen(pn[0], pn[1]);
-      if (Math.max(a.x, b.x) < -60 || Math.min(a.x, b.x) > viewW + 60) continue;
-      if (Math.max(a.y, b.y) < -60 || Math.min(a.y, b.y) > viewH + 60) continue;
-
-      var controlled = control && control.streets && control.streets[st.id];
-      var info = agg.streets[st.id] || { capturing: 0 };
-
-      if (controlled || info.capturing > 0) {
-        context.strokeStyle = controlled ? colors.streetControlledGlow : colors.streetCapturing;
-        context.lineWidth = controlled ? Math.max(8, 18 * s) : Math.max(3, 8 * s);
-        context.lineCap = 'round';
-        context.beginPath();
-        context.moveTo(a.x, a.y);
-        context.lineTo(b.x, b.y);
-        context.stroke();
-      }
-
-      // Подпись улицы вдоль дороги под её углом, 11px, только L1/L2
-      var mx = (a.x + b.x) * C.half;
-      var my = (a.y + b.y) * C.half;
-      context.save();
-      context.translate(mx, my);
-      context.rotate((st.angleDeg || 0) * Math.PI / 180);
-      context.font = M.labelStyle.fontWeight + ' ' + sl.fontSize + 'px ' + M.fontFamily;
-      context.textAlign = M.labelStyle.centerAlign;
-      context.textBaseline = M.labelStyle.baseline;
-      context.lineJoin = 'round';
-      context.strokeStyle = colors.streetLabelHalo;
-      context.lineWidth = 3;
-      var streetLabelText = LOS.displayName(st.displayName, st.displayNameGeneric);
-      context.strokeText(streetLabelText, 0, -32);
-      context.fillStyle = controlled ? colors.owned : colors.streetLabel;
-      context.fillText(streetLabelText, 0, -32);
-      context.restore();
-    }
-    context.restore();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Здания узлов: заливка при захвате (плавно 1.0 сек при анимациях) и контуры
-  // ---------------------------------------------------------------------------
-  function getCaptureFillRatio(nodeId, animActive, nowMs) {
-    if (!animActive) return 1;
-    for (var i = 0; i < captureEffects.length; i += 1) {
-      if (captureEffects[i].nodeId === nodeId) {
-        return Math.min(1, (nowMs - captureEffects[i].startTs) / M.captureAnim.fillMs);
-      }
-    }
-    return 1;
-  }
-
-  function drawNodeBuildings(context, nodeById, animActive, nowMs) {
-    var world = LOS.world;
-    var colors = M.colors;
-    var s = scale();
-    var nodes = LOS.state.nodes || [];
-
-    context.save();
-    for (var i = 0; i < nodes.length; i += 1) {
-      var node = nodes[i];
-      var b = world.buildingById[node.buildingId];
-      if (!b) continue;
-      var p = worldToScreen(b.x, b.y);
-      var w = b.w * s;
-      var h = b.h * s * tilt();
-      if (p.x + w < -20 || p.y + h < -20 || p.x > viewW + 20 || p.y > viewH + 20) continue;
-
-      var gate = LOS.getNodeGate(node);
-      if (node.status === 'owned') {
-        var fillAlpha = 0.36 * getCaptureFillRatio(node.id, animActive, nowMs);
-        context.fillStyle = hexWithAlpha(colors.owned, fillAlpha);
-        context.fillRect(p.x, p.y, w, h);
-        context.strokeStyle = colors.buildingOwnedStroke;
-        context.lineWidth = M.lines.outlineWidth;
-        context.strokeRect(p.x, p.y, w, h);
-      } else if (node.status === 'capturing') {
-        context.strokeStyle = colors.buildingCapturingStroke;
-        context.lineWidth = M.lines.outlineWidth;
-        context.strokeRect(p.x, p.y, w, h);
-      } else {
-        context.strokeStyle = gate.locked ? colors.buildingLockedStroke : colors.buildingIdleStroke;
-        context.lineWidth = 1.4;
-        context.strokeRect(p.x, p.y, w, h);
-      }
-    }
-    context.restore();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Ориентиры и POI-атмосфера (подписи)
-  // ---------------------------------------------------------------------------
-  function drawLandmarksAndPoi(context, band) {
-    var world = LOS.world;
-    var showPoi = band === 'L2';
-    var s = scale();
-    var real = LOS.useRealNames();
-
-    function dot(x, y, r, color, label, dim) {
-      if (x < -40 || x > viewW + 40 || y < -40 || y > viewH + 40) return;
-      context.save();
-      context.fillStyle = color;
-      context.beginPath();
-      context.arc(x, y, r, 0, FULL);
-      context.fill();
-      if (label) {
-        context.font = M.labelStyle.fontWeight + ' ' + M.landmark.fontSize + 'px ' + M.fontFamily;
-        context.textAlign = M.labelStyle.leftAlign;
-        context.textBaseline = M.labelStyle.baseline;
-        context.lineJoin = 'round';
-        context.strokeStyle = dim ? M.colors.labelHalo : M.colors.landmarkHalo;
-        context.lineWidth = 3;
-        context.strokeText(label, x + r + 3, y);
-        context.fillStyle = dim ? M.colors.landmarkDim : M.colors.landmark;
-        context.fillText(label, x + r + 3, y);
-      }
-      context.restore();
-    }
-
-    // Ориентиры (иконки-точки + подпись на L1/L2)
-    if (band !== 'L0') {
-      var lms = world.landmarks || [];
-      for (var i = 0; i < lms.length; i += 1) {
-        var lm = lms[i];
-        var p = worldToScreen(lm.x, lm.y);
-        dot(p.x, p.y, M.landmark.radius, M.colors.landmark, LOS.displayName(lm.name, lm.generic), false);
-      }
-    }
-    // POI-атмосфера (--dim, только L2)
-    if (showPoi) {
-      var pois = world.poi || [];
-      for (var j = 0; j < pois.length; j += 1) {
-        var poi = pois[j];
-        var pp = worldToScreen(poi.x, poi.y);
-        dot(pp.x, pp.y, M.landmark.poiRadius, M.colors.landmarkDim, LOS.displayName(poi.name, poi.generic), true);
-      }
-    }
-  }
-
-  // Расходящся кольца 0.6 сек при завершении захвата (только при анимациях ВКЛ)
-  function drawCaptureRings(context, nodeById, animActive, nowMs) {
-    if (!animActive || !captureEffects.length) return;
-    var ca = M.captureAnim;
-    var stillAlive = [];
-    for (var i = 0; i < captureEffects.length; i += 1) {
-      var ef = captureEffects[i];
-      var elapsed = nowMs - ef.startTs;
-      if (elapsed < ca.fillMs) stillAlive.push(ef);
-      if (elapsed >= 0 && elapsed < ca.ringMs) {
-        var node = nodeById[ef.nodeId];
-        if (!node) continue;
-        var pos = worldToScreen(node.x, node.y);
-        var t = elapsed / ca.ringMs;
-        var r = 6 + t * ca.ringMaxRadius;
-        context.save();
-        context.strokeStyle = hexWithAlpha(M.colors.owned, (1 - t) * 0.9);
-        context.lineWidth = ca.ringWidth * (1 - t * 0.5);
-        context.beginPath();
-        context.arc(pos.x, pos.y, r, 0, FULL);
-        context.stroke();
-        context.restore();
-      }
-    }
-    captureEffects = stillAlive;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Узлы (L1 и L2) с culling по viewport
-  // ---------------------------------------------------------------------------
-  function drawNodes(context, band, nodeById, animActive, nowMs) {
-    var nodes = LOS.state.nodes || [];
-    var colors = M.colors;
-    var showLabels = band === 'L2';
-    var tickInterval = BAL.tickMs / (LOS.state.speed || 1);
-    var elapsedSinceTick = (animActive && !LOS.state.paused && lastStateTs > 0)
-      ? Math.max(0, Math.min(tickInterval, nowMs - lastStateTs))
-      : 0;
-    var labelFont = M.labelStyle.fontWeight + ' ' + M.labelStyle.fontSize + 'px ' + M.fontFamily;
-
-    for (var i = 0; i < nodes.length; i += 1) {
-      var node = nodes[i];
-      var pos = worldToScreen(node.x, node.y);
-      var geom = M.geometry[node.type] || M.geometry.home;
-      var margin = geom.bound + M.hitPadding + (showLabels ? 24 : 6);
-      if (pos.x < -margin || pos.y < -margin || pos.x > viewW + margin || pos.y > viewH + margin) continue;
-
-      var gate = LOS.getNodeGate(node);
-      var isLocked = gate.locked && node.status === 'free';
-      var isHover = hoveredNodeId === node.id;
-
-      var stroke = colors.freeReachable;
-      var fill = colors.freeFill;
-      if (node.status === 'owned') { stroke = colors.owned; fill = colors.ownedFill; }
-      else if (node.status === 'capturing') { stroke = colors.capturing; fill = colors.capturingFill; }
-      else if (isLocked) { stroke = colors.locked; fill = colors.lockedFill; }
-
-      context.save();
-
-      if (animActive && node.status === 'owned') {
-        var wave = (Math.sin(nowMs * M.pulse.speed + i * 0.45) + 1) * C.half;
-        var haloR = geom.bound + M.pulse.haloBase + wave * M.pulse.haloExtra;
-        var alpha = M.pulse.minAlpha + wave * (M.pulse.maxAlpha - M.pulse.minAlpha);
-        context.strokeStyle = hexWithAlpha(colors.owned, alpha);
-        context.lineWidth = M.lines.ringWidth;
-        context.beginPath();
-        context.arc(pos.x, pos.y, haloR, 0, FULL);
-        context.stroke();
-      }
-
-      if (node.status === 'capturing') {
-        var capSec = BAL.nodeTypes[node.type].captureSec;
-        var subStep = (elapsedSinceTick / tickInterval) / capSec;
-        var progress = animActive ? Math.min(0.99, node.progress + subStep) : node.progress;
-        var radius = geom.bound + M.ring.gap;
-        var start = FULL * M.ring.startAngleRatio;
-        context.lineWidth = M.lines.ringWidth;
-        context.strokeStyle = colors.ringTrack;
-        context.beginPath();
-        context.arc(pos.x, pos.y, radius, 0, FULL);
-        context.stroke();
-        context.strokeStyle = colors.capturing;
-        context.beginPath();
-        context.arc(pos.x, pos.y, radius, start, start + FULL * Math.max(0.02, Math.min(1, progress)));
-        context.stroke();
-      }
-
-      traceShape(context, node.type, pos.x, pos.y, 1);
-      context.fillStyle = fill;
-      context.fill();
-      context.strokeStyle = stroke;
-      context.lineWidth = M.lines.nodeStroke;
-      context.stroke();
-
-      if (node.status === 'owned') {
-        context.fillStyle = colors.owned;
-        context.beginPath();
-        context.arc(pos.x, pos.y, M.coreRadius, 0, FULL);
-        context.fill();
-      }
-
-      if (isLocked) {
-        drawLockGlyph(context, pos.x + M.lockGlyph.offsetX, pos.y + M.lockGlyph.offsetY, M.lockGlyph.size, colors.lockGlyph);
-      }
-
-      if (isHover) {
-        context.strokeStyle = colors.hoverRing;
-        context.lineWidth = M.lines.hoverRingWidth;
-        context.beginPath();
-        context.arc(pos.x, pos.y, geom.bound + M.ring.gap + M.hoverOffset, 0, FULL);
-        context.stroke();
-      }
-
-      if (showLabels) {
-        context.font = labelFont;
-        context.textAlign = M.labelStyle.centerAlign;
-        context.textBaseline = M.labelStyle.baseline;
-        context.lineJoin = 'round';
-        context.strokeStyle = colors.labelHalo;
-        context.lineWidth = M.labelStyle.haloWidth;
-        context.strokeText(node.id, pos.x, pos.y + geom.labelOffset);
-        context.fillStyle = isHover ? colors.labelHover : (isLocked ? colors.locked : colors.label);
-        context.fillText(node.id, pos.x, pos.y + geom.labelOffset);
-      }
-      context.restore();
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Мини-карта 180×140 в левом нижнем углу canvas
-  // ---------------------------------------------------------------------------
-  function getMinimapRect() {
+  function s2w(sx, sy) {
     return {
-      x: MINI.margin,
-      y: viewH - MINI.margin - MINI.height,
-      w: MINI.width,
-      h: MINI.height
+      x: cam.x + (sx - dims.w * 0.5) / effZ,
+      y: cam.y - (sy - dims.h * 0.5) / effZ
     };
   }
 
-  function minimapInner(rect) {
-    var world = LOS.world;
-    var b = world.bounds;
-    var bw = b.x2 - b.x1, bh = b.y2 - b.y1;
-    var innerScale = Math.min((rect.w - MINI.pad * 2) / bw, (rect.h - MINI.pad * 2) / (bh * tilt()));
-    var innerW = bw * innerScale;
-    var innerH = bh * innerScale * tilt();
-    return {
-      scale: innerScale,
-      ox: rect.x + (rect.w - innerW) * C.half,
-      oy: rect.y + (rect.h - innerH) * C.half,
-      w: innerW,
-      h: innerH
-    };
+  function clampCamZ(z) {
+    var v = Number(z);
+    if (!isFinite(v)) v = CAM.defaultZ;
+    return Math.max(CAM.minZ, Math.min(CAM.maxZ, v));
   }
 
-  function minimapToWorld(sx, sy) {
-    var rect = getMinimapRect();
-    var inner = minimapInner(rect);
+  function applyCamera() {
+    cam.x = Number(LOS.camera.x);
+    cam.y = Number(LOS.camera.y);
+    cam.z = clampCamZ(LOS.camera.z);
     var b = LOS.world.bounds;
-    return {
-      x: b.x1 + (sx - inner.ox) / inner.scale,
-      y: b.y1 + (sy - inner.oy) / (inner.scale * tilt())
-    };
+    // Защита: камера вне мира или неопределённая — центрируем
+    if (!isFinite(cam.x) || !isFinite(cam.y) ||
+      cam.x < b.x1 || cam.x > b.x2 || cam.y < b.y1 || cam.y > b.y2) {
+      cam.x = b.x1 + (b.x2 - b.x1) * DATA.config.half;
+      cam.y = b.y1 + (b.y2 - b.y1) * DATA.config.half;
+    }
+    computeBaseZ();
+    render();
   }
 
-  function drawMinimap(context, agg, control) {
-    var world = LOS.world;
-    var rect = getMinimapRect();
-    var inner = minimapInner(rect);
-    var s = inner.scale;
+  function computeBaseZ() {
+    var w = LOS.world;
+    baseZ = Math.min(dims.w / w.sizeW, dims.h / w.sizeH);
+    if (!isFinite(baseZ) || baseZ <= 0) baseZ = 1;
+    effZ = baseZ * cam.z;
+  }
 
-    context.save();
-    context.fillStyle = MINI.bg;
-    context.fillRect(rect.x, rect.y, rect.w, rect.h);
-    context.strokeStyle = MINI.border;
-    context.lineWidth = MINI.lineWidth;
-    context.strokeRect(rect.x + C.half, rect.y + C.half, rect.w - 1, rect.h - 1);
-
-    var b = world.bounds;
-    var mx = function (wx) { return inner.ox + (wx - b.x1) * s; };
-    var my = function (wy) { return inner.oy + (wy - b.y1) * s * tilt(); };
-
-    // Полигоны районов
-    world.districts.forEach(function (d) {
-      var poly = d.polygon;
-      context.beginPath();
-      context.moveTo(mx(poly[0][0]), my(poly[0][1]));
-      for (var i = 1; i < poly.length; i += 1) {
-        context.lineTo(mx(poly[i][0]), my(poly[i][1]));
-      }
-      context.closePath();
-
-      context.fillStyle = MINI.districtFill;
-      context.fill();
-
-      var info = agg.districts[d.id] || { owned: 0, total: 1 };
-      var share = info.total ? info.owned / info.total : 0;
-      if (share > 0) {
-        context.fillStyle = MINI.shareOverlay + (share * 0.55).toFixed(3) + ')';
-        context.fill();
-      }
-      var controlled = control && control.districts && control.districts[d.id];
-      context.strokeStyle = controlled ? MINI.districtControlledStroke : MINI.districtStroke;
-      context.lineWidth = controlled ? MINI.lineWidth + 0.5 : MINI.lineWidth;
-      context.stroke();
+  // ---------------------------------------------------------------------------
+  // Сборка SVG-каркаса
+  // ---------------------------------------------------------------------------
+  function buildSvg() {
+    svg = svgEl('svg', {
+      id: M.canvasId,
+      class: 'map-svg',
+      viewBox: '0 0 ' + dims.w + ' ' + dims.h,
+      preserveAspectRatio: 'xMidYMid slice',
+      role: 'img',
+      'aria-label': 'Карта сети Красноярска'
     });
 
-    // Фоновые районы (zones kind 'district') — тинт + контур
-    world.zones.forEach(function (zd) {
-      if (zd.kind !== 'district') return;
-      var poly = zd.polygon;
-      context.beginPath();
-      context.moveTo(mx(poly[0][0]), my(poly[0][1]));
-      for (var zi = 1; zi < poly.length; zi += 1) {
-        context.lineTo(mx(poly[zi][0]), my(poly[zi][1]));
-      }
-      context.closePath();
-      context.fillStyle = 'rgba(40, 48, 56, 0.18)';
-      context.fill();
-      context.strokeStyle = 'rgba(60, 74, 84, 0.5)';
-      context.lineWidth = 1;
-      context.stroke();
-    });
+    groups.bg = svgEl('g', { class: 'layer-bg' });
+    groups.gap = svgEl('g', { class: 'layer-gap' });
+    groups.hulls = svgEl('g', { class: 'layer-hulls' });
+    groups.channels = svgEl('g', { class: 'layer-channels' });
+    groups.packets = svgEl('g', { class: 'layer-packets' });
+    groups.nodes = svgEl('g', { class: 'layer-nodes' });
+    groups.labels = svgEl('g', { class: 'layer-labels' });
 
-    // Река в мини-карте
-    var rPts = world.river.points;
-    context.strokeStyle = MINI.riverColor;
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(mx(rPts[0][0]), my(rPts[0][1]));
-    for (var ri = 1; ri < rPts.length; ri += 1) {
-      context.lineTo(mx(rPts[ri][0]), my(rPts[ri][1]));
-    }
-    context.stroke();
+    svg.appendChild(groups.bg);
+    svg.appendChild(groups.gap);
+    svg.appendChild(groups.hulls);
+    svg.appendChild(groups.channels);
+    svg.appendChild(groups.packets);
+    svg.appendChild(groups.nodes);
+    svg.appendChild(groups.labels);
 
-    // Рамка viewport
-    var cam = LOS.camera;
-    var curScale = scale();
-    var b = world.bounds;
-    var vx1 = cam.x - (viewW * C.half) / curScale;
-    var vy1 = cam.y - (viewH * C.half) / (curScale * tilt());
-    var vx2 = cam.x + (viewW * C.half) / curScale;
-    var vy2 = cam.y + (viewH * C.half) / (curScale * tilt());
-    var mx1 = mx(Math.max(b.x1, Math.min(b.x2, vx1)));
-    var my1 = my(Math.max(b.y1, Math.min(b.y2, vy1)));
-    var mx2 = mx(Math.max(b.x1, Math.min(b.x2, vx2)));
-    var my2 = my(Math.max(b.y1, Math.min(b.y2, vy2)));
-    context.fillStyle = MINI.viewportFill;
-    context.fillRect(mx1, my1, Math.max(1, mx2 - mx1), Math.max(1, my2 - my1));
-    context.strokeStyle = MINI.viewportStroke;
-    context.lineWidth = MINI.lineWidth;
-    context.strokeRect(mx1 + C.half, my1 + C.half, Math.max(1, mx2 - mx1), Math.max(1, my2 - my1));
-
-    context.restore();
+    renderBackground();
   }
 
-  // ---------------------------------------------------------------------------
-  // Главная отрисовка кадра
-  // ---------------------------------------------------------------------------
-  function draw(nowMs) {
-    if (!ctx || !canvas || !LOS.world || viewW <= 0 || viewH <= 0) return;
-    var time = typeof nowMs === 'number' ? nowMs : (global.performance ? global.performance.now() : 0);
-    if (!animOriginTs) animOriginTs = time;
-    var animActive = shouldLoop();
-    var cam = LOS.camera;
-    var band = lodForZoom(cam.z);
-    var control = LOS.ensureControl ? LOS.ensureControl() : null;
-    var agg = buildAggregates();
-    var s = scale();
-
-    // delta для симуляции агентов (пауза и «Анимации: ВЫКЛ» дают нулевой шаг)
-    var agentDt = 0;
-    if (animActive && !LOS.state.paused && lastDrawTs > 0) {
-      agentDt = Math.min(0.1, (time - lastDrawTs) / C.msPerSecond);
+  function renderBackground() {
+    clearNode(groups.bg);
+    groups.bg.appendChild(svgEl('rect', {
+      x: 0, y: 0, width: dims.w, height: dims.h, fill: COL.bg
+    }));
+    // Тонкая сетка (экранные координаты, не зависит от камеры)
+    var step = 40;
+    var major = 200;
+    var x, y;
+    for (x = (dims.w % step) / 2; x < dims.w; x += step) {
+      var isMajorX = Math.abs(x % major) < 1;
+      groups.bg.appendChild(svgEl('line', {
+        x1: x, y1: 0, x2: x, y2: dims.h,
+        stroke: isMajorX ? COL.gridStrong : COL.grid, 'stroke-width': isMajorX ? 1 : 0.6
+      }));
     }
-    lastDrawTs = time;
-
-    var nodes = LOS.state.nodes || [];
-    var nodeById = Object.create(null);
-    for (var i = 0; i < nodes.length; i += 1) nodeById[nodes[i].id] = nodes[i];
-
-    ctx.save();
-    // Масштабирование через setTransform: чёткие линии при DPR > 1
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = M.colors.bg;
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    // 1. Статичный слой города (offscreen, прямоугольный по bounds, tilt уже внутри)
-    var layer = LOS.city.ensureLayer(band, dpr);
-    var b = worldBounds();
-    var tl = worldToScreen(b.x1, b.y1);
-    var s = scale();
-    var dw = (b.x2 - b.x1) * s;
-    var dh = (b.y2 - b.y1) * s * tilt();
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(layer, tl.x, tl.y, dw, dh);
-
-    // 2. Полигоны районов: заливка по доле заражения и пунктирные/зелёные границы
-    drawDistrictOverlays(ctx, band, agg, control);
-
-    // 3. Здания узлов + подсветка/подписи улиц (L1/L2)
-    if (band !== 'L0') {
-      drawNodeBuildings(ctx, nodeById, animActive, time);
-      drawStreetLabelsAndGlow(ctx, agg, control);
-    }
-
-    // 3b. Жизнь города: машины и жители (L0 — потоки точками, L2 — кузовы и фары).
-    // Рисуются ПЕРЕД рёбрами/пакетами/узлами; при «Анимации: ВЫКЛ» не рисуются вовсе.
-    if (animActive && LOS.agents) {
-      agentView.scale = s;
-      agentView.tilt = tilt();
-      agentView.ox = viewW * C.half - cam.x * s;
-      agentView.oy = viewH * C.half - cam.y * s * tilt();
-      agentView.x1 = cam.x - (viewW * C.half) / s - DATA.agents.cullMarginU;
-      agentView.y1 = cam.y - (viewH * C.half) / (s * tilt()) - DATA.agents.cullMarginU;
-      agentView.x2 = cam.x + (viewW * C.half) / s + DATA.agents.cullMarginU;
-      agentView.y2 = cam.y + (viewH * C.half) / (s * tilt()) + DATA.agents.cullMarginU;
-      LOS.agents.frame(ctx, agentDt, band, agentView);
-    }
-
-    // 4. ВСЕ рёбра графа и пакеты распространения (пока тумблер «Сеть» ВКЛ)
-    drawEdgesAndPackets(ctx, nodeById, animActive, time);
-
-    // 5. Узлы (L1/L2) + кольца захвата
-    if (band !== 'L0') {
-      drawNodes(ctx, band, nodeById, animActive, time);
-    }
-    drawLandmarksAndPoi(ctx, band);
-    drawCaptureRings(ctx, nodeById, animActive, time);
-
-    // 6. Подпись и мини-карта
-    ctx.font = M.captionStyle.fontSize + 'px ' + M.fontFamily;
-    ctx.fillStyle = M.colors.caption;
-    ctx.textAlign = M.labelStyle.leftAlign;
-    ctx.textBaseline = M.labelStyle.baseline;
-    ctx.fillText(M.caption, M.captionStyle.x, M.captionStyle.y);
-
-    drawMinimap(ctx, agg, control);
-    ctx.restore();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Планировщик кадров
-  // ---------------------------------------------------------------------------
-  function requestRender() {
-    if (loopRunning || singleRafId !== null) return;
-    if (!isMapVisible()) return;
-    singleRafId = global.requestAnimationFrame(function (ts) {
-      singleRafId = null;
-      draw(ts);
-    });
-  }
-
-  function resizeCanvas() {
-    if (!canvas || !container) return;
-    var w = container.clientWidth;
-    var h = container.clientHeight;
-    if (w <= 0 || h <= 0) return;
-
-    viewW = w;
-    viewH = h;
-    dpr = global.devicePixelRatio || C.dprFallback;
-
-    var targetW = Math.round(w * dpr);
-    var targetH = Math.round(h * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    if (LOS.city) LOS.city.invalidate();
-    clampCamera();
-    draw();
-  }
-
-  function tick(nowMs) {
-    if (!shouldLoop()) {
-      stopAnimationLoop();
-      return;
-    }
-    draw(nowMs);
-    rafId = global.requestAnimationFrame(tick);
-  }
-
-  function startAnimationLoop() {
-    if (loopRunning) return;
-    if (singleRafId !== null) {
-      global.cancelAnimationFrame(singleRafId);
-      singleRafId = null;
-    }
-    loopRunning = true;
-    rafId = global.requestAnimationFrame(tick);
-  }
-
-  function stopAnimationLoop() {
-    if (rafId !== null) {
-      global.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    loopRunning = false;
-  }
-
-  function syncLoop() {
-    if (shouldLoop()) startAnimationLoop();
-    else {
-      stopAnimationLoop();
-      captureEffects = [];
-      clampCamera();
-      draw();
+    for (y = (dims.h % step) / 2; y < dims.h; y += step) {
+      var isMajorY = Math.abs(y % major) < 1;
+      groups.bg.appendChild(svgEl('line', {
+        x1: 0, y1: y, x2: dims.w, y2: y,
+        stroke: isMajorY ? COL.gridStrong : COL.grid, 'stroke-width': isMajorY ? 1 : 0.6
+      }));
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Хит-тесты: узлы, рёбра, районы
+  // Разрыв (логическая река между кластерами)
   // ---------------------------------------------------------------------------
-  function findNodeAt(clientX, clientY) {
-    if (!canvas || viewW <= 0 || viewH <= 0) return null;
-    var rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    var sx = ((clientX - rect.left) * viewW) / rect.width;
-    var sy = ((clientY - rect.top) * viewH) / rect.height;
-    var nodes = LOS.state.nodes || [];
-    var best = null;
-    var bestDist = Infinity;
-    for (var i = nodes.length - 1; i >= 0; i -= 1) {
-      var n = nodes[i];
-      var pos = worldToScreen(n.x, n.y);
-      var geom = M.geometry[n.type] || M.geometry.home;
-      var dx = sx - pos.x;
-      var dy = sy - pos.y;
-      var limit = geom.bound + M.hitPadding;
-      var d2 = dx * dx + dy * dy;
-      if (d2 <= limit * limit && d2 < bestDist) {
-        best = n;
-        bestDist = d2;
-      }
-    }
-    return best;
-  }
-
-  function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
-    var dx = bx - ax;
-    var dy = by - ay;
-    var len2 = dx * dx + dy * dy;
-    if (len2 === 0) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
-    var t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-    var qx = ax + t * dx;
-    var qy = ay + t * dy;
-    return (px - qx) * (px - qx) + (py - qy) * (py - qy);
-  }
-
-  function findEdgeAt(clientX, clientY) {
-    if (!LOS.state.networkVisible || !canvas || !LOS.world) return null;
-    var rect = canvas.getBoundingClientRect();
-    var sx = ((clientX - rect.left) * viewW) / rect.width;
-    var sy = ((clientY - rect.top) * viewH) / rect.height;
-    var nodes = LOS.state.nodes || [];
-    var nodeById = Object.create(null);
-    var i;
-    for (i = 0; i < nodes.length; i += 1) nodeById[nodes[i].id] = nodes[i];
-
-    var edges = LOS.world.edges || [];
-    var best = null;
-    var bestD2 = M.edge.hitThresholdPx * M.edge.hitThresholdPx;
-    for (i = 0; i < edges.length; i += 1) {
-      var e = edges[i];
-      var a = nodeById[e.from];
-      var b = nodeById[e.to];
-      if (!a || !b) continue;
-      var pa = worldToScreen(a.x, a.y);
-      var pb = worldToScreen(b.x, b.y);
-      var d2 = pointToSegmentDistSq(sx, sy, pa.x, pa.y, pb.x, pb.y);
-      if (d2 <= bestD2) {
-        bestD2 = d2;
-        best = e;
-      }
-    }
-    return best;
-  }
-
-  function buildNodeTooltip(node, clientX, clientY) {
-    var tl = M.tooltipLabels;
-    var eraOs = LOS.getCurrentEra ? LOS.getCurrentEra().os : DATA.eras[0].os;
-    var gate = LOS.getNodeGate(node);
-    var locked = gate.locked && node.status === 'free';
-    var osValue = (node.status === 'owned' && node.osLabel) ? node.osLabel : eraOs;
-
-    var statusText = M.statusNames[node.status];
-    if (node.status === 'capturing') {
-      statusText += ' (' + Math.round((node.progress || 0) * C.percentBase) + tl.progressSuffix + ')';
-    }
-    if (locked) statusText = M.statusNames.free + ' · ' + tl.lockedPrefix.trim();
-
-    var effectiveIncome = LOS.getNodeIncome ? LOS.getNodeIncome(node) : node.income;
-    var rows = [
-      { text: tl.typePrefix + M.typeNames[node.type] },
-      { text: tl.statusPrefix + statusText, tone: locked ? 'dim' : M.statusTone[node.status] },
-      { text: tl.cpuPrefix + LOS.formatNumber(effectiveIncome) + tl.cpuSuffix, tone: 'green' }
-    ];
-    if (effectiveIncome !== node.income) {
-      rows.push({ text: tl.cpuBasePrefix + node.income + tl.cpuSuffix, tone: 'dim' });
-    }
-    rows.push({ text: tl.osPrefix + osValue, tone: 'cyan' });
-    rows.push({ text: tl.addressPrefix + LOS.world.getAddress(node) });
-
-    if (locked) {
-      var lockTemplate = gate.kind === 'river' ? tl.lockedRiver
-        : (gate.kind === 'street' ? tl.lockedStreet : tl.lockedDistrict);
-      rows.push({
-        text: LOS.util.template(lockTemplate, { name: gate.name }),
-        tone: 'amber'
+  function renderGap() {
+    clearNode(groups.gap);
+    var b = LOS.world.bounds;
+    var gapH = 320; // 1.6 км × scale
+    var top = w2s(b.x1, gapH * 0.5);
+    var bottom = w2s(b.x2, -gapH * 0.5);
+    groups.gap.appendChild(svgEl('rect', {
+      x: 0, y: top.y, width: dims.w, height: Math.max(2, bottom.y - top.y),
+      fill: COL.gapBand, stroke: COL.gapBorder, 'stroke-width': 1
+    }));
+    var mid = w2s(0, 0);
+    if (effZ > 0.25) {
+      var label = svgEl('text', {
+        x: mid.x, y: mid.y, fill: COL.gapLabel,
+        'font-family': M.fontFamily, 'font-size': 10,
+        'text-anchor': 'middle', 'dominant-baseline': 'middle'
       });
-    } else if (node.status === 'free') {
-      var sec = BAL.nodeTypes[node.type].captureSec;
-      var slotsFree = LOS.getCaptureSlotsUsed() < BAL.captureSlots;
-      rows.push({
-        text: slotsFree ? (tl.captureTimePrefix + sec + tl.captureTimeSuffix) : tl.slotsBusy,
-        tone: slotsFree ? 'green' : 'amber'
-      });
+      label.textContent = 'МАГИСТРАЛЬНЫЙ РАЗРЫВ';
+      groups.gap.appendChild(label);
     }
-
-    return {
-      key: 'node:' + node.id + ':' + node.status + ':' + Math.round((node.progress || 0) * 100) + ':' + (locked ? 'L' : 'U') + ':' + Math.round(effectiveIncome * 100),
-      title: node.id,
-      titleTone: locked ? 'dim' : M.statusTone[node.status],
-      rows: rows,
-      x: clientX,
-      y: clientY
-    };
   }
 
-  function buildEdgeTooltip(edge, clientX, clientY) {
-    var tl = M.tooltipLabels;
+  // ---------------------------------------------------------------------------
+  // Hulls подсетей
+  // ---------------------------------------------------------------------------
+  function roundedPolygon(poly, radius) {
+    // Скруглённый контур выпуклого многоугольника (дуги в углах)
+    var pts = poly.map(function (p) { return w2s(p[0], p[1]); });
+    var n = pts.length;
+    if (n < 3) return '';
+    var maxR = Math.min(radius, 12);
+    var d = '';
+    for (var i = 0; i < n; i += 1) {
+      var p0 = pts[(i - 1 + n) % n];
+      var p1 = pts[i];
+      var p2 = pts[(i + 1) % n];
+      var v1x = p1.x - p0.x, v1y = p1.y - p0.y;
+      var v2x = p2.x - p1.x, v2y = p2.y - p1.y;
+      var l1 = Math.hypot(v1x, v1y) || 1;
+      var l2 = Math.hypot(v2x, v2y) || 1;
+      var r = Math.min(maxR, l1 * 0.4, l2 * 0.4);
+      var a1x = p1.x - (v1x / l1) * r, a1y = p1.y - (v1y / l1) * r;
+      var a2x = p1.x + (v2x / l2) * r, a2y = p1.y + (v2y / l2) * r;
+      if (i === 0) d += 'M' + a1x.toFixed(1) + ',' + a1y.toFixed(1);
+      d += 'L' + a2x.toFixed(1) + ',' + a2y.toFixed(1);
+      // Угловая дуга: угол между векторами
+      var ang = Math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y);
+      var large = ang > 0 ? 0 : 1;
+      d += 'A' + r.toFixed(1) + ',' + r.toFixed(1) + ' 0 ' + large + ' 1 ' +
+        a2x.toFixed(1) + ',' + a2y.toFixed(1);
+    }
+    return d + 'Z';
+  }
+
+  function renderHulls() {
+    clearNode(groups.hulls);
+    var subnets = LOS.world.subnets;
+    var stateNodes = LOS.state.nodes || [];
+    var lookup = Object.create(null);
+    stateNodes.forEach(function (n) { lookup[n.id] = n; });
+
+    subnets.forEach(function (sub) {
+      var d = roundedPolygon(sub.polygon, 14);
+      if (!d) return;
+      var pct = LOS.subnetControlPct(sub.id);
+      var controlled = pct >= DATA.config.percentBase;
+      var alpha = COL.subnetFillMinAlpha +
+        (COL.subnetFillMaxAlpha - COL.subnetFillMinAlpha) * (pct / DATA.config.percentBase);
+      // Цвет заливки по доле контроля: от tint к accent
+      var fillColor = controlled ? sub.accent : sub.tint;
+      groups.hulls.appendChild(svgEl('path', {
+        d: d,
+        fill: fillColor,
+        'fill-opacity': controlled ? 0.25 : alpha,
+        stroke: controlled ? COL.subnetControlledBorder : COL.subnetBorder,
+        'stroke-width': controlled ? M.l0.hullStrokeControlled : M.l0.hullStroke,
+        'stroke-linejoin': 'round',
+        class: 'subnet-hull',
+        'data-subnet': sub.id
+      }));
+
+      // Контрольная галочка для управляемых подсетей
+      if (controlled) {
+        var c = w2s(sub.centroid.x, sub.centroid.y);
+        groups.hulls.appendChild(svgEl('text', {
+          x: c.x, y: c.y, fill: COL.checkGlyph,
+          'font-family': M.fontFamily, 'font-size': M.l0.shareFontSize + 2,
+          'font-weight': 'bold', 'text-anchor': 'middle', 'dominant-baseline': 'middle'
+        })).textContent = M.checkGlyph;
+      }
+
+      // Scatter-точки (атмосфера, видны при зуме)
+      if (effZ > 0.5) {
+        sub.scatterDots.forEach(function (dot) {
+          var p = w2s(dot[0], dot[1]);
+          groups.hulls.appendChild(svgEl('circle', {
+            cx: p.x, cy: p.y, r: M.l0.scatterRadius,
+            fill: controlled ? COL.scatterOwned : COL.scatterFree,
+            'fill-opacity': 0.35
+          }));
+        });
+      }
+
+      // Подпись подсети: имя + % + узлы (на 14 экранных px выше центра)
+      var cLabel = w2s(sub.centroid.x, sub.centroid.y);
+      var labelY = { x: cLabel.x, y: cLabel.y - 14 };
+      var name = LOS.displayName(sub.name, sub.generic);
+      var owned = 0;
+      sub.nodeIds.forEach(function (nid) {
+        var n = lookup[nid];
+        if (n && n.status === 'owned') owned += 1;
+      });
+      var share = pct + M.shareSuffix;
+      var text = name + ' · ' + share + ' · ' + owned + '/' + sub.nodeIds.length;
+      groups.labels.appendChild(svgEl('text', {
+        x: labelY.x, y: labelY.y,
+        fill: controlled ? COL.subnetControlledBorder : COL.subnetLabel,
+        'font-family': M.fontFamily, 'font-size': M.l0.labelFontSize,
+        'font-weight': 'bold', 'text-anchor': 'middle',
+        class: 'subnet-label',
+        'data-subnet-label': sub.id
+      })).textContent = text;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Каналы (рёбра)
+  // ---------------------------------------------------------------------------
+  function edgeState(edge) {
     var na = LOS.getNodeById(edge.from);
     var nb = LOS.getNodeById(edge.to);
-    var active = (na && na.status === 'capturing' && na.captureSourceId === edge.to) ||
-                 (nb && nb.status === 'capturing' && nb.captureSourceId === edge.from);
-    var owned = na && nb && na.status === 'owned' && nb.status === 'owned';
-    var stateLabel = active ? tl.edgeActive : (owned ? tl.edgeOwned : tl.edgeIdle);
-    var tone = active ? 'amber' : (owned ? 'green' : 'cyan');
-
-    return {
-      key: 'edge:' + edge.id + ':' + (active ? 'A' : (owned ? 'O' : 'I')),
-      title: LOS.util.template(tl.edgeFormat, { from: edge.from, to: edge.to, mbps: edge.mbps }),
-      titleTone: tone,
-      rows: [{ text: stateLabel, tone: tone }],
-      x: clientX,
-      y: clientY
-    };
+    if (!na || !nb) return 'idle';
+    if (na.status === 'capturing' || nb.status === 'capturing') return 'capturing';
+    if (na.status === 'owned' && nb.status === 'owned') return 'owned';
+    return 'idle';
   }
 
-  // ---------------------------------------------------------------------------
-  // События указателя
-  // ---------------------------------------------------------------------------
-  function canvasPoint(event) {
-    var rect = canvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - rect.left) * viewW) / rect.width,
-      y: ((event.clientY - rect.top) * viewH) / rect.height
-    };
-  }
+  function renderChannels() {
+    clearNode(groups.channels);
+    var edges = LOS.world.edges;
+    var netOn = LOS.state.networkVisible !== false;
+    groups.channels.style.display = netOn ? '' : 'none';
 
-  function isInMinimap(sx, sy) {
-    var rect = getMinimapRect();
-    return sx >= rect.x && sy >= rect.y && sx <= rect.x + rect.w && sy <= rect.y + rect.h;
-  }
+    edges.forEach(function (edge) {
+      var na = LOS.getNodeById(edge.from);
+      var nb = LOS.getNodeById(edge.to);
+      if (!na || !nb) return;
+      var a = w2s(na.x, na.y);
+      var b = w2s(nb.x, nb.y);
+      var st = edgeState(edge);
+      var width = edge.trunk ? M.edge.trunkWidth : M.edge.baseWidth;
+      var stroke = COL.edgeBase;
+      if (st === 'owned') { stroke = COL.edgeOwned; width = edge.trunk ? M.edge.trunkWidth : M.edge.ownedWidth; }
+      else if (st === 'capturing') { stroke = COL.edgeCapturing; width = M.edge.capturingWidth; }
 
-  function jumpByMinimap(sx, sy) {
-    var info = minimapToWorld(sx, sy);
-    LOS.camera.x = info.x;
-    LOS.camera.y = info.y;
-    clampCamera();
-    requestRender();
-  }
-
-  function openDistrictCardAtWorld(wx, wy) {
-    var dist = LOS.world.getDistrictAt(wx, wy);
-    if (!dist) return false;
-    LOS.bus.emit('modal:open', { type: 'districtCard', params: { districtId: dist.id } });
-    return true;
-  }
-
-  function handlePointerDown(event) {
-    if (!canvas || event.button !== 0) return;
-    var p = canvasPoint(event);
-    if (isInMinimap(p.x, p.y)) {
-      jumpByMinimap(p.x, p.y);
-      dragState = null;
-      return;
-    }
-    dragState = {
-      startX: event.clientX,
-      startY: event.clientY,
-      camX: LOS.camera.x,
-      camY: LOS.camera.y,
-      moved: false,
-      pointerId: event.pointerId
-    };
-    if (canvas.setPointerCapture) {
-      try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* старые браузеры */ }
-    }
-    LOS.bus.emit('tooltip:hide');
-  }
-
-  function handlePointerMove(event) {
-    lastClientX = event.clientX;
-    lastClientY = event.clientY;
-    if (!canvas) return;
-
-    if (dragState && event.pointerId === dragState.pointerId) {
-      var dx = event.clientX - dragState.startX;
-      var dy = event.clientY - dragState.startY;
-      if (!dragState.moved) {
-        var threshold = CAM.dragThresholdPx;
-        if (dx * dx + dy * dy > threshold * threshold) {
-          dragState.moved = true;
-          canvas.classList.add('map-canvas--drag');
-          LOS.bus.emit('tooltip:hide');
-        }
-      }
-      if (dragState.moved) {
-        var s = scale();
-        var t = tilt();
-        LOS.camera.x = dragState.camX - dx / s;
-        LOS.camera.y = dragState.camY - dy / (s * t);
-        clampCamera();
-        requestRender();
-      }
-      return;
-    }
-
-    var p = canvasPoint(event);
-    if (isInMinimap(p.x, p.y)) {
-      canvas.classList.add('map-canvas--mini');
-      canvas.classList.remove('map-canvas--point');
-      hoveredNodeId = null;
-      hoveredEdgeId = null;
-      LOS.bus.emit('tooltip:show', {
-        key: 'minimap-tip',
-        rows: [{ text: DATA.hud.minimapCardTip, tone: 'cyan' }],
-        x: event.clientX,
-        y: event.clientY
+      var line = svgEl('line', {
+        x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+        stroke: stroke, 'stroke-width': width, 'stroke-linecap': 'round',
+        class: 'channel', 'data-edge': edge.id
       });
-      return;
-    }
-    canvas.classList.remove('map-canvas--mini');
-
-    var band = lodForZoom(LOS.camera.z);
-    var node = band === 'L0' ? null : findNodeAt(event.clientX, event.clientY);
-    var edge = node ? null : findEdgeAt(event.clientX, event.clientY);
-
-    var nextNodeId = node ? node.id : null;
-    var nextEdgeId = edge ? edge.id : null;
-
-    if (nextNodeId !== hoveredNodeId || nextEdgeId !== hoveredEdgeId) {
-      hoveredNodeId = nextNodeId;
-      hoveredEdgeId = nextEdgeId;
-      canvas.classList.toggle('map-canvas--point', !!(hoveredNodeId || band === 'L0'));
-      requestRender();
-    }
-
-    if (node) {
-      LOS.bus.emit('tooltip:show', buildNodeTooltip(node, event.clientX, event.clientY));
-    } else if (edge) {
-      LOS.bus.emit('tooltip:show', buildEdgeTooltip(edge, event.clientX, event.clientY));
-    } else {
-      LOS.bus.emit('tooltip:hide');
-    }
+      if (st === 'capturing') {
+        line.setAttribute('stroke-dasharray', M.edge.dashPattern.join(','));
+        line.setAttribute('stroke-dashoffset', '0');
+      }
+      groups.channels.appendChild(line);
+    });
   }
 
-  function handlePointerUp(event) {
-    if (!canvas) return;
-    if (dragState && event.pointerId === dragState.pointerId) {
-      var wasMoved = dragState.moved;
-      dragState = null;
-      canvas.classList.remove('map-canvas--drag');
-      if (canvas.releasePointerCapture) {
-        try { canvas.releasePointerCapture(event.pointerId); } catch (err) { /* игнорируем */ }
+  // ---------------------------------------------------------------------------
+  // Пакеты (детерминированный фоновый трафик)
+  // ---------------------------------------------------------------------------
+  function initPackets() {
+    packets = [];
+    packetEls = [];
+    clearNode(groups.packets);
+
+    var density = (LOS.settings.trafficDensity !== undefined ? LOS.settings.trafficDensity : 100) / 100;
+    var target = Math.round(120 * density);
+    var edges = LOS.world.edges;
+    var totalW = 0;
+    edges.forEach(function (e) { totalW += Math.max(1, e.mbps); });
+
+    var rng = createRng(1995 + 2026);
+    var assigned = 0;
+    edges.forEach(function (e) {
+      var share = Math.max(1, e.mbps) / totalW;
+      var count = Math.max(0, Math.round(target * share));
+      if (count > 6) count = 6;
+      if (count < 0) count = 0;
+      assigned += count;
+      for (var i = 0; i < count; i += 1) {
+        packets.push({
+          edgeId: e.id,
+          t: rng(),
+          speed: 0.1 + rng() * 0.14, // доля ребра в секунду при x1
+          phase: rng() * Math.PI * 2
+        });
       }
-      if (!wasMoved && event.button === 0) {
-        var p = canvasPoint(event);
-        if (isInMinimap(p.x, p.y)) return;
-        var band = lodForZoom(LOS.camera.z);
-        if (band === 'L0') {
-          var wpt = screenToWorld(p.x, p.y);
-          openDistrictCardAtWorld(wpt.x, wpt.y);
-          return;
-        }
-        var node = findNodeAt(event.clientX, event.clientY);
-        if (node) {
-          LOS.bus.emit('map:nodeClick', node.id);
-          LOS.bus.emit('tooltip:show', buildNodeTooltip(node, event.clientX, event.clientY));
-        }
+    });
+    // Если разброс скромный — ровнением до target
+    if (assigned < target) {
+      var i = 0;
+      while (assigned < target && i < edges.length * 6) {
+        var e2 = edges[i % edges.length];
+        packets.push({ edgeId: e2.id, t: rng(), speed: 0.1 + rng() * 0.14, phase: rng() * Math.PI * 2 });
+        assigned += 1;
+        i += 1;
       }
     }
+
+    packets.forEach(function (p, idx) {
+      var g = svgEl('g', { class: 'packet', 'data-packet': idx });
+      var glow = svgEl('circle', {
+        r: M.edge.packetGlowRadius, fill: COL.packetGlow, class: 'packet__glow'
+      });
+      var core = svgEl('circle', {
+        r: M.edge.packetRadius, fill: COL.packetFill, class: 'packet__core'
+      });
+      g.appendChild(glow);
+      g.appendChild(core);
+      groups.packets.appendChild(g);
+      packetEls.push({ g: g, glow: glow, core: core, packet: p });
+    });
   }
 
-  function handleContextMenu(event) {
-    if (!canvas) return;
-    var p = canvasPoint(event);
-    if (isInMinimap(p.x, p.y)) {
-      event.preventDefault();
-      var info = minimapToWorld(p.x, p.y);
-      openDistrictCardAtWorld(info.x, info.y);
+  function packetPos(packet) {
+    var edge = null;
+    var edges = LOS.world.edges;
+    for (var i = 0; i < edges.length; i += 1) {
+      if (edges[i].id === packet.edgeId) { edge = edges[i]; break; }
+    }
+    if (!edge) return null;
+    var na = LOS.getNodeById(edge.from);
+    var nb = LOS.getNodeById(edge.to);
+    if (!na || !nb) return null;
+    var t = packet.t;
+    return {
+      x: na.x + (nb.x - na.x) * t,
+      y: na.y + (nb.y - na.y) * t
+    };
+  }
+
+  // Пакеты захвата (по рёбру source → target)
+  function capturePacketsFor(node) {
+    if (!node || node.status !== 'capturing' || !node.captureSourceId) return [];
+    var out = [];
+    var edges = LOS.world.edges;
+    for (var i = 0; i < edges.length; i += 1) {
+      var e = edges[i];
+      if ((e.from === node.captureSourceId && e.to === node.id) ||
+        (e.to === node.captureSourceId && e.from === node.id)) {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Узлы
+  // ---------------------------------------------------------------------------
+  function nodeShape(node, geom) {
+    // Геометрия в мировых единицах; возвращает {path/d, cx, cy}
+    if (node.type === 'home' || node.type === 'server') {
+      var r = geom.radius;
+      var sides = node.type === 'server' ? (geom.hexSides || 6) : 0;
+      if (sides) {
+        var d = '';
+        for (var i = 0; i < sides; i += 1) {
+          var a = -Math.PI / 2 + (i * 2 * Math.PI) / sides;
+          var x = Math.cos(a) * r, y = Math.sin(a) * r;
+          d += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1);
+        }
+        return { d: d + 'Z', cx: 0, cy: 0 };
+      }
+      return { circle: true, r: r, cx: 0, cy: 0 };
+    }
+    if (node.type === 'corp') {
+      var s = geom.size * 0.5;
+      return { d: 'M' + (-s).toFixed(1) + ',' + (-s).toFixed(1) +
+        'L' + s.toFixed(1) + ',' + (-s).toFixed(1) +
+        'L' + s.toFixed(1) + ',' + s.toFixed(1) +
+        'L' + (-s).toFixed(1) + ',' + s.toFixed(1) + 'Z', cx: 0, cy: 0 };
+    }
+    if (node.type === 'gateway') {
+      var dg = geom.radius;
+      return { d: 'M0,' + (-dg).toFixed(1) + 'L' + dg.toFixed(1) + ',0L0,' + dg.toFixed(1) +
+        'L' + (-dg).toFixed(1) + ',0Z', cx: 0, cy: 0 };
+    }
+    return { circle: true, r: 10, cx: 0, cy: 0 };
+  }
+
+  function nodeVisibility(node) {
+    if (node.status === 'owned' || node.status === 'capturing') return 'owned';
+    // Шлюзы (мосты через разрыв) всегда видны — червь знает, где проходы
+    if (node.type === 'gateway') return 'visible';
+    // Tuft-туман: смежные с owned — blip, остальные — unknown (не рисуются)
+    var worldNode = LOS.world.nodeById[node.id];
+    var links = worldNode ? worldNode.links : [];
+    for (var i = 0; i < links.length; i += 1) {
+      var nb = LOS.getNodeById(links[i]);
+      if (nb && nb.status === 'owned') return 'blip';
+    }
+    return 'unknown';
+  }
+
+  function renderNodes() {
+    clearNode(groups.nodes);
+    var netOn = LOS.state.networkVisible !== false;
+    groups.nodes.style.display = netOn ? '' : 'none';
+
+    LOS.state.nodes.forEach(function (node) {
+      var vis = nodeVisibility(node);
+      if (vis === 'unknown') return;
+      var geom = M.geometry[node.type] || M.geometry.home;
+      var p = w2s(node.x, node.y);
+      var gate = LOS.getNodeGate(node);
+      var locked = gate && gate.locked;
+      var capturing = node.status === 'capturing';
+
+      var shape = nodeShape(node, geom);
+      var fill, stroke, strokeWidth;
+      if (node.status === 'owned') {
+        fill = COL.ownedFill; stroke = COL.owned; strokeWidth = M.lines.nodeStroke;
+      } else if (capturing) {
+        fill = COL.capturingFill; stroke = COL.capturing; strokeWidth = M.lines.nodeStroke;
+      } else {
+        fill = COL.freeFill; stroke = vis === 'blip' ? COL.freeReachable : COL.free;
+        strokeWidth = M.lines.nodeStroke * 0.8;
+      }
+
+      var g = svgEl('g', {
+        class: 'node node--' + node.type + ' node--' + node.status,
+        'data-node': node.id,
+        transform: 'translate(' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ')'
+      });
+
+      if (vis === 'blip') {
+        // Тусклая пульсирующая точка («слышу»)
+        var blipR = geom.radius * 0.32;
+        var dot = svgEl('circle', {
+          r: blipR, fill: COL.blip, class: 'node__blip'
+        });
+        g.appendChild(dot);
+        if (locked) {
+          g.appendChild(lockGlyph(M));
+        }
+        groups.nodes.appendChild(g);
+        return;
+      }
+
+      if (shape.circle) {
+        g.appendChild(svgEl('circle', {
+          r: shape.r, fill: fill, stroke: stroke, 'stroke-width': strokeWidth
+        }));
+      } else {
+        g.appendChild(svgEl('path', {
+          d: shape.d, fill: fill, stroke: stroke, 'stroke-width': strokeWidth,
+          'stroke-linejoin': 'round'
+        }));
+      }
+
+      // Кольцо занятия при захвате
+      if (capturing) {
+        var ringR = shape.circle ? shape.r : geom.radius;
+        var circ = 2 * Math.PI * ringR;
+        var arc = svgEl('circle', {
+          r: ringR, fill: 'none', stroke: COL.capturing,
+          'stroke-width': M.lines.ringWidth,
+          'stroke-dasharray': circ.toFixed(1) + ' ' + circ.toFixed(1),
+          'stroke-dashoffset': (circ * (1 - node.progress)).toFixed(1),
+          class: 'node__progress',
+          'data-progress-node': node.id
+        });
+        g.appendChild(arc);
+      }
+
+      // Замок для заблокированных узлов
+      if (locked) g.appendChild(lockGlyph(M));
+
+      // Подпись id (owned / visible / capturing, blip при зуме)
+      if (vis === 'owned' || vis === 'visible' || (vis === 'blip' && effZ > 0.6)) {
+        var label = svgEl('text', {
+          x: 0, y: geom.labelOffset,
+          fill: vis === 'owned' ? COL.label : COL.labelDim || COL.free,
+          'font-family': M.fontFamily, 'font-size': M.labelStyle.fontSize,
+          'font-weight': 'bold', 'text-anchor': 'middle',
+          class: 'node__label'
+        });
+        label.textContent = node.id;
+        g.appendChild(label);
+      }
+
+      groups.nodes.appendChild(g);
+    });
+  }
+
+  function lockGlyph(cfg) {
+    // Малый замок (иконка) рядом с узлом
+    var g = svgEl('g', {
+      class: 'node__lock',
+      transform: 'translate(' + cfg.lockGlyph.offsetX + ',' + cfg.lockGlyph.offsetY + ')'
+    });
+    var body = svgEl('rect', {
+      x: -cfg.lockGlyph.size * 0.5, y: -cfg.lockGlyph.size * 0.2,
+      width: cfg.lockGlyph.size, height: cfg.lockGlyph.size * 0.7,
+      rx: 1, fill: 'none', stroke: COL.lockGlyph, 'stroke-width': cfg.lines.lockGlyphWidth
+    });
+    var shackle = svgEl('path', {
+      d: 'M' + (-cfg.lockGlyph.size * 0.28) + ',' + (-cfg.lockGlyph.size * 0.2) +
+        'V' + (-cfg.lockGlyph.size * 0.55) +
+        'a' + (cfg.lockGlyph.size * 0.28) + ',' + (cfg.lockGlyph.size * 0.28) +
+        ' 0 0 1 ' + (cfg.lockGlyph.size * 0.56) + ',0' +
+        'V' + (-cfg.lockGlyph.size * 0.2),
+      fill: 'none', stroke: COL.lockGlyph, 'stroke-width': cfg.lines.lockGlyphWidth
+    });
+    g.appendChild(shackle);
+    g.appendChild(body);
+    return g;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Подписи: ориентиры/POI (атмосфера)
+  // ---------------------------------------------------------------------------
+  function renderLandmarks() {
+    var lms = LOS.world.landmarks || [];
+    lms.forEach(function (lm) {
+      if (effZ < 0.3) return;
+      var p = w2s(lm.x, lm.y);
+      var name = LOS.displayName(lm.name, lm.generic);
+      var t = svgEl('text', {
+        x: p.x, y: p.y, fill: COL.landmarkDim,
+        'font-family': M.fontFamily, 'font-size': M.landmark.fontSize,
+        'text-anchor': 'middle', class: 'landmark-label'
+      });
+      t.textContent = name;
+      groups.labels.appendChild(t);
+    });
+    var pois = LOS.world.poi || [];
+    pois.forEach(function (poi) {
+      if (effZ < 0.5) return;
+      var p = w2s(poi.x, poi.y);
+      groups.labels.appendChild(svgEl('circle', {
+        cx: p.x, cy: p.y, r: M.landmark.poiRadius,
+        fill: COL.landmarkDim, 'fill-opacity': 0.7
+      }));
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Полная отрисовка
+  // ---------------------------------------------------------------------------
+  function render() {
+    if (!svg || destroyed) return;
+    computeBaseZ();
+    renderGap();
+    renderHulls();
+    renderChannels();
+    renderNodes();
+    clearNode(groups.labels);
+    renderLandmarks();
+    renderCaption();
+  }
+
+  function renderCaption() {
+    var existing = groups.labels.querySelector('.map-caption');
+    if (!existing) {
+      existing = svgEl('text', {
+        class: 'map-caption',
+        fill: COL.caption, 'font-family': M.fontFamily, 'font-size': M.captionStyle.fontSize
+      });
+      groups.labels.appendChild(existing);
+    }
+    var n = (LOS.state.nodes && LOS.state.nodes.length) || 0;
+    existing.setAttribute('x', M.captionStyle.x);
+    existing.setAttribute('y', M.captionStyle.y);
+    existing.textContent = M.caption.replace('{n}', n) || M.caption;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Анимация: пакеты, dash, пульсация blip
+  // ---------------------------------------------------------------------------
+  function animFactor() {
+    // 0 — пауза или «Анимации: ВЫКЛ»; иначе скорость игры
+    if (LOS.state.paused) return 0;
+    if (LOS.settings.animations === false) return 0;
+    return LOS.state.speed || 1;
+  }
+
+  function tickFrame(ts) {
+    rafId = global.requestAnimationFrame(tickFrame);
+    if (destroyed || !svg) return;
+    var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0;
+    lastTs = ts;
+    var adv = animFactor() * dt;
+    var pulseOn = LOS.settings.animations !== false;
+
+    // Пакеты
+    var netOn = LOS.state.networkVisible !== false;
+    groups.packets.style.display = netOn ? '' : 'none';
+    var showPackets = netOn && LOS.settings.animations !== false;
+    packetEls.forEach(function (pe) {
+      var visible = showPackets;
+      pe.g.style.display = visible ? '' : 'none';
+      if (!visible) return;
+      pe.packet.t += pe.packet.speed * adv;
+      if (pe.packet.t >= 1) pe.packet.t -= 1;
+      var pos = packetPos(pe.packet);
+      if (!pos) return;
+      var sp = w2s(pos.x, pos.y);
+      var r = M.edge.packetRadius; // экранные px
+      pe.g.setAttribute('transform', 'translate(' + sp.x.toFixed(1) + ',' + sp.y.toFixed(1) + ')');
+      pe.glow.setAttribute('r', (M.edge.packetGlowRadius).toFixed(1));
+      pe.core.setAttribute('r', r.toFixed(1));
+    });
+
+    // Пакеты захвата + dash по активным рёбрам
+    var nodes = LOS.state.nodes || [];
+    var activeEdges = Object.create(null);
+    nodes.forEach(function (node) {
+      if (node.status !== 'capturing') return;
+      capturePacketsFor(node).forEach(function (e) { activeEdges[e.id] = e; });
+    });
+
+    groups.channels.querySelectorAll('[data-edge]').forEach(function (line) {
+      var eid = line.getAttribute('data-edge');
+      if (!activeEdges[eid]) return;
+      var edge = activeEdges[eid];
+      var na = LOS.getNodeById(edge.from);
+      var nb = LOS.getNodeById(edge.to);
+      if (!na || !nb) return;
+      // Направление: от captureSource к target
+      var srcId = null;
+      nodes.forEach(function (n) {
+        if (n.status === 'capturing' && (
+          (edge.from === n.captureSourceId && edge.to === n.id) ||
+          (edge.to === n.captureSourceId && edge.from === n.id))) srcId = n.captureSourceId;
+      });
+      var dir = 1;
+      if (srcId === edge.to) dir = -1;
+      var dashLen = M.edge.dashPattern[0] + M.edge.dashPattern[1];
+      var off = (parseFloat(line.getAttribute('stroke-dashoffset')) || 0) - dir * (M.edge.dashSpeedScreenPx * adv / effZ);
+      line.setAttribute('stroke-dashoffset', off.toFixed(1));
+    });
+
+    // Пульсация blip (реалтайм, только при анимациях)
+    if (pulseOn) {
+      phase += dt * 2.2;
+      groups.nodes.querySelectorAll('.node__blip').forEach(function (dot, i) {
+        var a = 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(phase + i * 0.7));
+        dot.setAttribute('fill-opacity', a.toFixed(2));
+      });
     }
   }
 
-  function handlePointerCancel() {
-    dragState = null;
-    if (canvas) canvas.classList.remove('map-canvas--drag');
-  }
-
-  function handlePointerLeave() {
-    if (dragState) return;
-    if (hoveredNodeId !== null || hoveredEdgeId !== null) {
-      hoveredNodeId = null;
-      hoveredEdgeId = null;
-      if (canvas) canvas.classList.remove('map-canvas--point');
-      requestRender();
-    }
-    if (canvas) canvas.classList.remove('map-canvas--mini');
-    LOS.bus.emit('tooltip:hide');
-  }
-
-  function handleWheel(event) {
-    if (!canvas) return;
-    event.preventDefault();
-    var p = canvasPoint(event);
-    var cam = LOS.camera;
-    var oldScale = scale();
-    var t = tilt();
-    var wx = cam.x + (p.x - viewW * C.half) / oldScale;
-    var wy = cam.y + (p.y - viewH * C.half) / (oldScale * t);
-    var factor = event.deltaY < 0 ? CAM.wheelStep : 1 / CAM.wheelStep;
-    cam.z = Math.max(CAM.minZ, Math.min(CAM.maxZ, cam.z * factor));
-    var newScale = fitScale() * cam.z;
-    cam.x = wx - (p.x - viewW * C.half) / newScale;
-    cam.y = wy - (p.y - viewH * C.half) / (newScale * t);
-    clampCamera();
-    requestRender();
+  // ---------------------------------------------------------------------------
+  // Камера: зум/панорама/фит
+  // ---------------------------------------------------------------------------
+  function setCameraFromMap(x, y, z) {
+    cam.x = x; cam.y = y; cam.z = clampCamZ(z);
+    LOS.setCamera({ x: cam.x, y: cam.y, z: cam.z });
   }
 
   function fitRect(rect) {
-    if (!rect) return;
-    var cam = LOS.camera;
-    var fScale = fitScale();
-    var t = tilt();
-    var z = Math.min(viewW / rect.w, viewH / (rect.h * t)) * CAM.fitPadding / fScale;
-    cam.z = Math.max(CAM.minZ, Math.min(CAM.maxZ, z));
-    cam.x = rect.x + rect.w * C.half;
-    cam.y = rect.y + rect.h * C.half;
-    clampCamera();
-    requestRender();
+    var pad = CAM.fitPadding;
+    var z = Math.min((dims.w * pad) / rect.w, (dims.h * pad) / rect.h);
+    z = clampCamZ(z / baseZ); // в кратных baseZ
+    setCameraFromMap(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, z);
   }
 
-  function distanceToRect(px, py, rect) {
-    var dx = Math.max(rect.x - px, 0, px - (rect.x + rect.w));
-    var dy = Math.max(rect.y - py, 0, py - (rect.y + rect.h));
-    return Math.sqrt(dx * dx + dy * dy);
+  function fitAll() {
+    var b = LOS.world.bounds;
+    fitRect({ x: b.x1, y: b.y1, w: b.x2 - b.x1, h: b.y2 - b.y1 });
   }
 
-  function handleDblClick(event) {
-    if (!canvas) return;
-    var p = canvasPoint(event);
-    if (isInMinimap(p.x, p.y)) {
-      var mInfo = minimapToWorld(p.x, p.y);
-      openDistrictCardAtWorld(mInfo.x, mInfo.y);
-      return;
+  function fitSubnet(subnetId) {
+    var sub = LOS.world.subnetById[subnetId];
+    if (!sub) { fitAll(); return; }
+    var a = sub.aabb;
+    var pad = 0.25;
+    fitRect({
+      x: a.x - (a.w * pad), y: a.y - (a.h * pad),
+      w: a.w + a.w * pad * 2, h: a.h + a.h * pad * 2
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Хит-тестирование и события
+  // ---------------------------------------------------------------------------
+  function hitNode(wx, wy) {
+    var nodes = LOS.state.nodes || [];
+    for (var i = 0; i < nodes.length; i += 1) {
+      var n = nodes[i];
+      var vis = nodeVisibility(n);
+      if (vis === 'unknown') continue;
+      var geom = M.geometry[n.type] || M.geometry.home;
+      var bound = (geom.bound || geom.radius || 10) + M.hitPadding;
+      var dx = wx - n.x, dy = wy - n.y;
+      // Квадратный хит (простое и предсказуемое)
+      if (Math.abs(dx) <= bound / effZ && Math.abs(dy) <= bound / effZ) return n;
     }
-    var world = LOS.world;
-    var wpt = screenToWorld(p.x, p.y);
+    return null;
+  }
 
-    var node = findNodeAt(event.clientX, event.clientY);
+  function hitEdge(wx, wy) {
+    var edges = LOS.world.edges;
+    var thresh = M.edge.hitThresholdPx / effZ;
+    for (var i = 0; i < edges.length; i += 1) {
+      var e = edges[i];
+      var na = LOS.getNodeById(e.from), nb = LOS.getNodeById(e.to);
+      if (!na || !nb) continue;
+      var dx = nb.x - na.x, dy = nb.y - na.y;
+      var len2 = dx * dx + dy * dy;
+      if (len2 === 0) continue;
+      var t = Math.max(0, Math.min(1, ((wx - na.x) * dx + (wy - na.y) * dy) / len2));
+      var px = na.x + dx * t, py = na.y + dy * t;
+      var ddx = wx - px, ddy = wy - py;
+      if (ddx * ddx + ddy * ddy <= thresh * thresh) return e;
+    }
+    return null;
+  }
+
+  function hitSubnet(wx, wy) {
+    var subs = LOS.world.subnets;
+    for (var i = 0; i < subs.length; i += 1) {
+      if (LOS.world.pointInPolygon(wx, wy, subs[i].polygon)) return subs[i];
+    }
+    return null;
+  }
+
+  function tooltipModelForNode(node) {
+    var labels = M.tooltipLabels;
+    var status = node.status === 'capturing'
+      ? labels.statusNames.capturing
+      : (node.status === 'owned' ? labels.statusNames.owned : labels.statusNames.free);
+    var rows = [
+      { text: labels.typePrefix + M.typeNames[node.type] },
+      { text: labels.statusPrefix + status, tone: node.status === 'owned' ? 'green' : (node.status === 'capturing' ? 'amber' : null) }
+    ];
+    if (node.status === 'capturing') {
+      rows.push({ text: labels.progressSuffix ? 'Захват: ' + Math.round(node.progress * 100) + labels.progressSuffix : '', tone: 'amber' });
+    }
+    var income = LOS.getNodeIncome(node);
+    rows.push({ text: labels.incomePrefix + (income > 0 ? income : node.income) + labels.incomeSuffix });
+    var era = LOS.getCurrentEra();
+    rows.push({ text: labels.osPrefix + (node.osLabel || era.os) });
+    var addr = LOS.world.getAddress(node);
+    if (addr) rows.push({ text: labels.addressPrefix + addr });
+    var gate = LOS.getNodeGate(node);
+    if (gate && gate.locked) {
+      var entity = gate.kind === 'gap' ? labels.lockedGap
+        : LOS.util.template(labels.lockedSubnet, { name: gate.name });
+      rows.push({ text: labels.lockedPrefix + entity, tone: 'amber' });
+    }
+    return { key: 'node:' + node.id, title: node.id, rows: rows };
+  }
+
+  function tooltipModelForEdge(edge) {
+    var labels = M.tooltipLabels;
+    var na = LOS.getNodeById(edge.from);
+    var nb = LOS.getNodeById(edge.to);
+    var st = edgeState(edge);
+    var stateText = st === 'owned' ? labels.edgeOwned : (st === 'capturing' ? labels.edgeActive : labels.edgeIdle);
+    var rows = [
+      { text: LOS.util.template(labels.edgeFormat, { from: na.id, to: nb.id, mbps: edge.mbps }) },
+      { text: stateText, tone: st === 'owned' ? 'green' : (st === 'capturing' ? 'amber' : null) }
+    ];
+    if (edge.trunk) rows.push({ text: 'Магистральный канал (разрыв)', tone: 'cyan' });
+    return { key: 'edge:' + edge.id, title: na.id + ' → ' + nb.id, rows: rows };
+  }
+
+  function tooltipModelForSubnet(sub) {
+    var labels = M.tooltipLabels;
+    var pct = LOS.subnetControlPct(sub.id);
+    var owned = 0;
+    sub.nodeIds.forEach(function (nid) {
+      var n = LOS.getNodeById(nid);
+      if (n && n.status === 'owned') owned += 1;
+    });
+    var rows = [
+      { text: 'Тип: ' + sub.kindName },
+      { text: 'Узлы: ' + owned + '/' + sub.nodeIds.length + ' захвачено' },
+      { text: 'Контроль: ' + pct + M.shareSuffix, tone: pct >= 100 ? 'green' : null }
+    ];
+    return { key: 'subnet:' + sub.id, title: LOS.displayName(sub.name, sub.generic), rows: rows };
+  }
+
+  function onPointerMove(event) {
+    if (drag) return;
+    var rect = svg.getBoundingClientRect();
+    var sx = event.clientX - rect.left;
+    var sy = event.clientY - rect.top;
+    var w = s2w(sx, sy);
+    var node = hitNode(w.x, w.y);
+    var edge = null;
+    var sub = null;
+    if (!node) {
+      edge = hitEdge(w.x, w.y);
+      if (!edge) sub = hitSubnet(w.x, w.y);
+    }
+    var kind = node ? 'node' : (edge ? 'edge' : (sub ? 'subnet' : null));
+    var id = node ? node.id : (edge ? edge.id : (sub ? sub.id : null));
+
+    if (kind !== hover.kind || id !== hover.id) {
+      hover = { kind: kind, id: id };
+      svg.style.cursor = kind ? 'pointer' : 'grab';
+      if (kind === 'node') {
+        LOS.bus.emit('tooltip:show', tooltipModelForNode(node));
+      } else if (kind === 'edge') {
+        LOS.bus.emit('tooltip:show', tooltipModelForEdge(edge));
+      } else if (kind === 'subnet') {
+        LOS.bus.emit('tooltip:show', tooltipModelForSubnet(sub));
+      } else {
+        LOS.bus.emit('tooltip:hide');
+      }
+    } else if (kind) {
+      LOS.bus.emit('tooltip:show', kind === 'node' ? tooltipModelForNode(node)
+        : (kind === 'edge' ? tooltipModelForEdge(edge) : tooltipModelForSubnet(sub)));
+    }
+  }
+
+  function onPointerDown(event) {
+    if (event.button !== 0) return;
+    var rect = svg.getBoundingClientRect();
+    drag = {
+      sx: event.clientX - rect.left,
+      sy: event.clientY - rect.top,
+      cx: cam.x,
+      cy: cam.y,
+      moved: false
+    };
+    try { svg.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+    svg.style.cursor = 'grabbing';
+  }
+
+  function onPointerMoveDrag(event) {
+    if (!drag) return;
+    var rect = svg.getBoundingClientRect();
+    var sx = event.clientX - rect.left;
+    var sy = event.clientY - rect.top;
+    var dx = sx - drag.sx;
+    var dy = sy - drag.sy;
+    if (Math.abs(dx) > CAM.dragThresholdPx || Math.abs(dy) > CAM.dragThresholdPx) drag.moved = true;
+    cam.x = drag.cx - dx / effZ;
+    cam.y = drag.cy + dy / effZ;
+    LOS.setCamera({ x: cam.x, y: cam.y, z: cam.z });
+  }
+
+  function onPointerUp(event) {
+    if (!drag) return;
+    var wasDrag = drag.moved;
+    drag = null;
+    svg.style.cursor = 'grab';
+    if (wasDrag) return;
+    var rect = svg.getBoundingClientRect();
+    var sx = event.clientX - rect.left;
+    var sy = event.clientY - rect.top;
+    var w = s2w(sx, sy);
+    var node = hitNode(w.x, w.y);
     if (node) {
-      var st = world.streetById[node.streetId];
-      if (st) { fitRect(st.aabb); return; }
-    }
-    var bestStreet = null;
-    var bestDist = Infinity;
-    world.streets.forEach(function (s) {
-      var d = distanceToRect(wpt.x, wpt.y, s.aabb);
-      if (d < bestDist) { bestDist = d; bestStreet = s; }
-    });
-    if (bestStreet && bestDist <= CAM.streetFitRadius) {
-      fitRect(bestStreet.aabb);
+      LOS.bus.emit('map:nodeClick', node.id);
       return;
     }
-    var dist = world.getDistrictAt(wpt.x, wpt.y);
-    if (dist) fitRect(dist.aabb);
+    var sub = hitSubnet(w.x, w.y);
+    if (sub) LOS.bus.emit('map:subnetClick', sub.id);
   }
 
-  function mountMap(mapContainer) {
-    if (mountedOnce || !mapContainer) return;
-    mountedOnce = true;
-    container = mapContainer;
-    container.innerHTML = '';
-    canvas = global.document.createElement('canvas');
-    canvas.className = 'map-canvas';
-    canvas.id = M.canvasId;
-    container.appendChild(canvas);
-    ctx = canvas.getContext('2d');
+  function onWheel(event) {
+    event.preventDefault();
+    var rect = svg.getBoundingClientRect();
+    var sx = event.clientX - rect.left;
+    var sy = event.clientY - rect.top;
+    var w = s2w(sx, sy);
+    var step = event.deltaY < 0 ? CAM.wheelStep : 1 / CAM.wheelStep;
+    var z = clampCamZ(cam.z * step);
+    if (z === cam.z) return;
+    // Зум к курсору: мировая точка под курсором остаётся на месте
+    var newEffZ = baseZ * z;
+    cam.x = w.x - (sx - dims.w * 0.5) / newEffZ;
+    cam.y = w.y + (sy - dims.h * 0.5) / newEffZ;
+    cam.z = z;
+    LOS.setCamera({ x: cam.x, y: cam.y, z: cam.z });
+  }
 
-    canvas.addEventListener('pointerdown', handlePointerDown);
-    canvas.addEventListener('pointermove', handlePointerMove);
-    canvas.addEventListener('pointerup', handlePointerUp);
-    canvas.addEventListener('pointercancel', handlePointerCancel);
-    canvas.addEventListener('pointerleave', handlePointerLeave);
-    canvas.addEventListener('contextmenu', handleContextMenu);
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-    canvas.addEventListener('dblclick', handleDblClick);
+  function onDblClick(event) {
+    var rect = svg.getBoundingClientRect();
+    var sx = event.clientX - rect.left;
+    var sy = event.clientY - rect.top;
+    var w = s2w(sx, sy);
+    var sub = hitSubnet(w.x, w.y);
+    if (sub) fitSubnet(sub.id);
+    else fitAll();
+  }
 
-    if (typeof global.ResizeObserver === 'function') {
-      resizeObserver = new global.ResizeObserver(function () { resizeCanvas(); });
-      resizeObserver.observe(container);
-    }
-    var onWindowResize = function () { resizeCanvas(); };
-    global.addEventListener('resize', onWindowResize);
-
-    LOS.bus.on('settings:change', function () {
-      syncLoop();
-      if (isMapVisible()) requestRender();
-    });
-    LOS.bus.on('network:change', function () {
-      hoveredEdgeId = null;
-      requestRender();
-    });
-    LOS.bus.on('node:captured', function (payload) {
-      if (!LOS.settings.animations || !payload) return;
-      var ts = global.performance ? global.performance.now() : 0;
-      captureEffects.push({ nodeId: payload.nodeId, buildingId: payload.buildingId, startTs: ts });
-    });
-    LOS.bus.on('map:dirty', function () {
-      lastStateTs = global.performance ? global.performance.now() : 0;
-      requestRender();
-      if (hoveredNodeId) {
-        var nodes = LOS.state.nodes || [];
-        for (var i = 0; i < nodes.length; i += 1) {
-          if (nodes[i].id === hoveredNodeId) {
-            LOS.bus.emit('tooltip:show', buildNodeTooltip(nodes[i], lastClientX, lastClientY));
-            break;
-          }
-        }
-      }
-    });
-    LOS.bus.on('control:change', function () { requestRender(); });
-    LOS.bus.on('state:change', function () {
-      lastStateTs = global.performance ? global.performance.now() : 0;
-      if (isMapVisible()) requestRender();
-    });
-    LOS.bus.on('camera:change', function () {
-      clampCamera();
-      if (isMapVisible()) requestRender();
-    });
-    LOS.bus.on('ui:zoomDistrict', function (districtId) {
-      if (LOS.map && LOS.map.fitDistrict) LOS.map.fitDistrict(districtId);
-    });
-    LOS.bus.on('tab:change', function () {
+  function onPointerLeave() {
+    if (!drag) {
+      hover = { kind: null, id: null };
       LOS.bus.emit('tooltip:hide');
-      resizeCanvas();
-      syncLoop();
-    });
-    LOS.bus.on('screen:change', function () {
-      resizeCanvas();
-      syncLoop();
-    });
-
-    LOS.onDestroy(function () {
-      stopAnimationLoop();
-      if (singleRafId !== null) { global.cancelAnimationFrame(singleRafId); singleRafId = null; }
-      if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
-      global.removeEventListener('resize', onWindowResize);
-      if (canvas) {
-        canvas.removeEventListener('pointerdown', handlePointerDown);
-        canvas.removeEventListener('pointermove', handlePointerMove);
-        canvas.removeEventListener('pointerup', handlePointerUp);
-        canvas.removeEventListener('pointercancel', handlePointerCancel);
-        canvas.removeEventListener('pointerleave', handlePointerLeave);
-        canvas.removeEventListener('contextmenu', handleContextMenu);
-        canvas.removeEventListener('wheel', handleWheel);
-        canvas.removeEventListener('dblclick', handleDblClick);
-      }
-      canvas = null; ctx = null; container = null;
-      mountedOnce = false; dragState = null;
-      hoveredNodeId = null; hoveredEdgeId = null;
-      captureEffects = [];
-    });
-
-    resizeCanvas();
-    syncLoop();
+    }
   }
 
-  LOS.bus.on('map:mount', function (mapContainer) { mountMap(mapContainer); });
+  // ---------------------------------------------------------------------------
+  // Монтирование
+  // ---------------------------------------------------------------------------
+  function mount(container) {
+    if (svg || destroyed) return;
+    mountEl = container;
+    dims.w = container.clientWidth || 800;
+    dims.h = container.clientHeight || 600;
+    buildSvg();
+    container.appendChild(svg);
 
+    applyCamera();
+    initPackets();
+    render();
+
+    svg.addEventListener('pointermove', onPointerMove);
+    svg.addEventListener('pointerdown', onPointerDown);
+    svg.addEventListener('pointermove', onPointerMoveDrag);
+    svg.addEventListener('pointerup', onPointerUp);
+    svg.addEventListener('pointerleave', onPointerLeave);
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    svg.addEventListener('dblclick', onDblClick);
+    svg.style.cursor = 'grab';
+
+    global.addEventListener('resize', onResize);
+    if (global.ResizeObserver && mountEl) {
+      var ro = new global.ResizeObserver(onResize);
+      ro.observe(mountEl);
+      LOS.onDestroy(function () { try { ro.disconnect(); } catch (e) {} });
+    }
+
+    lastTs = 0;
+    rafId = global.requestAnimationFrame(tickFrame);
+  }
+
+  function onResize() {
+    if (!svg || destroyed) return;
+    dims.w = mountEl.clientWidth || dims.w;
+    dims.h = mountEl.clientHeight || dims.h;
+    svg.setAttribute('viewBox', '0 0 ' + dims.w + ' ' + dims.h);
+    renderBackground();
+    computeBaseZ();
+    render();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Подписки на шину
+  // ---------------------------------------------------------------------------
+  LOS.bus.on('map:mount', mount);
+  LOS.bus.on('map:dirty', function () { render(); });
+  LOS.bus.on('camera:change', function () { if (svg) applyCamera(); });
+  LOS.bus.on('settings:change', function (settings) {
+    if (!svg) return;
+    if (settings && settings.trafficDensity !== undefined) initPackets();
+    render();
+  });
+  LOS.bus.on('network:change', function () { if (svg) render(); });
+  LOS.bus.on('screen:change', function (screenId) {
+    if (!svg) return;
+    if (screenId === 'game') {
+      if (!rafId) { lastTs = 0; rafId = global.requestAnimationFrame(tickFrame); }
+    } else if (rafId) {
+      global.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  });
+
+  LOS.onDestroy(function () {
+    destroyed = true;
+    if (rafId) global.cancelAnimationFrame(rafId);
+    rafId = null;
+    if (svg) {
+      if (svg.parentNode) svg.parentNode.removeChild(svg);
+      svg = null;
+    }
+    global.removeEventListener('resize', onResize);
+    mountEl = null;
+  });
+
+  // Публичный API
   LOS.map = {
-    mount: mountMap,
-    isLoopRunning: function () { return loopRunning; },
-    isAnimating: function () { return shouldLoop(); },
-    getLodBand: function () { return lodForZoom(LOS.camera.z); },
-    fitRect: fitRect,
-    fitDistrict: function (districtId) {
-      var d = LOS.world && LOS.world.districtById[districtId];
-      if (!d) return;
-      // Приближаем на уровень L1/L2 (учитывая minZ для L1, если полигон высокий)
-      fitRect(d.aabb);
-      if (LOS.camera.z < CAM.lodL1From) {
-        LOS.camera.z = CAM.lodL1From + 0.15;
-        clampCamera();
-        requestRender();
-      }
-    },
-    screenToWorld: screenToWorld,
-    worldToScreen: worldToScreen,
-    getMinimapRect: getMinimapRect
+    mount: mount,
+    render: render,
+    fitAll: fitAll,
+    fitSubnet: fitSubnet,
+    getCamera: function () { return { x: cam.x, y: cam.y, z: cam.z }; },
+    getViewportRect: function () {
+      // Мировой прямоугольник, видимый сейчас (для мини-карты)
+      var halfW = (dims.w * 0.5) / effZ;
+      var halfH = (dims.h * 0.5) / effZ;
+      return { x: cam.x - halfW, y: cam.y - halfH, w: halfW * 2, h: halfH * 2 };
+    }
   };
 })(window);

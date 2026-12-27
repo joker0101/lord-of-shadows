@@ -1,10 +1,13 @@
 /*
- * core.js — игровое ядро «Lord of Shadows.exe» (Этап 4: Плотный город, сеть, лента).
- * namespace window.LOS, шина LOS.bus, живое состояние LOS.state (v4) на основе LOS.world,
- * тиковый цикл (1 тик/сек, x2/x4, пауза), захват с 2 слотами и captureSourceId,
- * иерархия контроля (улица → район → город) с гейтами, множителями и бонусами,
- * видимость оверлея «Сеть» (networkVisible), генератор новостных заголовков на милстоуны,
- * камера LOS.camera, сохранение/автосейв и настройки через try/catch, полный экран, обучение.
+ * core.js — игровое ядро «Lord of Shadows.exe» (Этап 8: Взгляд червя, SVG-сеть).
+ * namespace window.LOS, шина LOS.bus, живое состояние LOS.state (v4) на основе
+ * LOS.world, тиковый цикл (1 тик/сек, x2/x4, пауза), захват с 2 слотами и
+ * captureSourceId, иерархия контроля (подсеть → сеть) с гейтами, множителями и
+ * бонусами, видимость оверлея «Сеть» (networkVisible), новостная лента,
+ * камера LOS.camera, сохранение/автосейв и настройки через try/catch, полный экран.
+ *
+ * Метафора: сеть глазами червя. Подсети (hulls) = районы, узлы = устройства,
+ * каналы = рёбра, пакеты = трафик, шлюзы (gateway) = бывшие мосты.
  */
 (function (global) {
   'use strict';
@@ -89,9 +92,9 @@
       var dim = size || DATA.config.iconSize;
       var cfg = DATA.config;
       return (
-        '<svg class="svg-icon" viewBox="' + cfg.svgViewBox + '" width="' + dim + '" height="' + dim + '" ' +
-        'fill="none" stroke="currentColor" stroke-width="' + cfg.iconStroke + '" ' +
-        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+        '<svg class=\"svg-icon\" viewBox=\"' + cfg.svgViewBox + '\" width=\"' + dim + '\" height=\"' + dim + '\" ' +
+        'fill=\"none\" stroke=\"currentColor\" stroke-width=\"' + cfg.iconStroke + '\" ' +
+        'stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\">' +
         inner +
         '</svg>'
       );
@@ -105,7 +108,7 @@
 
   LOS.formatNumber = function (value) {
     var fixed = Number(value).toFixed(DATA.config.incomeDecimals);
-    fixed = fixed.replace(/\.?0+$/, '');
+    fixed = fixed.replace(/\\.?0+$/, '');
     return fixed === '' || fixed === '-' ? '0' : fixed;
   };
 
@@ -138,7 +141,7 @@
 
   function totalCityPopulation() {
     var sum = 0;
-    (LOS.world.districts || []).forEach(function (d) {
+    (LOS.world.subnets || []).forEach(function (d) {
       sum += d.population || 0;
     });
     return sum;
@@ -183,7 +186,7 @@
       news: buildInitialNews(),
       tutorialStep: 0,
       tutorialDone: false,
-      // Forward-compat (Etap 8): закладывается как поле, логика НЕ реализована
+      // Forward-compat (Этап 9): закладывается как поле, логика НЕ реализована
       consciousness: 0
     };
   }
@@ -355,17 +358,11 @@
       trafficDensity: LOS.settings.trafficDensity
     };
     applyValidPatch(LOS.settings, patch || {});
-    // Плотность трафика: 0..100% (0% — улицы пустые)
     if (typeof LOS.settings.trafficDensity !== 'number' || !isFinite(LOS.settings.trafficDensity)) {
       LOS.settings.trafficDensity = DATA.settingsDefaults.trafficDensity;
     }
     LOS.settings.trafficDensity = Math.max(0, Math.min(100, Math.round(LOS.settings.trafficDensity)));
     saveSettings();
-
-    if (before.trafficDensity !== LOS.settings.trafficDensity && LOS.agents) {
-      LOS.agents.respawn();
-      LOS.bus.emit('map:dirty');
-    }
 
     if (before.animations !== LOS.settings.animations) {
       pushLog(LOS.settings.animations ? logLevels.success : logLevels.info,
@@ -414,7 +411,7 @@
   };
 
   // ---------------------------------------------------------------------------
-  // Узлы, гейты, иерархия контроля, доход и статистика районов
+  // Узлы, гейты, иерархия контроля, доход и статистика подсетей
   // ---------------------------------------------------------------------------
   function getNodeById(id) {
     var nodes = LOS.state.nodes;
@@ -445,113 +442,97 @@
   }
   LOS.getCaptureSlotsUsed = countCapturing;
 
+  // Gateway-узлы (бывшие relay): открывают нижний кластер
+  LOS.gatewayNodes = function () {
+    var nodes = LOS.state.nodes;
+    var out = [];
+    for (var i = 0; i < nodes.length; i += 1) { if (nodes[i].type === 'gateway') out.push(nodes[i]); }
+    return out;
+  };
+  LOS.gatewayCapturedCount = function () {
+    var count = 0;
+    LOS.gatewayNodes().forEach(function (g) { if (g.status === 'owned') count += 1; });
+    return count;
+  };
+  LOS.lowerClusterOpen = function () { return LOS.gatewayCapturedCount() > 0; };
+  // alias для backward-compat с Этап 7
+  LOS.leftBankOpen = LOS.lowerClusterOpen;
+  LOS.gatewayName = function (node) {
+    if (!node) return '';
+    return 'Шлюз ' + node.id;
+  };
+  LOS.relayBridgeName = LOS.gatewayName;
+  LOS.relayNodes = LOS.gatewayNodes;
+  LOS.relayCapturedCount = LOS.gatewayCapturedCount;
+
   function getNodeGate(node) {
     if (!node) return { locked: false };
-    var c = LOS.control;
-    // Левый берег заблокирован до взятия хотя бы одного bridge-relay.
-    // bank живёт на world-узле (state.nodes его не держат — сейв-формат не ломаем).
     var wNode = LOS.world && LOS.world.nodeById[node.id];
     var bank = (wNode && wNode.bank) || node.bank || null;
-    if (bank === 'left' && !LOS.leftBankOpen()) {
-      return { locked: true, kind: 'river', id: null, name: '' };
+    // Нижний кластер залочен до захвата gateway-узла в разрыве
+    if (bank === 'left' && !LOS.lowerClusterOpen()) {
+      return { locked: true, kind: 'gap', id: null, name: '' };
     }
-    if (node.type === 'corp' && c && !c.streets[node.streetId]) {
-      var street = LOS.world.streetById[node.streetId];
-      return { locked: true, kind: 'street', id: node.streetId, name: street ? street.name : node.streetId };
+    var pct = LOS.subnetControlPct(node.subnetId);
+    if (node.type === 'corp' && pct < CTRL.corpGatePct) {
+      var subnet = LOS.world.subnetById[node.subnetId];
+      return { locked: true, kind: 'subnet', id: node.subnetId, name: subnet ? subnet.name : node.subnetId };
     }
-    if (node.type === 'server' && c && !c.districts[node.districtId]) {
-      var district = LOS.world.districtById[node.districtId];
-      return { locked: true, kind: 'district', id: node.districtId, name: district ? district.addressName : node.districtId };
+    if (node.type === 'server' && pct < CTRL.serverGatePct) {
+      var sd = LOS.world.subnetById[node.subnetId];
+      return { locked: true, kind: 'subnet', id: node.subnetId, name: sd ? sd.name : node.subnetId };
     }
     return { locked: false };
   }
   LOS.getNodeGate = getNodeGate;
 
-  // --- Relay-мосты (этап 6): открывают левый берег --------------------------
-  LOS.relayNodes = function () {
-    var nodes = LOS.state.nodes;
-    var out = [];
-    for (var i = 0; i < nodes.length; i += 1) { if (nodes[i].type === 'relay') out.push(nodes[i]); }
-    return out;
-  };
-  LOS.relayCapturedCount = function () {
-    var count = 0;
-    LOS.relayNodes().forEach(function (r) { if (r.status === 'owned') count += 1; });
-    return count;
-  };
-  LOS.leftBankOpen = function () { return LOS.relayCapturedCount() > 0; };
-  LOS.relayBridgeName = function (node) {
-    var w = node && LOS.world && LOS.world.bridges;
-    if (!w) return '';
-    for (var i = 0; i < w.length; i += 1) {
-      if (w[i].relay) {
-        // сопоставляем по положению (relay на мосту)
-        if (Math.abs(w[i].x1 - node.x) < 400 || Math.abs(w[i].x2 - node.x) < 400) return w[i].name;
-      }
-    }
-    return LOS.relayNodes() && node ? '' : '';
-  };
-
   // ---------------------------------------------------------------------------
-  // Контроль сектора (ТЗ 7.3): единый механизм controlPct для sector/region/
-  // oblast/country. Узел → сектор → ГОРОД. Возвращает процент контроля.
+  // Контроль подсети: единый механизм controlPct. Узел → подсеть → СЕТЬ.
+  // Контроль подсети считается по домашним узлам (home): corp-узёл открывается
+  // на 50%, server-узёл — на 100% контроля подсети.
   // ---------------------------------------------------------------------------
   function isOwned(nodeId) {
     var n = getNodeById(nodeId);
     return !!(n && n.status === 'owned');
   }
 
-  function streetControlPct(node) {
-    var street = LOS.world && LOS.world.streetById[node.streetId];
-    if (!street) return 0;
-    var count = 0;
-    for (var i = 0; i < street.nodeIds.length; i += 1) {
-      if (isOwned(street.nodeIds[i])) count += 1;
-    }
-    return street.nodeIds.length ? Math.round((count / street.nodeIds.length) * DATA.config.percentBase) : 0;
-  }
-
   LOS.controlPct = function (node) {
-    // Контроль СЕКТОRA узла (будущий единый якорь для region/oblast/country)
-    var sectorId = node && node.districtId;
-    if (!sectorId) return 0;
-    return LOS.sectorControlPct(sectorId);
+    var subnetId = node && node.subnetId;
+    if (!subnetId) return 0;
+    return LOS.subnetControlPct(subnetId);
   };
 
-  LOS.sectorControlPct = function (sectorId) {
-    var sector = LOS.world && LOS.world.sectorById[sectorId];
-    if (!sector) return 0;
+  LOS.subnetControlPct = function (subnetId) {
+    var subnet = LOS.world && LOS.world.subnetById[subnetId];
+    if (!subnet) return 0;
     var owned = 0, total = 0;
-    sector.streetIds.forEach(function (sid) {
-      var st = LOS.world.streetById[sid];
-      if (!st) return;
+    subnet.nodeIds.forEach(function (nid) {
+      var n = getNodeById(nid);
+      if (!n || n.type !== 'home') return;
       total += 1;
-      st.nodeIds.forEach(function (nid) { if (isOwned(nid)) owned += 1; });
+      if (n.status === 'owned') owned += 1;
     });
     return total ? Math.round((owned / total) * DATA.config.percentBase) : 0;
   };
 
   LOS.cityControlPct = function () {
     var owned = 0, total = 0;
-    LOS.world.sectors.forEach(function (sec) {
-      sec.streetIds.forEach(function (sid) {
-        var st = LOS.world.streetById[sid];
-        if (!st) return;
+    LOS.world.subnets.forEach(function (sub) {
+      sub.nodeIds.forEach(function (nid) {
+        var n = getNodeById(nid);
+        if (!n || n.type !== 'home') return;
         total += 1;
-        st.nodeIds.forEach(function (nid) { if (isOwned(nid)) owned += 1; });
+        if (n.status === 'owned') owned += 1;
       });
     });
     return total ? Math.round((owned / total) * DATA.config.percentBase) : 0;
   };
 
-  LOS.streetControlPct = streetControlPct;
-
   function nodeMultiplier(node) {
     var c = LOS.control;
     if (!c) return 1;
     var mult = 1;
-    if (c.streets[node.streetId]) mult *= CTRL.streetMultiplier;
-    if (c.districts[node.districtId]) mult *= CTRL.districtMultiplier;
+    if (c.subnets[node.subnetId]) mult *= CTRL.subnetMultiplier;
     if (c.city) mult *= CTRL.cityMultiplier;
     return mult;
   }
@@ -587,25 +568,20 @@
         income += n.income * nodeMultiplier(n);
       }
     }
-    var streetsTotal = d.streetIds.length;
-    var streetsControlled = 0;
-    for (var j = 0; j < streetsTotal; j += 1) {
-      if (LOS.control.streets[d.streetIds[j]]) streetsControlled += 1;
-    }
-      return {
-        id: d.id,
-        name: d.name,
-        generic: d.generic || d.name,
-        addressName: d.addressName,
+    return {
+      id: d.id,
+      name: d.name,
+      generic: d.generic || d.name,
+      addressName: d.addressName,
       kindName: d.kindName,
       population: d.population,
       owned: owned,
       total: total,
-      streetsControlled: streetsControlled,
-      streetsTotal: streetsTotal,
+      streetsControlled: 0,
+      streetsTotal: 0,
       income: income,
       percent: total ? Math.round((owned / total) * DATA.config.percentBase) : 0,
-      controlled: !!LOS.control.districts[districtId],
+      controlled: !!LOS.control.subnets[districtId],
       aabb: d.aabb
     };
   };
@@ -615,10 +591,7 @@
     var worldNode = LOS.world.nodeById[targetNode.id];
     var bestId = null;
     var bestDist = Infinity;
-    var dx;
-    var dy;
-    var d2;
-
+    var dx, dy, d2;
     if (worldNode && worldNode.links) {
       for (var i = 0; i < worldNode.links.length; i += 1) {
         var nb = getNodeById(worldNode.links[i]);
@@ -630,7 +603,6 @@
       }
     }
     if (bestId) return bestId;
-
     var nodes = LOS.state.nodes;
     for (var j = 0; j < nodes.length; j += 1) {
       var cand = nodes[j];
@@ -653,6 +625,7 @@
     nodes.forEach(function (n) { lookup[n.id] = n; });
 
     var snap = {
+      subnets: {},
       streets: {},
       districts: {},
       gates: {},
@@ -666,41 +639,32 @@
 
     var world = LOS.world;
 
-    world.streets.forEach(function (street) {
+    world.subnets.forEach(function (sub) {
       var homes = 0;
       var homesOwned = 0;
-      for (var i = 0; i < street.nodeIds.length; i += 1) {
-        var n = lookup[street.nodeIds[i]];
-        if (!n || n.type !== 'home') continue;
-        homes += 1;
-        if (n.status === 'owned') homesOwned += 1;
+      var total = 0;
+      for (var i = 0; i < sub.nodeIds.length; i += 1) {
+        var n = lookup[sub.nodeIds[i]];
+        if (!n) continue;
+        total += 1;
+        if (n.status === 'owned') {
+          homesOwned += 1;
+          if (n.type === 'home') homesOwned = homesOwned; // учтём ниже
+        }
+        if (n.type === 'home') homes += 1;
       }
-      snap.streets[street.id] = homes > 0 && homesOwned === homes;
-      if (snap.streets[street.id]) snap.streetsCount += 1;
+      // Подсеть контролируема: все home-узлы захвачены (≥100%)
+      snap.subnets[sub.id] = homes > 0 && homesOwned === homes;
+      if (snap.subnets[sub.id]) snap.districtsCount += 1;
+      // alias для compat
+      snap.districts[sub.id] = snap.subnets[sub.id];
     });
 
-    world.districts.forEach(function (d) {
-      var allStreets = true;
-      for (var i = 0; i < d.streetIds.length; i += 1) {
-        if (!snap.streets[d.streetIds[i]]) { allStreets = false; break; }
-      }
-      var corps = 0;
-      var corpsOwned = 0;
-      for (var j = 0; j < d.nodeIds.length; j += 1) {
-        var n = lookup[d.nodeIds[j]];
-        if (!n || n.type !== 'corp') continue;
-        corps += 1;
-        if (n.status === 'owned') corpsOwned += 1;
-      }
-      snap.districts[d.id] = allStreets && corpsOwned === corps;
-      if (snap.districts[d.id]) snap.districtsCount += 1;
-    });
-
-    snap.city = world.districts.every(function (d) { return snap.districts[d.id]; });
+    snap.city = world.subnets.every(function (d) { return snap.subnets[d.id]; });
 
     nodes.forEach(function (n) {
-      if (n.type === 'corp' && !snap.streets[n.streetId]) snap.gates[n.id] = 'street:' + n.streetId;
-      else if (n.type === 'server' && !snap.districts[n.districtId]) snap.gates[n.id] = 'district:' + n.districtId;
+      if (n.type === 'corp' && !snap.subnets[n.subnetId]) snap.gates[n.id] = 'subnet:' + n.subnetId;
+      else if (n.type === 'server' && !snap.subnets[n.districtId]) snap.gates[n.id] = 'subnet:' + n.districtId;
       else snap.gates[n.id] = null;
       if (n.status === 'owned') snap.owned += 1;
     });
@@ -712,26 +676,16 @@
     if (!silent && prev) {
       var bonus = 0;
 
-      world.streets.forEach(function (street) {
-        if (snap.streets[street.id] && !prev.streets[street.id]) {
-          bonus += CTRL.streetBonus;
-          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.streetControlled, {
-            name: street.name, bonus: CTRL.streetBonus, mult: LOS.formatMult(CTRL.streetMultiplier)
+      world.subnets.forEach(function (sub) {
+        if (snap.subnets[sub.id] && !prev.subnets[sub.id]) {
+          bonus += CTRL.subnetBonus;
+          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.subnetControlled, {
+            name: sub.name, bonus: CTRL.subnetBonus, mult: LOS.formatMult(CTRL.subnetMultiplier)
           }));
-          pushNews(LOS.util.template(DATA.news.milestones.streetControlled, { name: street.name }));
-        }
-      });
-
-      world.districts.forEach(function (d) {
-        if (snap.districts[d.id] && !prev.districts[d.id]) {
-          bonus += CTRL.districtBonus;
-          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.districtControlled, {
-            name: d.name, bonus: CTRL.districtBonus, mult: LOS.formatMult(CTRL.districtMultiplier)
-          }));
-          pushNews(LOS.util.template(DATA.news.milestones.districtControlled, { name: d.name }));
+          pushNews(LOS.util.template(DATA.news.milestones.subnetControlled, { name: sub.name }));
           announcements.push({
             type: 'districtControl',
-            params: { name: d.name, bonus: CTRL.districtBonus, mult: LOS.formatMult(CTRL.districtMultiplier) }
+            params: { name: sub.name, bonus: CTRL.subnetBonus, mult: LOS.formatMult(CTRL.subnetMultiplier) }
           });
         }
       });
@@ -788,13 +742,10 @@
     var gate = getNodeGate(node);
     if (gate.locked) {
       var entityText;
-      if (gate.kind === 'river') {
-        entityText = DATA.logMessages.gateRiverEntity;
+      if (gate.kind === 'gap') {
+        entityText = DATA.logMessages.gateGapEntity;
       } else {
-        entityText = LOS.util.template(
-          gate.kind === 'street' ? DATA.logMessages.gateStreetEntity : DATA.logMessages.gateDistrictEntity,
-          { name: gate.name }
-        );
+        entityText = LOS.util.template(DATA.logMessages.gateSubnetEntity, { name: gate.name });
       }
       pushLog(logLevels.warn, LOS.util.template(DATA.logMessages.nodeLocked, {
         id: node.id, entity: entityText
@@ -811,14 +762,10 @@
     node.progress = 0;
     node.captureSourceId = findCaptureSourceId(node);
 
-    var street = LOS.world.streetById[node.streetId];
     var sec = BAL.nodeTypes[node.type].captureSec;
     pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.captureStart, {
       id: node.id, type: DATA.map.typeNames[node.type], sec: sec
     }));
-    if (street) {
-      pushNews(LOS.util.template(DATA.news.milestones.streetCapture, { name: street.name }));
-    }
 
     LOS.bus.emit('state:change');
     LOS.bus.emit('map:dirty');
@@ -921,19 +868,19 @@
         pushLog(logLevels.success, LOS.util.template(DATA.logMessages.captureDone, {
           id: node.id, income: node.income, os: node.osLabel, det: BAL.detectionOnCapture
         }));
-        // Relay-мост: +150 CPU, лог, открывает левый берег (2-й/3-й — тоже +150 и слот)
-        if (node.type === 'relay') {
-          state.resources.cpu += BAL.relayReward;
-          var rname = LOS.relayBridgeName(node) || '';
-          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.relayCaptured, {
-            name: rname, reward: BAL.relayReward
+        // Gateway-шлюз: +150 CPU, лог, открывает нижний кластер
+        if (node.type === 'gateway') {
+          state.resources.cpu += BAL.gatewayReward;
+          var gname = LOS.gatewayName(node) || '';
+          pushLog(logLevels.success, LOS.util.template(DATA.logMessages.gatewayCaptured, {
+            name: gname, reward: BAL.gatewayReward
           }));
-          pushNews(LOS.util.template(DATA.news.milestones.relayCaptured, { name: rname }));
-          if (LOS.relayCapturedCount() === 1) {
-            pushLog(logLevels.alert, LOS.util.template(DATA.logMessages.leftBankOpened, { name: rname }));
-            pushNews(LOS.util.template(DATA.news.milestones.relayOpened, { name: rname }));
+          pushNews(LOS.util.template(DATA.news.milestones.gatewayCaptured, { name: gname }));
+          if (LOS.gatewayCapturedCount() === 1) {
+            pushLog(logLevels.alert, LOS.util.template(DATA.logMessages.lowerClusterOpened, { name: gname }));
+            pushNews(LOS.util.template(DATA.news.milestones.gatewayOpened, { name: gname }));
           } else {
-            pushLog(logLevels.success, LOS.util.template(DATA.logMessages.relaySlot, { name: rname }));
+            pushLog(logLevels.success, LOS.util.template(DATA.logMessages.gatewaySlot, { name: gname }));
           }
         }
       }
@@ -948,7 +895,7 @@
     var announcements = [];
     if (capturedNodes.length) {
       capturedNodes.forEach(function (n) {
-        LOS.bus.emit('node:captured', { nodeId: n.id, buildingId: n.buildingId });
+        LOS.bus.emit('node:captured', { nodeId: n.id, buildingId: null });
         if (n.type === 'server') {
           pushNews(LOS.util.template(DATA.news.milestones.serverBreached, { id: n.id }));
         }
@@ -1031,8 +978,8 @@
       nodes: LOS.state.nodes.map(function (n) {
         return {
           id: n.id, type: n.type, x: n.x, y: n.y,
-          streetId: n.streetId, districtId: n.districtId, buildingId: n.buildingId,
-          number: n.number, status: n.status, progress: n.progress,
+          subnetId: n.subnetId, districtId: n.districtId,
+          status: n.status, progress: n.progress,
           captureSourceId: n.captureSourceId || null,
           income: n.income, osLabel: n.osLabel || ''
         };
@@ -1042,14 +989,16 @@
       news: (LOS.state.news || []).slice(-(DATA.news.maxItems || 14)),
       tutorialStep: LOS.state.tutorialStep,
       tutorialDone: !!LOS.state.tutorialDone,
+      consciousness: LOS.state.consciousness || 0,
       camera: {
         x: roundCamera(LOS.camera.x),
         y: roundCamera(LOS.camera.y),
         z: roundCamera(LOS.camera.z)
       },
       control: {
-        streets: Object.keys(LOS.control.streets).filter(function (id) { return LOS.control.streets[id]; }),
+        subnets: Object.keys(LOS.control.subnets).filter(function (id) { return LOS.control.subnets[id]; }),
         districts: Object.keys(LOS.control.districts).filter(function (id) { return LOS.control.districts[id]; }),
+        streets: Object.keys(LOS.control.streets).filter(function (id) { return LOS.control.streets[id]; }),
         city: !!LOS.control.city,
         gates: Object.assign({}, LOS.control.gates)
       }
@@ -1139,10 +1088,8 @@
         type: n.type || template.type,
         x: Number(n.x) || template.x,
         y: Number(n.y) || template.y,
-        streetId: n.streetId || template.streetId,
+        subnetId: n.subnetId || template.subnetId,
         districtId: n.districtId || template.districtId,
-        buildingId: n.buildingId || template.buildingId,
-        number: n.number || template.number,
         status: n.status || 'free',
         progress: Number(n.progress) || 0,
         captureSourceId: n.captureSourceId || null,
@@ -1160,6 +1107,7 @@
       : buildInitialNews();
     LOS.state.tutorialStep = Number(data.tutorialStep) || 0;
     LOS.state.tutorialDone = !!data.tutorialDone;
+    LOS.state.consciousness = Number(data.consciousness) || 0;
     LOS.state.tab = DATA.initialState.tab;
     LOS.state.screen = 'game';
 
@@ -1178,9 +1126,6 @@
 
     LOS.control = null;
     recomputeControl(true);
-
-    // Агенты в сейв не пишутся: респавн по seed при загрузке
-    if (LOS.agents) LOS.agents.respawn();
 
     if (storageFallbackActive && !logHasStorageWarning()) insertStorageWarningEntry();
 
@@ -1311,10 +1256,8 @@
         type: t.type,
         x: t.x,
         y: t.y,
-        streetId: t.streetId,
+        subnetId: t.subnetId,
         districtId: t.districtId,
-        buildingId: t.buildingId,
-        number: t.number,
         status: t.startOwned ? 'owned' : 'free',
         progress: t.startOwned ? 1 : 0,
         captureSourceId: null,
@@ -1327,6 +1270,7 @@
     LOS.state.news = buildInitialNews();
     LOS.state.tutorialStep = 0;
     LOS.state.tutorialDone = false;
+    LOS.state.consciousness = 0;
     if (storageFallbackActive) insertStorageWarningEntry();
 
     LOS.state.tab = DATA.initialState.tab;
@@ -1336,11 +1280,9 @@
     LOS.control = null;
     recomputeControl(true);
 
-    // Жизнь города: агенты респавнятся детерминированно по seed
-    if (LOS.agents) LOS.agents.respawn();
     pushLog(DATA.log.defaultLevel, LOS.util.template(DATA.logMessages.cityAlive, {
       population: totalCityPopulation(),
-      cars: LOS.agents ? LOS.agents.getCarCount() : 0
+      cars: 0
     }));
 
     safeWriteStorage(DATA.saveKey, JSON.stringify(serializeSave()));
