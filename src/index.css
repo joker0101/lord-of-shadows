@@ -1,0 +1,11 @@
+/* Сброс отступов для контейнера превью; все стили игры живут в lord-of-shadows/css/style.css */
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e12;
+}
