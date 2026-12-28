@@ -258,9 +258,11 @@
       if (n.kind === 'switch') size = baseSize * 1.3;
       if (n.kind === 'isp') size = baseSize * 1.7;
       if (hoverNode === n) { size *= 1.4; }
-      // culling: фрустум + минимальный размер на экране (≥10px при известном viewport)
+      // culling: фрустум + минимальный размер на экране (≥10px при известном viewport).
+      // Захваченные (owned) узлы — ваша территория: culling по размеру не применяем,
+      // они всегда видны (если в фрустоме).
       if (!inFrustum(n.x, n.y, n.z, 0.6)) continue;
-      if (viewport && viewport.w && viewport.h) {
+      if (viewport && viewport.w && viewport.h && !n.owned) {
         var sr = screenRadius(n.x, n.y, n.z, size);
         if (sr < 10) continue;
       }
