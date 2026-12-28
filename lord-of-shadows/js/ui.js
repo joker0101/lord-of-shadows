@@ -1606,6 +1606,7 @@
   LOS.bus.on('av:open', function () { LOS.ui.princeSay(pickPhrase('avopen')); });
   LOS.bus.on('av:win', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('avwin')); });
   LOS.bus.on('module:install', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('evo')); });
+  LOS.bus.on('card:stolen', function () { princeFlash('curious', 2000); LOS.ui.princeSay(pickPhrase('card')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {

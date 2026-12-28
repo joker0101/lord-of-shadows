@@ -383,8 +383,8 @@ const DATA = sandbox.LOS_DATA;
 Math.random = () => 0.999999;
 
 console.log('\n== Данные (gamedata.js) ==');
-check('16 узлов в топологии (11 базовых + 5 по календарю 1996–1999)', DATA.topology.nodes.length === 16, String(DATA.topology.nodes.length));
-check('22 связи (13 базовых + 9 растущей сети)', DATA.topology.links.length === 22, String(DATA.topology.links.length));
+check('17 узлов в топологии (11 базовых + 5 по календарю 1996–1999 + BANK-1)', DATA.topology.nodes.length === 17, String(DATA.topology.nodes.length));
+check('23 связи (13 базовых + 9 растущей сети + BANK-1)', DATA.topology.links.length === 23, String(DATA.topology.links.length));
 const pcs = DATA.topology.nodes.filter((n) => n.kind === 'pc');
 check('3 домашних ПК owned из 7 pc-узлов (новые — по календарю)', pcs.length === 7 && pcs.filter((n) => n.owned).length === 3 && ['PC-01','PC-02','PC-03'].every((id) => pcs.find((n) => n.id === id).owned));
 const isp = DATA.topology.nodes.find((n) => n.id === 'ISP-1');
@@ -408,7 +408,7 @@ check('3 действия AV с контрами', Object.keys(DATA.av.actions).
 
 console.log('\n== Движок LOS3D (scene.js) ==');
 LOS.buildWorld();
-check('world: 16 узлов в состоянии', Object.keys(LOS.state.nodes).length === 16);
+check('world: 17 узлов в состоянии', Object.keys(LOS.state.nodes).length === 17);
 const scene = new LOS.Scene();
 const cam = new LOS.Camera();
 cam.update(16 / 9);
@@ -424,10 +424,10 @@ Object.keys(LOS.state.nodes).forEach((id) => {
 LOS.state.links.forEach((l) => scene.addLink(scene.getNode(l.a), scene.getNode(l.b), l.trunk));
 scene.initParticles();
 scene.initPackets();
-check('сцена: 16 узлов', scene.nodes.length === 16);
-check('сцена: 22 связи', scene.links.length === 22);
+check('сцена: 17 узлов', scene.nodes.length === 17);
+check('сцена: 23 связи', scene.links.length === 23);
 check('сцена: частицы инициированы', scene.particles.length > 0);
-check('сцена: пакеты по ссылкам', scene.packets.length === 22 * DATA.engine.geometry.packetPerLink);
+check('сцена: пакеты по ссылкам', scene.packets.length === 23 * DATA.engine.geometry.packetPerLink);
 
 const viewOn = scene.buildView(cam, 1.0, true, null);
 check('view (анимации ВКЛ): quads > 0', viewOn.quadCount > 0, String(viewOn.quadCount));
@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.8.5: штамп сборки', LOS.BUILD === 'v1.1.8.5');
+    check('v1.1.9: штамп сборки', LOS.BUILD === 'v1.1.9');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2666,6 +2666,54 @@ function finish() {
     LOS.ui.updatePrinceLife(nowB + 201016);
     check('v1.1.8.3: езда плавная (ease), позиция в полосе', xB1 > 0 && xB1 < maxTxB && PB.x > xB1 && PB.x <= (1200 - 200 - 16));
     stripB.getBoundingClientRect = savedStripB; slotB.getBoundingClientRect = savedSlotB;
+  })();
+
+
+  // ============================ v1.1.9: банк и разведка ============================
+  console.log('\n== v1.1.9 ==');
+  (() => {
+    const BK = DATA.bank || {};
+    const accs = BK.accounts || [];
+    check('v1.1.9: банк — ≥10 счетов с балансами, есть давние и активные',
+      accs.length >= 10 && accs.every((a) => a.id && a.owner && a.balance > 0 && (a.activity === 'old' || a.activity === 'active')) &&
+      accs.filter((a) => a.activity === 'old').length >= 3 && accs.filter((a) => a.activity === 'active').length >= 3,
+      'n=' + accs.length);
+    const bankNode = DATA.topology.nodes.find((n) => n.id === 'BANK-1');
+    const bankLink = DATA.topology.links.some((l) => (l.a === 'BC-1' && l.b === 'BANK-1') || (l.a === 'BANK-1' && l.b === 'BC-1'));
+    check('v1.1.9: узел BANK-1 (kind bank) связан с BC-1', !!bankNode && bankNode.kind === 'bank' && bankLink);
+    const regFile = DATA.terminal.files['/bank/реестр_счетов.txt'];
+    check('v1.1.9: реестр банка в терминале BANK-1 и содержит все номера счетов',
+      !!regFile && regFile.owner === 'BANK-1' && accs.every((a) => regFile.content.join('\n').indexOf(a.id) >= 0) &&
+      LOS.terminal.filesFor('BANK-1').indexOf('/bank/реестр_счетов.txt') >= 0);
+    const cardFile7 = DATA.terminal.files['/home/PC-07/данные_карты_4419.txt'];
+    check('v1.1.9: карта PC-07 — файл с полем card, в терминале номер маскирован',
+      !!cardFile7 && !!cardFile7.card && cardFile7.card.owner === 'Эдуард' && cardFile7.card.pin === null &&
+      cardFile7.content.join('\n').indexOf('****') >= 0 && cardFile7.content.join('\n').indexOf(cardFile7.card.number) < 0);
+    check('v1.1.9: карты в данных — у части PIN есть, у части нет',
+      (BK.cards || []).length >= 5 && BK.cards.some((c) => !!c.pin) && BK.cards.some((c) => !c.pin));
+
+    LOS.newGame(); LOS.state.screen = 'game';
+    LOS.terminal.openNodeId = 'PC-07';
+    const stolen1 = LOS.stealFile('/home/PC-07/данные_карты_4419.txt');
+    const ic1 = (LOS.state.intelCards || []).find((c) => c.owner === 'Эдуард');
+    check('v1.1.9: кража карты → intelCards (номер/владелец/счёт, PIN не записан)',
+      stolen1 === true && !!ic1 && ic1.number === '4276 3812 0007 4419' && ic1.pin === null && ic1.account === '40702-009' && ic1.node === 'PC-07',
+      JSON.stringify(LOS.state.intelCards));
+    const stolenDup = LOS.stealFile('/home/PC-07/данные_карты_4419.txt');
+    check('v1.1.9: повторная кража той же карты не дублирует intelCards',
+      stolenDup === false && LOS.state.intelCards.filter((c) => c.number === ic1.number).length === 1);
+    LOS.terminal.openNodeId = 'PC-01';
+    LOS.stealFile('/home/PC-01/данные_карты_1120.txt');
+    const ic2 = (LOS.state.intelCards || []).find((c) => c.owner === 'Виктор Павлович');
+    check('v1.1.9: карта PC-01 — PIN известен (1974)', !!ic2 && ic2.pin === '1974');
+    LOS.save(); LOS.load();
+    check('v1.1.9: intelCards переживает сейв/загрузку', (LOS.state.intelCards || []).length === 2);
+    const PB9 = LOS.ui._prince; PB9.phraseQueue.length = 0;
+    LOS.bus.emit('card:stolen', { path: '/home/PC-07/данные_карты_4419.txt' });
+    const cardPool = DATA.ui.prince.phrases.reactions.card || [];
+    check('v1.1.9: Князь говорит про украденную карту (пул card)',
+      cardPool.length >= 3 && PB9.phraseQueue.some((t) => cardPool.indexOf(t) >= 0), JSON.stringify(PB9.phraseQueue));
+    LOS.terminal.openNodeId = null;
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

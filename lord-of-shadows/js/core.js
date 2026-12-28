@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.8.5';
+  LOS.BUILD = 'v1.1.9';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -95,6 +95,7 @@
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
+    intelCards: [],          // v1.1.9: украденные данные карт {number, owner, pin, account, node, path}
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -217,6 +218,7 @@
     LOS.state.modules = {};
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
+    LOS.state.intelCards = [];
     LOS.state.nextCaptureInstant = false;
     LOS.state.markedId = null;
     LOS.state.miners = {};
@@ -870,6 +872,21 @@
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
+    // v1.1.9: файл с данными карты -> разведка intelCards (один раз на номер)
+    var stolenEntry = DATA.terminal.files[path];
+    if (stolenEntry && stolenEntry.card) {
+      var card = stolenEntry.card;
+      if (!LOS.state.intelCards) LOS.state.intelCards = [];
+      var cardKnown = LOS.state.intelCards.some(function (c) { return c.number === card.number; });
+      if (!cardKnown) {
+        LOS.state.intelCards.push({ number: card.number, owner: card.owner, pin: card.pin || null, account: card.account || null, node: stolenEntry.owner || null, path: path });
+        LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.cardStolen
+          .replace('{owner}', card.owner)
+          .replace('{num}', card.number)
+          .replace('{pin}', card.pin ? card.pin : 'не записан')));
+        LOS.bus.emit('card:stolen', { path: path, number: card.number });
+      }
+    }
     LOS.bus.emit('data:change', LOS.state.data);
     LOS.bus.emit('state:change');
     LOS.save();
@@ -1283,6 +1300,7 @@
         modules: LOS.state.modules,
         kernelSrc: LOS.state.kernelSrc,
         stealUsed: LOS.state.stealUsed,
+        intelCards: LOS.state.intelCards || [],
         nextCaptureInstant: !!LOS.state.nextCaptureInstant,
         menuTheme: LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening',
         autoMode: LOS.settings.autoMode !== false,
@@ -1349,6 +1367,7 @@
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
+      LOS.state.intelCards = data.intelCards || []; // v1.1.9: старый сейв без поля -> []
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
       LOS.state.ghost = !!data.ghost; // ТИШИНА: старый сейв без поля -> false

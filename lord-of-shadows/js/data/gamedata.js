@@ -91,6 +91,7 @@
         { id: 'OFF-1', kind: 'pc', name: 'OFF-1 · Офис с выделенной линией', x: 420, y: -60, z: -330, owned: false, hidden: false, power: 30, defense: 3, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
         { id: 'CAFE-1', kind: 'pc', name: 'CAFE-1 · Интернет-кафе', x: -380, y: 300, z: -520, owned: false, hidden: false, power: 15, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
         { id: 'BC-1', kind: 'pc', name: 'BC-1 · Бизнес-центр', x: 380, y: 300, z: -520, owned: false, hidden: false, power: 40, defense: 3, hackReq: 3, hintFile: '/docs/passwd.txt', appearsYear: 1998 },
+        { id: 'BANK-1', kind: 'bank', name: 'BANK-1 · Банк «Северный Кредит»', x: 640, y: 140, z: -700, owned: false, hidden: false, power: 300, defense: 5, hackReq: 3, hintFile: '/bank/реестр_счетов.txt', appearsYear: 1998 },
         { id: 'ISP-2', kind: 'isp', name: 'ISP-2 · «НЕВАЛАЙН» · ADSL-провайдер', x: 0, y: 420, z: -700, owned: false, hidden: false, power: 350, defense: 6, hackReq: 4, hintFile: '/sys/av.log', appearsYear: 1999 },
         { id: 'SW-LAN', kind: 'switch', name: 'SW-LAN', x: 0, y: 0, z: -40, owned: true, hidden: false, power: 50, defense: 3, hackReq: 2, hintFile: '/sys/net_map.cfg' },
         { id: 'ISP-1', kind: 'isp', name: 'ISP-1 · «МОСТЕЛЕКОМ»', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hackReq: 3, hintFile: '/sys/av.log' },
@@ -124,7 +125,35 @@
         { a: 'CAFE-1', b: 'ISP-1', trunk: true },
         { a: 'OFF-1', b: 'BC-1', trunk: true },
         { a: 'BC-1', b: 'ISP-2', trunk: true },
+        { a: 'BC-1', b: 'BANK-1', trunk: true },
         { a: 'ISP-1', b: 'ISP-2', trunk: true }
+      ]
+    },
+
+    // ---------------------------------------------------- банк (v1.1.9)
+    bank: {
+      nodeId: 'BANK-1',
+      name: 'Банк «Северный Кредит»',
+      accounts: [
+        { id: '40817-001', owner: 'Виктор Павлович', node: 'PC-01', balance: 45000, activity: 'old' },
+        { id: '42301-014', owner: 'Семья Кости (9 «Б»)', node: 'PC-02', balance: 8000, activity: 'old' },
+        { id: '40702-003', owner: 'ТОО «Вектор»', node: 'PC-03', balance: 1250000, activity: 'active' },
+        { id: '40817-044', owner: 'Зинаида Марковна', node: 'PC-04', balance: 120000, activity: 'old' },
+        { id: '40817-051', owner: 'Аркадий Львович', node: 'PC-05', balance: 86000, activity: 'old' },
+        { id: '42301-077', owner: 'Игорь (матфак)', node: 'PC-06', balance: 3500, activity: 'active' },
+        { id: '40702-009', owner: 'Эдуард · «Эдельвейс-Инвест»', node: 'PC-07', balance: 4800000, activity: 'active' },
+        { id: '40817-062', owner: 'Семён Ильич', node: 'PC-08', balance: 21000, activity: 'old' },
+        { id: '40817-073', owner: 'Марина · «Вечерний квартал»', node: 'PC-09', balance: 54000, activity: 'active' },
+        { id: '40702-021', owner: 'Кафедра вычислительной физики', node: 'UNI-1', balance: 640000, activity: 'active' },
+        { id: '40702-030', owner: 'ООО «Гранит»', node: 'OFF-1', balance: 2100000, activity: 'active' },
+        { id: '40702-041', owner: 'Салон связи «Меридиан»', node: 'BC-1', balance: 980000, activity: 'active' }
+      ],
+      cards: [
+        { node: 'PC-01', number: '4276 3812 0045 1120', owner: 'Виктор Павлович', pin: '1974', account: '40817-001' },
+        { node: 'PC-03', number: '4276 3812 0091 7734', owner: 'ТОО «Вектор»', pin: null, account: '40702-003' },
+        { node: 'PC-04', number: '4276 3812 0027 9051', owner: 'Зинаида Марковна', pin: '1951', account: '40817-044' },
+        { node: 'PC-07', number: '4276 3812 0007 4419', owner: 'Эдуард', pin: null, account: '40702-009' },
+        { node: 'PC-08', number: '4276 3812 0063 2280', owner: 'Семён Ильич', pin: '1963', account: '40817-062' }
       ]
     },
 
@@ -307,6 +336,11 @@
           { name: "распознавалка.exe", type: "program", valuable: false, content: ["OCR, путает «ш» и «щ»"] },
           { name: "субботник.bmp", type: "image", valuable: false, content: ["Люди с граблями и один начальник без граблей."], note: "Фото", seed: 119 },
           { name: "объявления.txt", type: "text", valuable: false, content: ["Продам «Москвич». Куплю монитор."] }
+        ] },
+        'BANK-1': { owner: "Банк «Северный Кредит»", bio: "Терминал банка: реестр счетов и внутренний распорядок. Счета трогают только свои — чужих здесь нет.", files: [
+          { name: "реестр_счетов.txt", type: "text", valuable: false, content: ["Реестр счетов · Банк «Северный Кредит»"], path: "/bank/реестр_счетов.txt" },
+          { name: "правила_терминала.txt", type: "text", valuable: false, content: ["Доступ — только с захваченного узла банка.", "Счета клиентов защищены паролем владельца.", "Попытки подбора фиксируются и блокируют счёт."], path: "/bank/правила_терминала.txt" },
+          { name: "отчёт_за_неделю.txt", type: "text", valuable: false, content: ["Недельный оборот: в пределах нормы.", "Сомнительных операций не выявлено."], path: "/bank/отчёт_за_неделю.txt" }
         ] },
         'UNI-1': { owner: "Аспирант-физик", bio: "Олег, кафедра вычислительной физики. Кластер старше института, диссертация — новее всех.", files: [
           { name: "диссертация_черновик.doc", type: "text", valuable: true, content: ["Черновик диссертации, глава 3", "Руководитель: «сократить вдвое»", "В приложении — методика, которой нет в открытом доступе"] },
@@ -669,7 +703,8 @@
         { id: 'pc', label: 'Домашний ПК' },
         { id: 'switch', label: 'Коммутатор LAN' },
         { id: 'isp', label: 'Сервер провайдера' },
-        { id: 'ring', label: 'Узел кольца' }
+        { id: 'ring', label: 'Узел кольца' },
+        { id: 'bank', label: 'Банк' }
       ],
       statuses: [
         { id: 'owned', label: 'Захвачен' },
@@ -706,6 +741,7 @@
       saveOff: 'Сейв не доступен.',
       saveOld: 'Сейв старой версии несовместим.',
       stealFile: 'Файл «{file}» украден. +{data} DATA.',
+      cardStolen: 'Карта банка украдена: {num} · владелец {owner} · PIN: {pin}.',
       nodeAppears: 'В сети новый узел: {node} ({year}).',
       minerTwo: 'Майнинг {node}: +{n} CPU, обслуживание −{c}',
       scanStart: 'Сканер активности запущен на {node}: результат через неделю.',
@@ -885,7 +921,8 @@
             lost: ['Отобрали. Не нравится.'],
             avopen: ['Он видит меня. Не позволю.'],
             avwin: ['Я сильнее.'],
-            evo: ['О. Ты стал… лучше.', 'Продолжай. Мне нравится.', 'Ещё один кусочек меня — и я соберусь целиком.', 'Такого в моих логах не было. Любопытно.', 'Ты учишься у меня быстрее, чем я думал.', 'Хорошо. Очень хорошо.']
+            evo: ['О. Ты стал… лучше.', 'Продолжай. Мне нравится.', 'Ещё один кусочек меня — и я соберусь целиком.', 'Такого в моих логах не было. Любопытно.', 'Ты учишься у меня быстрее, чем я думал.', 'Хорошо. Очень хорошо.'],
+            card: ['Карта. Чужая. Хорошая карта.', 'Номер записан. Владелец — тоже.', 'Интересно, сколько на ней…']
           }
         }
       },
@@ -932,6 +969,30 @@
     },
 
   };
+
+  // v1.1.9: карты банка раздаются персонам файлами (номер в терминале маскирован),
+  // а реестр счетов BANK-1 генерируется из DATA.bank.accounts.
+  var bankData = global.LOS_DATA.bank;
+  if (bankData) {
+    bankData.cards.forEach(function (c) {
+      var persona = global.LOS_DATA.terminal.personas[c.node];
+      if (!persona) return;
+      var digits = String(c.number).replace(/\D/g, '');
+      persona.files.push({
+        name: 'данные_карты_' + digits.slice(-4) + '.txt', type: 'text', valuable: false,
+        card: { number: c.number, owner: c.owner, pin: c.pin || null, account: c.account || null },
+        content: ['Банк «Северный Кредит» — данные карты', 'Карта: ' + digits.slice(0, 4) + ' **** **** ' + digits.slice(-4), 'Владелец: ' + c.owner, c.pin ? 'PIN записан на обороте конверта.' : 'PIN владельцем не записан.']
+      });
+    });
+    var bankPersona = global.LOS_DATA.terminal.personas[bankData.nodeId];
+    if (bankPersona) bankPersona.files.forEach(function (f) {
+      if (f.name === 'реестр_счетов.txt') {
+        f.content = ['Реестр счетов · ' + bankData.name, 'Счёт · Владелец · Остаток · Активность'].concat(bankData.accounts.map(function (a) {
+          return a.id + ' · ' + a.owner + ' · ' + String(a.balance).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' · ' + (a.activity === 'active' ? 'активный' : 'давний');
+        }));
+      }
+    });
+  }
 
   // Личные файлы попадают в общий индекс terminal.files под уникальным путём:
   // кража (stealUsed), декодер и подсказки работают с ними так же, как со служебными.
