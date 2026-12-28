@@ -23,6 +23,7 @@
     tooltipEl: null,
     fpsEl: null,
     backendEl: null,
+    modemEl: null,
     musicEl: null,
     noBackendEl: null,
     canvas: null,
@@ -38,6 +39,7 @@
     fpsCount: 0,
     drag: null,
     hoverNode: null,
+    selectedNodeId: null,
     _cleanups: []
   };
 
@@ -66,12 +68,18 @@
     LOS.loadSettings();
     applyAudioLevels();
 
-    // событие F3 — бекенд + FPS
+    // событие F3 — бекенд + FPS; Esc — снять выделение и закрыть панель
     var onKey = function (e) {
       if (e.key === 'F3') {
         e.preventDefault();
         var ov = LOS.ui.overlayF3;
         if (ov) ov.classList.toggle('is-on');
+      } else if (e.key === 'Escape') {
+        if (LOS.ui.selectedNodeId) {
+          LOS.ui.selectedNodeId = null;
+          clearSelection();
+        }
+        if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
       }
     };
     global.addEventListener('keydown', onKey);
@@ -264,7 +272,7 @@
 
     // F3-оверлей
     var f3 = el('div', 'overlay-f3');
-    f3.innerHTML = '<div class="overlay-f3__row" id="f3-build"></div><div class="overlay-f3__row" id="f3-render"></div><div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
+    f3.innerHTML = '<div class="overlay-f3__row" id="f3-build"></div><div class="overlay-f3__row" id="f3-render"></div><div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-modem"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
     screen.appendChild(f3);
     LOS.ui.overlayF3 = f3;
     LOS.ui.buildEl = f3.querySelector('#f3-build');
@@ -272,6 +280,7 @@
     LOS.ui.backendEl = f3.querySelector('#f3-backend');
     LOS.ui.nodesEl = f3.querySelector('#f3-nodes');
     LOS.ui.camEl = f3.querySelector('#f3-cam');
+    LOS.ui.modemEl = f3.querySelector('#f3-modem');
     LOS.ui.musicEl = f3.querySelector('#f3-music');
     LOS.ui.fpsEl = f3.querySelector('#f3-fps');
 
@@ -470,6 +479,11 @@
       lbl.style.top = (pr.y + 16) + 'px';
       lbl.style.color = col;
       lbl.style.display = 'block';
+      if (LOS.ui.selectedNodeId === n.id) {
+        lbl.classList.add('is-selected');
+      } else {
+        lbl.classList.remove('is-selected');
+      }
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -507,11 +521,15 @@
       var vpH = (wrap && wrap.clientHeight) || global.innerHeight;
       var aspect = (canvas.width || 1) / (canvas.height || 1);
       LOS.ui.camera.update(aspect);
-      var view = LOS.ui.scene.buildView(LOS.ui.camera, now / 1000, animsOn, LOS.ui.hoverNode, { w: vpW, h: vpH });
+      var selNode = null;
+      for (var si = 0; si < LOS.ui.scene.nodes.length; si += 1) {
+        if (LOS.ui.scene.nodes[si].id === LOS.ui.selectedNodeId) { selNode = LOS.ui.scene.nodes[si]; break; }
+      }
+      var view = LOS.ui.scene.buildView(LOS.ui.camera, now / 1000, animsOn, LOS.ui.hoverNode, { w: vpW, h: vpH }, selNode);
       if (LOS.ui.renderer) LOS.ui.renderer.render(view);
       // 2D-слой гарантированной видимости сети — ВСЕГДА, поверх 3D
       if (LOS.ui.guaranteed) {
-        LOS.ui.guaranteed.render(LOS.ui.scene.nodes, LOS.ui.scene.links, LOS.ui.camera);
+        LOS.ui.guaranteed.render(LOS.ui.scene.nodes, LOS.ui.scene.links, LOS.ui.camera, selNode);
       }
       // подписи узлов (всегда, независимо от анимаций)
       updateLabels();
@@ -533,6 +551,9 @@
       }
       if (LOS.ui.camEl) {
         LOS.ui.camEl.textContent = 'cam: ' + (LOS.ui.camera._mode || 'fit');
+      }
+      if (LOS.ui.modemEl && LOS.audio) {
+        LOS.ui.modemEl.textContent = 'modem profile: ' + (LOS.audio.modemProfile || '—');
       }
     }
     // FPS + музыка
@@ -613,7 +634,7 @@
     var rect = canvas.getBoundingClientRect();
     var p = screenToWorld(canvas, e);
     var best = null;
-    var bestD = 40;
+    var bestD = 12; // ТЗ п.1.1: ближайший в радиусе 12px по проекциям всех visible-узлов
     LOS.ui.scene.nodes.forEach(function (n) {
       if (n.hidden || !n.visible) return;
       var pr = projectNode(n, LOS.ui.camera.viewProj, rect);
@@ -626,12 +647,31 @@
     return best;
   }
 
+  // снять выделение с любого узла
+  function clearSelection() {
+    var labels = LOS.ui.labels;
+    var selId = LOS.ui.selectedNodeId;
+    if (selId && labels && labels[selId]) {
+      labels[selId].classList.remove('is-selected');
+    }
+  }
+
   function handleClick(e) {
     var node = pickNode(e);
-    if (!node) return;
+    if (!node) {
+      // клик по пустому месту — снимаем выделение и закрываем панель
+      if (LOS.ui.selectedNodeId) {
+        LOS.ui.selectedNodeId = null;
+        clearSelection();
+      }
+      if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+      return;
+    }
     if (LOS.audio) LOS.audio.sfx('click', 0.3);
     if (node.owned) {
-      // клик по owned → панель «МАШИНА: PC-01»
+      // клик по owned → выделить + панель «МАШИНА: <id>»
+      LOS.ui.selectedNodeId = node.id;
+      if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
       openMachinePanel(node.id);
     } else if (node.kind === 'isp') {
       // до взятия ISP-1 интернет недоступен: кольцо скрыто, маршрута нет
@@ -847,9 +887,11 @@
     }
     LOS.ui.machinePanel.classList.add('is-open');
     LOS.ui.machinePanel.querySelector('#machine-title').textContent =
-      DATA.ui.machine.title + ': ' + node.name;
+      DATA.ui.machine.title + ': ' + node.id;
     renderMachineBody(nodeId);
   }
+  // публичный проброс для тестов (п.1.2 регресс-тест)
+  LOS.ui.openMachinePanel = openMachinePanel;
 
   function renderMachineBody(nodeId) {
     var node = LOS.state.nodes[nodeId];
@@ -1269,6 +1311,13 @@
       LOS.ui.scene.spawnWave(0, 0, -760, 700);
     }
   });
+  // старт захвата узла → модем-звук с профилем по текущему году (п.3.2)
+  LOS.bus.on('capture:start', function () {
+    if (LOS.audio && LOS.modem && LOS.audio.modem) {
+      var profile = LOS.modem.profileForYear(LOS.state.year);
+      LOS.audio.modem(profile);
+    }
+  });
   LOS.bus.on('capture:done', function (payload) {
     if (LOS.ui.scene && LOS.settings.anims !== false) {
       var n = LOS.state.nodes[payload.nodeId];
@@ -1324,14 +1373,55 @@
     // мини-игра: скрыться от антивируса (мир авто-пауза)
     LOS.hidingStart(nodeId);
   });
-  // узел lost → glitch + обрыв связей
+  // узел lost → полноэкранный глитч + красная вспышка + тряска + звук провала
+  // (один shot: проигрывается ДАЖЕ при «Анимации: ВЫКЛ»)
   LOS.bus.on('node:lost', function (nodeId) {
     var n = LOS.state.nodes[nodeId];
     if (n && LOS.ui.scene && LOS.settings.anims !== false) {
       LOS.ui.scene.spawnGlitch(n.x, n.y, n.z, 26);
     }
-    if (LOS.audio) LOS.audio.sfx('loss', 0.9);
+    triggerLostOverlay();
+    if (LOS.audio) {
+      LOS.audio.modemDrop();
+      LOS.audio.sfx('loss', 0.7);
+    }
   });
+
+  // full-screen цифровой глитч ~600мс + красная вспышка-виньетка ~250мс + тряска ~300мс
+  function triggerLostOverlay() {
+    var doc = global.document;
+    var wrap = doc.querySelector('.canvas-wrap');
+    if (!wrap) return;
+    // 3 цветных оверлея для RGB-расщепления
+    var layers = ['los-glitch-r', 'los-glitch-g', 'los-glitch-b'];
+    layers.forEach(function (cls) {
+      var layer = doc.createElement('div');
+      layer.className = 'los-glitch-layer ' + cls;
+      wrap.appendChild(layer);
+      // одна рандомная горизонтальная полоса (срез) — CSS через стили
+      var bar = doc.createElement('div');
+      bar.className = 'los-glitch-slit';
+      bar.style.top = (Math.random() * 90) + '%';
+      bar.style.height = (Math.random() * 8 + 3) + '%';
+      layer.appendChild(bar);
+      // скин через 0.6с
+      global.setTimeout(function () {
+        if (layer.parentNode) layer.parentNode.removeChild(layer);
+      }, 620);
+    });
+    // красная вспышка-виньетка ~250мс
+    var flash = doc.createElement('div');
+    flash.className = 'los-red-flash';
+    wrap.appendChild(flash);
+    global.setTimeout(function () {
+      if (flash.parentNode) flash.parentNode.removeChild(flash);
+    }, 250);
+    // тряска wrap ~300мс
+    wrap.classList.add('is-shaking');
+    global.setTimeout(function () {
+      wrap.classList.remove('is-shaking');
+    }, 300);
+  };
   // инъекция модуля → VFX + звук
   LOS.bus.on('module:install', function () {
     if (LOS.audio) LOS.audio.sfx('inject', 0.6);

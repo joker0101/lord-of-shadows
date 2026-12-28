@@ -1150,3 +1150,69 @@ body {
   text-align: center;
   letter-spacing: 0.5px;
 }
+
+/* --- v1.0.3: выделение узла (DOM-label) --- */
+.node-label.is-selected {
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 0 0 8px #00e5ff, 0 0 4px #00e5ff;
+  z-index: 12;
+}
+
+/* --- v1.0.3: глитч-оверлей при потере узла от AV --- */
+.los-glitch-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  mix-blend-mode: screen;
+}
+.los-glitch-layer.los-glitch-r {
+  background: rgba(255, 0, 0, 0.85);
+  transform: skewX(-3deg) translateX(-6px);
+}
+.los-glitch-layer.los-glitch-g {
+  background: rgba(0, 255, 0, 0.85);
+  transform: skewX(2deg) translateX(6px);
+}
+.los-glitch-layer.los-glitch-b {
+  background: rgba(0, 90, 255, 0.85);
+  transform: skewX(-1deg) translateY(4px);
+}
+/* горизонтальные срезы (RGB-расщепление) */
+.los-glitch-slit {
+  position: absolute;
+  left: -5%;
+  width: 110%;
+  background: currentColor;
+  opacity: 0.9;
+  filter: blur(1px);
+}
+.los-glitch-r .los-glitch-slit { color: rgba(255, 0, 0, 0.9); }
+.los-glitch-g .los-glitch-slit { color: rgba(0, 255, 0, 0.9); }
+.los-glitch-b .los-glitch-slit { color: rgba(0, 120, 255, 0.9); }
+
+/* красная вспышка-виньетка */
+.los-red-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(255,0,0,0.05) 0%, rgba(255,0,0,0.55) 55%, rgba(255,0,0,0.9) 100%);
+  animation: los-red-flash 0.25s ease-out forwards;
+}
+@keyframes los-red-flash {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* тряска wrap */
+.canvas-wrap.is-shaking {
+  animation: los-shake 0.3s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes los-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(5px, -2px); }
+  60% { transform: translate(-3px, -2px); }
+  80% { transform: translate(3px, 3px); }
+}

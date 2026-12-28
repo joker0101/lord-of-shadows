@@ -300,58 +300,67 @@
         { id: 'prince_kernel', name: 'Ядро Князя', bpm: 85, context: 'панель Эволюция/Ядро' },
         { id: 'prince_theme', name: 'Князь Тьмы (тема)', bpm: 110, context: 'взятие ISP / победа' }
       ],
-      tracks: {
+            tracks: {
         basement_1985: {
-          bpm: 70, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [3, 7, 10]],
-          padDetune: 5, bassNotes: [0, -5], arp: false, bass: true, pad: false,
-          noise: false, lofi: true, tension: false, glitch: false, heroic: false, dirge: false
+          bpm: 70, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 7, 10], [7, 10, 14], [3, 7, 10]],
+          bassNotes: [0, -5, 0, -3], voices: 3, style: 'lonely',
+          leadType: 'square', leadGain: 0.10, padGain: 0.06, bassGain: 0.13, drumsGain: 0.08,
+          seed: 'basement_1985', lofi: true
         },
         dialup_seance: {
-          bpm: 70, root: 165, scale: [0, 3, 5, 7], chords: [[0, 3, 7], [5, 7, 10]],
-          padDetune: 4, bassNotes: [0, -3], arp: false, bass: true, pad: false,
-          noise: true, lofi: false, tension: true, glitch: false, heroic: false, dirge: false
+          bpm: 70, root: 165, scale: [0, 3, 7, 10], chords: [[0, 7], [5, 12]],
+          bassNotes: [0, -3], voices: 2, style: 'dialup',
+          leadType: 'sine', leadGain: 0.08, padGain: 0.10, bassGain: 0.09, drumsGain: 0.06,
+          seed: 'dialup_seance'
         },
         awakening: {
-          bpm: 100, root: 220, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10]],
-          padDetune: 5, bassNotes: [0, 0, -5], arp: true, bass: true, pad: false,
-          noise: false, lofi: false, tension: false, glitch: false, heroic: false, dirge: false
+          bpm: 100, root: 220, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10], [5, 8, 12]],
+          bassNotes: [0, 0, -5, -3], voices: 4, style: 'heroic',
+          leadType: 'square', leadGain: 0.11, padGain: 0.06, bassGain: 0.12, drumsGain: 0.09,
+          seed: 'awakening'
         },
         three_machines: {
-          bpm: 80, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 8, 12]],
-          padDetune: 6, bassNotes: [0, 0, -5, -5], arp: true, bass: true, pad: true,
-          noise: false, lofi: false, tension: false, glitch: false, heroic: false, dirge: false
+          bpm: 80, root: 174, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10], [7, 10, 14]],
+          bassNotes: [0, -2, -5, -3], voices: 3, style: 'curious',
+          leadType: 'square', leadGain: 0.09, padGain: 0.06, bassGain: 0.12, drumsGain: 0.08,
+          seed: 'three_machines'
         },
         quiet_drain: {
-          bpm: 70, root: 174, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12]],
-          padDetune: 7, bassNotes: [0, -5], arp: false, bass: true, pad: true,
-          noise: false, lofi: true, tension: false, glitch: false, heroic: false, dirge: false
+          bpm: 70, root: 165, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [2, 7, 10]],
+          bassNotes: [0, -5, 0, -3], voices: 3, style: 'quiet',
+          leadType: 'square', leadGain: 0.07, padGain: 0.09, bassGain: 0.11, drumsGain: 0.05,
+          seed: 'quiet_drain', lofi: true
         },
         paranoia: {
-          bpm: 90, root: 165, scale: [0, 1, 3, 5, 7], chords: [[0, 1, 5], [3, 5, 8]],
-          padDetune: 3, bassNotes: [0, -3], arp: true, bass: true, pad: false,
-          noise: true, lofi: false, tension: true, glitch: false, heroic: false, dirge: false
+          bpm: 90, root: 156, scale: [0, 1, 3, 5, 7], chords: [[0, 1, 5], [3, 5, 8], [5, 8, 10], [1, 5, 8]],
+          bassNotes: [0, -3, 0, -5], voices: 4, style: 'tense',
+          leadType: 'square', leadGain: 0.10, padGain: 0.07, bassGain: 0.14, drumsGain: 0.09,
+          seed: 'paranoia'
         },
         av_guard: {
-          bpm: 120, root: 147, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [1, 5, 10]],
-          padDetune: 4, bassNotes: [0, -3], arp: true, bass: true, pad: false,
-          noise: true, lofi: false, tension: true, glitch: false, heroic: false, dirge: false
+          bpm: 120, root: 131, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 7, 10], [7, 10, 12], [3, 7, 10]],
+          bassNotes: [0, -2, -3, -5], voices: 4, style: 'battle',
+          leadType: 'square', leadGain: 0.11, padGain: 0.06, bassGain: 0.13, drumsGain: 0.11,
+          seed: 'av_guard', alarm: true
         },
         loss: {
-          bpm: 60, root: 131, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 8, 12]],
-          padDetune: 6, bassNotes: [0, -5, -7], arp: false, bass: true, pad: true,
-          noise: false, lofi: true, tension: false, glitch: false, heroic: false, dirge: true
+          bpm: 60, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 7, 10], [3, 7, 10], [2, 5, 9]],
+          bassNotes: [0, -5, -7, -5], voices: 2, style: 'dirge',
+          leadType: 'square', leadGain: 0.10, padGain: 0.08, bassGain: 0.12, drumsGain: 0.07,
+          seed: 'loss', dirge: true
         },
         prince_kernel: {
-          bpm: 85, root: 174, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12]],
-          padDetune: 5, bassNotes: [0, -5], arp: true, bass: true, pad: false,
-          noise: false, lofi: false, tension: false, glitch: true, heroic: false, dirge: false
+          bpm: 85, root: 185, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [5, 7, 10]],
+          bassNotes: [0, -5, -3, -7], voices: 4, style: 'glitch',
+          leadType: 'square', leadGain: 0.10, padGain: 0.05, bassGain: 0.12, drumsGain: 0.08,
+          seed: 'prince_kernel', glitch: true
         },
         prince_theme: {
-          bpm: 110, root: 147, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [5, 8, 12], [7, 10, 14]],
-          padDetune: 5, bassNotes: [0, 0, -3, -5], arp: true, bass: true, pad: true,
-          noise: false, lofi: false, tension: false, glitch: false, heroic: true, dirge: false
-        }
-      },
+          bpm: 110, root: 147, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [7, 10, 14], [5, 8, 12], [3, 7, 10]],
+          bassNotes: [0, -3, -5, -2], voices: 4, style: 'triumph',
+          leadType: 'square', leadGain: 0.12, padGain: 0.06, bassGain: 0.13, drumsGain: 0.11,
+          seed: 'prince_theme', heroic: true
+        }},
       sfx: {
         hover: { freq: 1200, dur: 0.02, type: 'sine' },
         click: { from: 700, to: 300, dur: 0.05, type: 'square' },

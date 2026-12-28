@@ -213,7 +213,7 @@
   };
 
   // Построение view: instanced-квады (x,y,z,size,r,g,b,a,kind), линии, точки.
-  Scene.prototype.buildView = function (camera, time, animsOn, hoverNode, viewport) {
+  Scene.prototype.buildView = function (camera, time, animsOn, hoverNode, viewport, selectedNode) {
     var quads = new Float32Array(512 * 9);
     var quadCount = 0;
     var lines = new Float32Array(2048 * 8);
@@ -258,6 +258,7 @@
       if (n.kind === 'switch') size = baseSize * 1.3;
       if (n.kind === 'isp') size = baseSize * 1.7;
       if (hoverNode === n) { size *= 1.4; }
+      if (selectedNode === n) { size *= 1.6; }
       // culling: фрустум + минимальный размер на экране (≥10px при известном viewport).
       // Захваченные (owned) узлы — ваша территория: culling по размеру не применяем,
       // они всегда видны (если в фрустоме).
@@ -337,14 +338,16 @@
     var linkColor = PALETTE.link;
     var linkOwned = PALETTE.linkOwned;
     var linkTrunk = PALETTE.linkTrunk;
+    var linkSelected = [0.2, 1.0, 1.0];  // cyan — выделенный узел (3D)
     for (var li = 0; li < this.links.length; li += 1) {
       var link = this.links[li];
       var na = this.nodeIndex[link.idA];
       var nb = this.nodeIndex[link.idB];
       if (!na || !nb || na.hidden || nb.hidden || !na.visible || !nb.visible) continue;
       var bothOwned = na.owned && nb.owned;
-      var c2 = bothOwned ? linkOwned : (link.trunk ? linkTrunk : linkColor);
-      var alpha = bothOwned ? 0.8 : (link.trunk ? 0.55 : 0.35);
+      var selectedLink = selectedNode && (na === selectedNode || nb === selectedNode);
+      var c2 = selectedLink ? linkSelected : (bothOwned ? linkOwned : (link.trunk ? linkTrunk : linkColor));
+      var alpha = selectedLink ? 1 : (bothOwned ? 0.8 : (link.trunk ? 0.55 : 0.35));
       var lc = li * 8;
       lines[lc] = na.x; lines[lc + 1] = na.y; lines[lc + 2] = na.z;
       lines[lc + 3] = c2[0]; lines[lc + 4] = c2[1]; lines[lc + 5] = c2[2]; lines[lc + 6] = alpha; lines[lc + 7] = 0;
@@ -724,7 +727,7 @@
     return [(cx * 0.5 + 0.5) * w, (1 - (cy * 0.5 + 0.5)) * h];
   }
 
-  GuaranteedLayer.prototype.render = function (nodes, links, camera) {
+  GuaranteedLayer.prototype.render = function (nodes, links, camera, selectedNode) {
     var ctx = this.ctx;
     if (!ctx) return;
     var W = this.w / this.dpr, H = this.h / this.dpr;
@@ -732,20 +735,21 @@
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Связи
-    ctx.strokeStyle = '#21485b';
+    // Связи — выделенные смежные cyan, остальные как всегда
     ctx.lineWidth = 1.5;
     for (var i = 0; i < links.length; i += 1) {
       var link = links[i];
       if (!link.a || !link.b) continue;
       var p1 = projectToScreen2D(link.a.x, link.a.y, link.a.z, camera, W, H);
       var p2 = projectToScreen2D(link.b.x, link.b.y, link.b.z, camera, W, H);
-      if (p1 && p2) {
-        ctx.beginPath();
-        ctx.moveTo(p1[0], p1[1]);
-        ctx.lineTo(p2[0], p2[1]);
-        ctx.stroke();
-      }
+      if (!p1 || !p2) continue;
+      var selLink = selectedNode && (link.a === selectedNode || link.b === selectedNode);
+      ctx.strokeStyle = selLink ? '#00e5ff' : '#21485b';
+      ctx.lineWidth = selLink ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.stroke();
     }
 
     // Узлы: ВСЕ видимые, без culling по размеру. owned + free-visible всегда.
@@ -756,6 +760,7 @@
       if (!node.visible && !isOwned) continue;
       var p = projectToScreen2D(node.x, node.y, node.z, camera, W, H);
       if (!p) continue;
+      var isSelected = selectedNode === node;
 
       // Глиф
       if (isOwned) {
@@ -772,9 +777,35 @@
         ctx.stroke();
       }
 
-      // Подпись id
-      ctx.fillStyle = isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797';
-      ctx.font = '11px Consolas, monospace';
+      // Выделение: яркое кольцо + 4 угловых скобки (2D-слой)
+      if (isSelected) {
+        ctx.strokeStyle = '#00e5ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 16, 0, Math.PI * 2);
+        ctx.stroke();
+        // 4 угловые скобки
+        ctx.lineWidth = 2.5;
+        var sz = 5, o = 14;
+        var corners = [
+          [p[0] - o, p[1] - o, 1, 1],
+          [p[0] + o, p[1] - o, -1, 1],
+          [p[0] - o, p[1] + o, 1, -1],
+          [p[0] + o, p[1] + o, -1, -1]
+        ];
+        for (var c = 0; c < corners.length; c += 1) {
+          var cx = corners[c][0], cy = corners[c][1], sx = corners[c][2], sy = corners[c][3];
+          ctx.beginPath();
+          ctx.moveTo(cx, cy + sz * sy);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(cx + sz * sx, cy);
+          ctx.stroke();
+        }
+      }
+
+      // Подпись id — жирная для выделенного
+      ctx.fillStyle = isSelected ? '#ffffff' : (isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797');
+      ctx.font = (isSelected ? 'bold 13px ' : '11px ') + 'Consolas, monospace';
       ctx.fillText(node.id, p[0] + 10, p[1] + 4);
     }
     ctx.restore();
