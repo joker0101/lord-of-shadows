@@ -535,7 +535,7 @@
         [[697, 1209], [770, 1336], [852, 1477], [941, 1633]], lg * 0.6);
     } else if (trackId === 'quiet_drain') {
       // тихий gibber-шепот: он же «крадущаяся» тема контекста pc
-      addGibber(out, bar, 330, 'SNEAK', 1, 2, 6, lg * 0.6);
+      addGibber(out, bar, 330, 'SNEAK', 1, 2, 6, lg * 0.9);
     } else if (trackId === 'paranoia') {
       // dtmf-уколы рвано
       addDtmf(out, bar, [0, 3, 6, 10, 13],
