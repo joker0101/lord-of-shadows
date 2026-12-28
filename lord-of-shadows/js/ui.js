@@ -1281,6 +1281,11 @@
         LOS.ui.scene.spawnWave(n.x, n.y, n.z, 220);
       }
     }
+    // захваченные ПК должны быть видны: синхронизируем scene, затем перефит-камеру
+    if (LOS.ui.scene) syncSceneToState();
+    if (LOS.ui.camera && typeof LOS.ui.fitCamera === 'function') {
+      LOS.ui.fitCamera();
+    }
     if (LOS.audio) LOS.audio.sfx('capture', 0.6);
   });
   LOS.bus.on('av:open', function (payload) {

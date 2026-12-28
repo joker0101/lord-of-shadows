@@ -480,6 +480,23 @@ LOS.tickCaptures();
 check('захват: узел захвачен', LOS.state.nodes['PC-04'].owned === true);
 check('захват: доход += 1 CPU', LOS.state.cpu === 150 + DATA.balance.avRewardCpu + 1);
 
+// захваченный ПК должен быть виден в scene (visible=true) и рисоваться в buildView
+const pc04 = LOS.state.nodes['PC-04'];
+check('захват: захваченный узел visible=true', pc04.visible === true);
+// syncSceneToState перенесёт owned/visible в scene
+if (typeof LOS.ui !== 'undefined' && LOS.ui.scene) {
+  const sn = LOS.ui.scene.getNode('PC-04');
+  check('захват: scene-узел PC-04 owned', sn && sn.owned === true);
+  check('захват: scene-узел PC-04 visible', sn && sn.visible === true);
+  // buildView — захваченный узел не culling по размеру (owned)
+  if (LOS.ui.camera && LOS.ui.camera.viewProj) {
+    LOS.ui.camera.fitTo(LOS.ui.scene.visibleNodeList(), 0.15);
+    LOS.ui.camera.update(1.6);
+    const viewCap = LOS.ui.scene.buildView(LOS.ui.camera, 0, true, null, { w: 1280, h: 720 });
+    check('захват: PC-04 рисуется в buildView (не скрыт culling)', viewCap.nodesDrawn >= 1, String(viewCap.nodesDrawn));
+  }
+}
+
 // не adjacent — не захватывается
 check('захват: удалённый узел не захватывается', LOS.canCapture('PC-09') === false || LOS.state.nodes['PC-09'].capturing === false);
 
