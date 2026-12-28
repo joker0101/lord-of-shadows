@@ -302,65 +302,76 @@
       ],
             tracks: {
         basement_1985: {
-          bpm: 70, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 7, 10], [7, 10, 14], [3, 7, 10]],
-          bassNotes: [0, -5, 0, -3], voices: 3, style: 'lonely',
-          leadType: 'square', leadGain: 0.10, padGain: 0.06, bassGain: 0.13, drumsGain: 0.08,
-          seed: 'basement_1985', lofi: true
+          bpm: 70, root: 196, leadType: 'square', leadGain: 0.10, padGain: 0.06, bassGain: 0.13, drumsGain: 0.08,
+          keyRoot: 440, chordsDeg: [1, 3, 6, 7],
+          lead: [1, 3, 4, 5, 4, 3, 1, 0], leadStep: '8n',
+          bass: [1, 1, 4, 4, 3, 3, 1, 5], bassStep: '8n',
+          drums: 'K..H..S.', counterLead: null
         },
         dialup_seance: {
-          bpm: 70, root: 165, scale: [0, 3, 7, 10], chords: [[0, 7], [5, 12]],
-          bassNotes: [0, -3], voices: 2, style: 'dialup',
-          leadType: 'sine', leadGain: 0.08, padGain: 0.10, bassGain: 0.09, drumsGain: 0.06,
-          seed: 'dialup_seance'
+          bpm: 70, root: 165, leadType: 'sine', leadGain: 0.08, padGain: 0.10, bassGain: 0.09, drumsGain: 0.06,
+          keyRoot: 165, chordsDeg: [1, 5],
+          lead: [], leadStep: '8n',
+          bass: [1, 1, 3, 3, 4, 4, 3, 1], bassStep: '8n',
+          drums: '........', counterLead: null
         },
         awakening: {
-          bpm: 100, root: 220, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10], [5, 8, 12]],
-          bassNotes: [0, 0, -5, -3], voices: 4, style: 'heroic',
-          leadType: 'square', leadGain: 0.11, padGain: 0.06, bassGain: 0.12, drumsGain: 0.09,
-          seed: 'awakening'
+          bpm: 100, root: 220, leadType: 'square', leadGain: 0.11, padGain: 0.06, bassGain: 0.12, drumsGain: 0.09,
+          keyRoot: 440, chordsDeg: [1, 3, 6, 7],
+          lead: [1, 3, 5, 8, 5, 3, 1, 3, 7, 8, 10, 8, 7, 3, 5, 3], leadStep: '16n',
+          bass: [1, 3, 4, 4, 3, 1, 1, 5], bassStep: '8n',
+          drums: 'K..H..K.', counterLead: null
         },
         three_machines: {
-          bpm: 80, root: 174, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 8, 12], [3, 7, 10], [7, 10, 14]],
-          bassNotes: [0, -2, -5, -3], voices: 3, style: 'curious',
-          leadType: 'square', leadGain: 0.09, padGain: 0.06, bassGain: 0.12, drumsGain: 0.08,
-          seed: 'three_machines'
+          bpm: 80, root: 174, leadType: 'square', leadGain: 0.09, padGain: 0.06, bassGain: 0.12, drumsGain: 0.08,
+          keyRoot: 293.66, chordsDeg: [1, 3, 6, 7],
+          lead: [1, 4, 5, 7, 5, 4, 1, 3], leadStep: '8n',
+          bass: [1, 1, 4, 4, 5, 5, 3, 3], bassStep: '8n',
+          drums: 'K.S.K.S.', counterLead: null
         },
         quiet_drain: {
-          bpm: 70, root: 165, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [2, 7, 10]],
-          bassNotes: [0, -5, 0, -3], voices: 3, style: 'quiet',
-          leadType: 'square', leadGain: 0.07, padGain: 0.09, bassGain: 0.11, drumsGain: 0.05,
-          seed: 'quiet_drain', lofi: true
+          bpm: 70, root: 165, leadType: 'square', leadGain: 0.07, padGain: 0.09, bassGain: 0.11, drumsGain: 0.05,
+          keyRoot: 329.63, chordsDeg: [1, 6, 3, 7],
+          lead: [1, 0, 3, 0, 4, 0, 5, 0], leadStep: '8n',
+          bass: [1, 1, 3, 3, 4, 4, 3, 1], bassStep: '8n',
+          drums: '....H...', counterLead: null
         },
         paranoia: {
-          bpm: 90, root: 156, scale: [0, 1, 3, 5, 7], chords: [[0, 1, 5], [3, 5, 8], [5, 8, 10], [1, 5, 8]],
-          bassNotes: [0, -3, 0, -5], voices: 4, style: 'tense',
-          leadType: 'square', leadGain: 0.10, padGain: 0.07, bassGain: 0.14, drumsGain: 0.09,
-          seed: 'paranoia'
+          bpm: 90, root: 156, leadType: 'square', leadGain: 0.10, padGain: 0.07, bassGain: 0.14, drumsGain: 0.09,
+          keyRoot: 261.63, chordsDeg: [1, 7, 3, 6],
+          lead: [1, '2b', 3, '2b', 1, 3, '2b', 5], leadStep: '8n',
+          bass: [1, 1, 1, 3, 3, 3, 5, 5], bassStep: '8n',
+          drums: 'K.S.K.S.', counterLead: null
         },
         av_guard: {
-          bpm: 120, root: 131, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 7, 10], [7, 10, 12], [3, 7, 10]],
-          bassNotes: [0, -2, -3, -5], voices: 4, style: 'battle',
-          leadType: 'square', leadGain: 0.11, padGain: 0.06, bassGain: 0.13, drumsGain: 0.11,
-          seed: 'av_guard', alarm: true
+          bpm: 120, root: 131, leadType: 'square', leadGain: 0.11, padGain: 0.06, bassGain: 0.13, drumsGain: 0.11,
+          keyRoot: 349.23, chordsDeg: [1, 3, 6, 7],
+          lead: [1, 3, 5, 7, 5, 3, 1, 3], leadStep: '8n',
+          bass: [1, 1, 3, 3, 5, 5, 3, 1], bassStep: '8n',
+          drums: 'K..S..K.', counterLead: null
         },
         loss: {
-          bpm: 60, root: 196, scale: [0, 3, 5, 7, 10], chords: [[0, 3, 7], [5, 7, 10], [3, 7, 10], [2, 5, 9]],
-          bassNotes: [0, -5, -7, -5], voices: 2, style: 'dirge',
-          leadType: 'square', leadGain: 0.10, padGain: 0.08, bassGain: 0.12, drumsGain: 0.07,
-          seed: 'loss', dirge: true
+          bpm: 60, root: 196, leadType: 'square', leadGain: 0.10, padGain: 0.08, bassGain: 0.12, drumsGain: 0.07,
+          keyRoot: 440, chordsDeg: [1, 6, 3, 7],
+          lead: [1, 0, 3, 0, 5, 0, 3, 0], leadStep: '8n',
+          bass: [1, 1, 3, 3, 5, 5, 3, 1], bassStep: '8n',
+          drums: 'K.......', counterLead: null
         },
         prince_kernel: {
-          bpm: 85, root: 185, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [5, 7, 10]],
-          bassNotes: [0, -5, -3, -7], voices: 4, style: 'glitch',
-          leadType: 'square', leadGain: 0.10, padGain: 0.05, bassGain: 0.12, drumsGain: 0.08,
-          seed: 'prince_kernel', glitch: true
+          bpm: 85, root: 185, leadType: 'square', leadGain: 0.10, padGain: 0.05, bassGain: 0.12, drumsGain: 0.08,
+          keyRoot: 246.94, chordsDeg: [1, 3, 6, 7],
+          lead: [1, 3, 4, 5, 7, 5, 4, 3], leadStep: '8n',
+          bass: [1, 1, 4, 4, 5, 5, 7, 7], bassStep: '8n',
+          drums: 'K.H.S.H.', counterLead: null
         },
         prince_theme: {
-          bpm: 110, root: 147, scale: [0, 3, 5, 7, 10, 12], chords: [[0, 3, 7], [7, 10, 14], [5, 8, 12], [3, 7, 10]],
-          bassNotes: [0, -3, -5, -2], voices: 4, style: 'triumph',
-          leadType: 'square', leadGain: 0.12, padGain: 0.06, bassGain: 0.13, drumsGain: 0.11,
-          seed: 'prince_theme', heroic: true
-        }},
+          bpm: 110, root: 147, leadType: 'square', leadGain: 0.12, padGain: 0.06, bassGain: 0.13, drumsGain: 0.11,
+          keyRoot: 293.66, chordsDeg: [1, 7, 3, 6],
+          lead: [1, 3, 5, 7, 8, 7, 5, 3, 1, 3, 5, 7, 10, 8, 7, 5], leadStep: '16n',
+          bass: [1, 1, 5, 5, 7, 7, 5, 5], bassStep: '8n',
+          drums: 'K.S.H.K.', counterLead: [2]
+        }
+      },
       sfx: {
         hover: { freq: 1200, dur: 0.02, type: 'sine' },
         click: { from: 700, to: 300, dur: 0.05, type: 'square' },
