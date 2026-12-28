@@ -101,7 +101,9 @@
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
     hidingOpen: false,
-    evolutionOpen: false
+    evolutionOpen: false,
+    ghost: false,           // M1 v1.0.6: ТИШИНА (доход -50%, нет риска, музыка тише)
+    markedId: null          // M2 v1.0.6: метка (+3 CPU/нед), старые сейвы -> null
   };
 
   LOS.camera = null;
@@ -617,6 +619,13 @@
       LOS.state.avCooldown -= 1;
     }
     var mods = LOS.moduleMods();
+    // M2: метка живёт только на нашем живом видимом узле
+    if (LOS.state.markedId) {
+      var markedNode = LOS.state.nodes[LOS.state.markedId];
+      if (!markedNode || !markedNode.owned || markedNode.lost || markedNode.hidden) {
+        LOS.state.markedId = null;
+      }
+    }
     // доход owned-узлов
     var inc = 0;
     Object.keys(LOS.state.nodes).forEach(function (id) {
@@ -627,6 +636,9 @@
         if (n.quiet > 0) n.quiet -= 1;
       }
     });
+    // M1: ТИШИНА режет доход недели вдвое (floor по сумме); M2: метка +3 после этого множителя
+    if (LOS.state.ghost) inc = Math.floor(inc * 0.5);
+    if (LOS.state.markedId) inc += 3;
     if (inc > 0) {
       LOS.state.cpu += inc;
       LOS.bus.emit('state:change');
@@ -635,7 +647,7 @@
     var detectionInc = 0;
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
-      if (n.owned && !n.lost && n.quiet <= 0) {
+      if (!LOS.state.ghost && n.owned && !n.lost && n.quiet <= 0) { // M1: в ТИШИНЕ риска нет
         detectionInc += LOS.nodeNoticeChance(n);
       }
     });
@@ -644,7 +656,7 @@
     // проверка заметности: бросок по owned узлам
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
-      if (!n.owned || n.lost || n.quiet > 0 || n.capturing) return;
+      if (!n.owned || n.lost || n.quiet > 0 || n.capturing || LOS.state.ghost) return; // M1
       if (LOS.state.detection >= DATA.hud.detectionWarn) {
         var chance = LOS.nodeNoticeChance(n);
         if (chance > 0 && Math.random() < chance) {
@@ -661,6 +673,8 @@
     LOS.tickCaptures();
     LOS.bus.emit('tick', { year: LOS.state.year, week: LOS.state.week });
   }
+
+  LOS.tickWeek = tick; // v1.0.6: для тестов механик M1/M2
 
   LOS.startTicks = function () {
     stopTickTimer();
@@ -712,6 +726,8 @@
         nextCaptureInstant: !!LOS.state.nextCaptureInstant,
         menuTheme: LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening',
         autoMode: LOS.settings.autoMode !== false,
+        ghost: !!LOS.state.ghost,
+        markedId: LOS.state.markedId || null,
         nodes: {}
       };
       Object.keys(LOS.state.nodes).forEach(function (id) {
@@ -763,6 +779,8 @@
       LOS.state.stealUsed = data.stealUsed || {};
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
+      LOS.state.ghost = !!data.ghost; // M1: старый сейв без поля -> false
+      LOS.state.markedId = data.markedId || null; // M2: старый сейв без поля -> null
       if (typeof data.autoMode === 'boolean') LOS.settings.autoMode = data.autoMode;
       if (LOS.audio) LOS.audio.setAutoMode(LOS.settings.autoMode !== false);
       if (data.nodes) {

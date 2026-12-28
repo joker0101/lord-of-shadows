@@ -1152,6 +1152,27 @@ body {
 }
 
 /* --- v1.0.3: выделение узла (DOM-label) --- */
+/* --- v1.0.6 M2: метка узла (пульсирующее кольцо на подписи) --- */
+.node-label.is-marked {
+  color: #ffd166;
+  text-shadow: 0 0 6px #ffd166, 0 0 3px #000;
+}
+.node-label.is-marked::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 26px; height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 1.5px solid #ffd166;
+  border-radius: 50%;
+  animation: los-mark-pulse 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes los-mark-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.9; }
+  50% { transform: scale(1.15); opacity: 0.4; }
+}
+
 .node-label.is-selected {
   color: #ffffff;
   font-weight: 700;

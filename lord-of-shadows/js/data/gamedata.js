@@ -515,6 +515,7 @@
       actions: [
         { id: 'pause', label: 'Пауза' },
         { id: 'focus', label: '⌖ фокус' },
+        { id: 'ghost', label: 'ТИШИНА' },
         { id: 'speed1', label: 'x1' },
         { id: 'speed2', label: 'x2' },
         { id: 'speed4', label: 'x4' },

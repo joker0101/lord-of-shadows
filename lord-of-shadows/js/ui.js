@@ -74,7 +74,10 @@
         e.preventDefault();
         var ov = LOS.ui.overlayF3;
         if (ov) ov.classList.toggle('is-on');
-      } else if (e.key === 'Escape') {
+      } else if ((e.key === 'q' || e.key === 'Q') && !/(INPUT|TEXTAREA)/.test((e.target && e.target.tagName) || '')) {
+      // M1: Q — тоже ТИШИНА (только на игровом экране)
+      if (LOS.state.screen === 'game') toggleGhost();
+    } else if (e.key === 'Escape') {
         if (LOS.ui.selectedNodeId) {
           LOS.ui.selectedNodeId = null;
           clearSelection();
@@ -197,6 +200,7 @@
     DATA.ui.actions.forEach(function (a) {
       var btn = el('button', 'action-btn', a.label);
       btn.setAttribute('data-action', a.id);
+      if (a.id === 'ghost') btn.id = 'ghost-toggle'; // M1 v1.0.6
       btn.addEventListener('click', function () { onAction(a.id); });
       actions.appendChild(btn);
       LOS.ui.hudRefs['action_' + a.id] = btn;
@@ -307,7 +311,8 @@
   }
 
   function onAction(id) {
-    if (id === 'pause') {
+    if (id === 'ghost') toggleGhost();
+    else if (id === 'pause') {
       var paused = LOS.togglePause();
       LOS.ui.hudRefs.action_pause.textContent = paused ? '▶' : '⏸';
       if (LOS.audio) LOS.audio.sfx('click', 0.2);
@@ -489,6 +494,7 @@
       } else {
         lbl.classList.remove('is-selected');
       }
+      lbl.classList.toggle('is-marked', n.id === LOS.state.markedId); // M2 v1.0.6
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -797,6 +803,8 @@
     if (refs.action_pause) {
       refs.action_pause.textContent = LOS.state.paused ? '▶' : '⏸';
     }
+    // M1: подсветка ТИШИНЫ на кнопке
+    if (refs.action_ghost) refs.action_ghost.classList.toggle('action-btn--active', !!LOS.state.ghost);
   }
 
   function renderLog() {
@@ -937,6 +945,37 @@
   // публичный проброс для тестов (п.1.2 регресс-тест)
   LOS.ui.openMachinePanel = openMachinePanel;
 
+  // v1.0.6 M1: ТИШИНА — неделя без detection/notice, доход x0.5, музыка душится
+  function toggleGhost() {
+    LOS.state.ghost = !LOS.state.ghost;
+    if (LOS.ui.hudRefs.action_ghost) LOS.ui.hudRefs.action_ghost.classList.toggle('action-btn--active', LOS.state.ghost);
+    LOS.log(LOS.state.ghost ? 'ТИШИНА: следов нет. Доход -50%, риска нет.' : 'ТИШИНА снята: доход как обычно, риск снова растёт.');
+    refreshMusicContext();
+    if (LOS.audio) LOS.audio.sfx('click', 0.25);
+  }
+
+  // v1.0.6 M2: МЕТКА — одна на сеть; клик по меченому снимает, по другому переносит
+  function toggleMark(nodeId) {
+    var node = LOS.state.nodes[nodeId];
+    if (!node || !node.owned) {
+      LOS.log('МЕТКА ставится только на свой узел.');
+      return;
+    }
+    if (LOS.state.markedId === nodeId) {
+      LOS.state.markedId = null;
+      LOS.log('Метка снята.');
+    } else {
+      LOS.state.markedId = nodeId;
+      LOS.log('Метка на ' + nodeId + ': +3 CPU/нед.');
+    }
+    // обновить живую кнопку в панели (если открыта именно эта машина)
+    if (LOS.ui.machinePanel) {
+      var b = LOS.ui.machinePanel.querySelector('#machine-mark');
+      if (b) b.textContent = (LOS.state.markedId === nodeId) ? 'СНЯТЬ МЕТКУ' : 'МЕТКА';
+    }
+    if (LOS.audio) LOS.audio.sfx('click', 0.2);
+  }
+
   function renderMachineBody(nodeId) {
     var node = LOS.state.nodes[nodeId];
     var body = LOS.ui.machinePanel.querySelector('#machine-body');
@@ -970,6 +1009,7 @@
       '</div>',
       '<div class="machine-actions">',
       '  <button type="button" class="btn" id="machine-terminal">Открыть терминал</button>',
+      '  <button type="button" class="btn" id="machine-mark">' + (LOS.state.markedId === nodeId ? 'СНЯТЬ МЕТКУ' : 'МЕТКА') + '</button>',
       '</div>'
     ].join('');
     body.innerHTML = bodyHtml;
@@ -991,6 +1031,8 @@
     body.querySelector('#machine-terminal').addEventListener('click', function () {
       LOS.terminal.open(nodeId);
     });
+    var markBtnEl = body.querySelector('#machine-mark');
+    if (markBtnEl) markBtnEl.addEventListener('click', function () { toggleMark(nodeId); });
     // VFX: искры дренажа ≥25
     if (node.drain >= 25 && LOS.ui.scene && LOS.settings.anims !== false) {
       LOS.ui.scene.spawnDrainSparks(node.x, node.y, node.z, 26);

@@ -566,6 +566,82 @@ storage['lord_of_shadows_save_v6'] = JSON.stringify(raw);
 check('сейв v6 читается', LOS.load() === true);
 check('лоад: кольцо раскрыто в сейве', LOS.state.ringRevealed === true);
 
+
+// ============================ v1.0.6: механики M1 ТИШИНА / M2 МЕТКА ============================
+console.log('\n== Механики v1.0.6 (M1 ghost / M2 mark) ==');
+(function () {
+  const ownedList = () => Object.values(LOS.state.nodes).filter((n) => n.owned && !n.hidden && !n.lost);
+  const expIncome = () => ownedList().reduce((sum, n) => sum + LOS.nodeIncome(n), 0);
+  let notices = 0;
+  LOS.bus.on('node:noticed', () => { notices += 1; });
+
+  LOS.newGame();
+  LOS.state.screen = 'game';
+  LOS.state.paused = false;
+  check('M1/M2: дефолты ghost=false, markedId=null', LOS.state.ghost === false && LOS.state.markedId === null);
+
+  Object.values(LOS.state.nodes).forEach((n) => { if (n.owned) { n.drain = 50; n.quiet = 0; } });
+  const incFull = expIncome();
+  check('M1: базовый доход > 0 (drain 50)', incFull > 0, String(incFull));
+
+  // обычный тик: полный доход, детекция растёт
+  let cpu0 = LOS.state.cpu;
+  LOS.state.detection = 0;
+  LOS.tickWeek();
+  check('M1: обычный тик — доход полный', LOS.state.cpu - cpu0 === incFull, (LOS.state.cpu - cpu0) + '/' + incFull);
+  check('M1: обычный тик — детекция выросла', LOS.state.detection > 0, String(LOS.state.detection));
+
+  // ghost-тик: доход floor(x0.5), детекция стоит
+  cpu0 = LOS.state.cpu;
+  LOS.state.detection = 0;
+  LOS.state.ghost = true;
+  LOS.tickWeek();
+  check('M1: ghost — доход floor(x0.5)', LOS.state.cpu - cpu0 === Math.floor(incFull * 0.5), (LOS.state.cpu - cpu0) + '/' + Math.floor(incFull * 0.5));
+  check('M1: ghost — детекция не растёт', LOS.state.detection === 0, String(LOS.state.detection));
+
+  // ghost: notice-ролла нет даже при высокой детекции
+  notices = 0;
+  LOS.state.detection = 90;
+  LOS.tickWeek();
+  check('M1: ghost — notice не бросается', notices === 0, String(notices));
+  LOS.state.ghost = false;
+
+  // M2: метка +3 CPU/нед
+  cpu0 = LOS.state.cpu;
+  LOS.state.markedId = 'PC-01';
+  LOS.tickWeek();
+  check('M2: метка — доход +3 CPU', LOS.state.cpu - cpu0 === incFull + 3, (LOS.state.cpu - cpu0) + '/' + (incFull + 3));
+
+  // M2: перенос метки — по-прежнему одна, +3
+  cpu0 = LOS.state.cpu;
+  LOS.state.markedId = 'PC-02';
+  LOS.tickWeek();
+  check('M2: перенос метки — по-прежнему +3, одна метка', LOS.state.cpu - cpu0 === incFull + 3 && LOS.state.markedId === 'PC-02');
+
+  // M2: потеря меченого узла сбрасывает метку на тике
+  LOS.state.nodes['PC-02'].lost = true;
+  const incAfterLoss = expIncome();
+  cpu0 = LOS.state.cpu;
+  LOS.tickWeek();
+  check('M2: метка сброшена при потере узла, без +3', LOS.state.markedId === null && LOS.state.cpu - cpu0 === incAfterLoss);
+  LOS.state.nodes['PC-02'].lost = false;
+
+  // сейв пишет поля; старый сейв без полей -> дефолты
+  LOS.state.ghost = true;
+  LOS.state.markedId = 'PC-03';
+  LOS.save();
+  const rawG = JSON.parse(storage['lord_of_shadows_save_v6']);
+  check('M1/M2: сейв пишет ghost/markedId', rawG.ghost === true && rawG.markedId === 'PC-03');
+  delete rawG.ghost; delete rawG.markedId;
+  storage['lord_of_shadows_save_v6'] = JSON.stringify(rawG);
+  check('M1/M2: старый сейв без полей читается', LOS.load() === true);
+  check('M1/M2: старый сейв -> ghost=false, markedId=null', LOS.state.ghost === false && LOS.state.markedId === null);
+
+  // вернуть состояние как было до блока (для UI-секции ниже)
+  storage['lord_of_shadows_save_v6'] = JSON.stringify(raw);
+  LOS.load();
+})();
+
 console.log('\n== UI-каркас (ui.js) ==');
 const app = getEl('app');
 app.innerHTML = '';
