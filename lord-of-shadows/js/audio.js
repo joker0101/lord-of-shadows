@@ -265,8 +265,6 @@
     if (context === 'av') return 'av_guard';
     if (context === 'loss') return 'loss';
     if (context === 'paranoia') return 'paranoia';
-    // v1.0.6(B2): панель захваченного ПК — тревожная «крадущаяся» тема;
-    // панель/выбор сервера (ISP/кольцо) — мрачная машинная тема ядра
     if (context === 'pc') return 'quiet_drain';
     if (context === 'server') return 'prince_kernel';
     if (context === 'kernel') return 'prince_kernel';
@@ -283,6 +281,253 @@
   // и отслеживать активные треки для assert: всегда ровно 1
   LOS.audio._activeCount = function () {
     return LOS.audio._activeTracks[LOS.audio.track] ? 1 : 0;
+  };
+
+  // --- v1.0.6: сцены-текстуры вместо мелодий (TZ-v1.0.6-MUSIC-REWORK §1) -------
+  // Дрон-стек (пилы+суб через lowpass с LFO) + шумовая текстура (bandpass, LFO)
+  // + Karplus-pluck + саб/тик пульс + сирена (только av). Без lead-арпеджио,
+  // chirp, барабанов и пэд-волны B/B2/B3. _sceneFor/_trackEvents/_intensity —
+  // чистые функции (без AudioContext): единственный источник звука и теста.
+
+  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+  LOS.audio._intensity = function () {
+    var bases = {
+      menu: 0.25, start: 0.35, quiet: 0.15, pc: 0.15, server: 0.55, kernel: 0.55,
+      paranoia: 0.8, av: 1, loss: 0.1, isp: 0.7, intro1: 0.3, intro2: 0.3
+    };
+    try {
+      var ctxName = (typeof LOS.gameContext === 'function')
+        ? LOS.gameContext() : (LOS.audio._lastContext || 'menu');
+      var base = Object.prototype.hasOwnProperty.call(bases, ctxName) ? bases[ctxName] : 0.3;
+      var det = (LOS.state && typeof LOS.state.detection === 'number') ? LOS.state.detection : 0;
+      var v = base + Math.min(det, 100) / 100 * 0.5;
+      if (LOS.state && LOS.state.ghost) v = Math.min(v, 0.05); // M1: ТИШИНА душит интенсивность
+      return clamp01(v);
+    } catch (e) { return 0.3; }
+  };
+
+  LOS.audio._sceneFor = function (trackId, intensity, bar) {
+    var cfg = trackCfg(trackId);
+    var b = (typeof bar === 'number' && bar >= 0) ? Math.floor(bar) : 0;
+    var inten = clamp01(typeof intensity === 'number' ? intensity : 0.5);
+    var prog = cfg.prog && cfg.prog.length ? cfg.prog : [1];
+    var C = prog[b % prog.length];
+    function degFreq(deg, mult) {
+      return cfg.rootHz * mult * Math.pow(2, scaleSemi(deg) / 12);
+    }
+    var cutoff = cfg.cutoff * (1 + 2 * inten);
+    return {
+      trackId: trackId, bar: b, intensity: inten, rootHz: cfg.rootHz, chordDeg: C,
+      droneFreqs: [cfg.rootHz, degFreq(C, 2), degFreq(C + 2, 2), degFreq(C + 4, 2)],
+      tritoneFreq: cfg.rootHz * 2 * Math.pow(2, 6 / 12),
+      cutoff: cutoff, cutoffLfoDepth: cutoff * 0.3, cutoffLfoRate: 0.05 + 0.05 * inten,
+      noiseGain: cfg.noiseGain * (0.4 + inten), noiseFreq: cfg.cutoff * 2 * (1 + inten),
+      dark: cfg.dark, siren: trackId === 'av_guard',
+      pulseGain: 0.55 + 0.75 * inten, pluckGain: 0.6 + 0.6 * inten
+    };
+  };
+
+  LOS.audio._trackEvents = function (trackId, barCount) {
+    var cfg = DATA.audio.tracks[trackId];
+    if (!cfg) return [];
+    var out = [];
+    var bars = (typeof barCount === 'number' && barCount > 0) ? Math.floor(barCount) : 1;
+    var prog = cfg.prog && cfg.prog.length ? cfg.prog : [1];
+    for (var bar = 0; bar < bars; bar += 1) {
+      var C = prog[bar % prog.length];
+      var shift = C - 1;
+      (cfg.pluck || []).forEach(function (d, i) {
+        if (!d) return;
+        var deg = d === '2b' ? (2 + shift) : d + shift;
+        var semi = d === '2b' ? scaleSemi(deg) - 1 : scaleSemi(deg);
+        out.push({
+          step: i, bar: bar, kind: 'pluck',
+          freq: cfg.rootHz * 4 * Math.pow(2, semi / 12), gain: 0.22
+        });
+      });
+      (cfg.pulse || '').split('').forEach(function (ch, i) {
+        if (ch === 'S') out.push({ step: i, bar: bar, kind: 'sub', freq: 0, gain: 0.5 });
+        else if (ch === 't') out.push({ step: i, bar: bar, kind: 'tick', freq: 0, gain: 0.07 });
+      });
+    }
+    return out;
+  };
+
+  function _sceneState() {
+    if (!LOS.audio._sceneNodes) LOS.audio._sceneNodes = [];
+    if (!LOS.audio._pluckNodes) LOS.audio._pluckNodes = [];
+    return LOS.audio;
+  }
+
+  function _stopScene() {
+    _sceneState();
+    LOS.audio._sceneNodes.forEach(function (n) {
+      try { if (n.stop) n.stop(); } catch (e) { /* уже остановлен */ }
+      try { if (n.disconnect) n.disconnect(); } catch (e) { /* игнор */ }
+    });
+    LOS.audio._sceneNodes = [];
+    LOS.audio._pluckNodes.forEach(function (rec) {
+      try { rec.src.stop(); } catch (e) { /* игнор */ }
+      try { rec.out.disconnect(); } catch (e) { /* игнор */ }
+    });
+    LOS.audio._pluckNodes = [];
+    LOS.audio._scene = null;
+  }
+
+  function _startScene(trackId) {
+    var ctx = LOS.audio.ctx;
+    _sceneState();
+    if (!ctx || !trackId) return;
+    _stopScene();
+    try {
+      var sc = LOS.audio._sceneFor(trackId, LOS.audio._intensity(), 0);
+      var inten = sc.intensity;
+      var nodes = LOS.audio._sceneNodes;
+      function reg(n) { nodes.push(n); return n; }
+      var cutoffF = ctx.createBiquadFilter();
+      cutoffF.type = 'lowpass'; cutoffF.frequency.value = sc.cutoff; cutoffF.Q.value = 0.7;
+      cutoffF.connect(LOS.audio.musicGain); reg(cutoffF);
+      var droneGain = ctx.createGain(); droneGain.gain.value = 0.42;
+      droneGain.connect(cutoffF); reg(droneGain);
+      var droneOscs = [];
+      [
+        { f: sc.droneFreqs[0], t: 'sine', d: 0 },
+        { f: sc.droneFreqs[1], t: 'sawtooth', d: -5 },
+        { f: sc.droneFreqs[2], t: 'sawtooth', d: 5 },
+        { f: sc.droneFreqs[3], t: 'sawtooth', d: 0 }
+      ].forEach(function (sp) {
+        var o = ctx.createOscillator();
+        o.type = sp.t; o.frequency.value = sp.f; o.detune.value = sp.d;
+        o.connect(droneGain); o.start(); reg(o); droneOscs.push(o);
+      });
+      var tritGain = ctx.createGain(); tritGain.gain.value = sc.dark * 0.15;
+      tritGain.connect(droneGain); reg(tritGain);
+      var trit = ctx.createOscillator();
+      trit.type = 'sawtooth'; trit.frequency.value = sc.tritoneFreq;
+      trit.connect(tritGain); trit.start(); reg(trit);
+      var lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = sc.cutoffLfoRate;
+      var lfoG = ctx.createGain(); lfoG.gain.value = sc.cutoffLfoDepth;
+      lfo.connect(lfoG); lfoG.connect(cutoffF.frequency); lfo.start(); reg(lfo); reg(lfoG);
+      var noiseSrc = ctx.createBufferSource();
+      noiseSrc.buffer = LOS.audio._noiseBuf; noiseSrc.loop = true;
+      var bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = sc.noiseFreq; bp.Q.value = 1.1;
+      var nGain = ctx.createGain(); nGain.gain.value = sc.noiseGain * 0.16;
+      noiseSrc.connect(bp); bp.connect(nGain); nGain.connect(LOS.audio.musicGain);
+      noiseSrc.start(); reg(noiseSrc); reg(bp); reg(nGain);
+      var nLfo = ctx.createOscillator(); nLfo.type = 'sine'; nLfo.frequency.value = 0.07;
+      var nLfoG = ctx.createGain(); nLfoG.gain.value = sc.noiseFreq * 0.3;
+      nLfo.connect(nLfoG); nLfoG.connect(bp.frequency); nLfo.start(); reg(nLfo); reg(nLfoG);
+      var sirenGain = null;
+      if (sc.siren) {
+        var bp2 = ctx.createBiquadFilter();
+        bp2.type = 'bandpass'; bp2.frequency.value = 900; bp2.Q.value = 2;
+        sirenGain = ctx.createGain(); sirenGain.gain.value = 0.015 + 0.05 * inten;
+        var sirenOsc = ctx.createOscillator();
+        sirenOsc.type = 'square'; sirenOsc.frequency.value = 825;
+        sirenOsc.connect(bp2); bp2.connect(sirenGain); sirenGain.connect(LOS.audio.musicGain);
+        sirenOsc.start(); reg(sirenOsc); reg(bp2); reg(sirenGain);
+        var sLfo = ctx.createOscillator(); sLfo.type = 'square'; sLfo.frequency.value = 0.7;
+        var sLfoG = ctx.createGain(); sLfoG.gain.value = 125;
+        sLfo.connect(sLfoG); sLfoG.connect(sirenOsc.frequency); sLfo.start(); reg(sLfo); reg(sLfoG);
+      }
+      LOS.audio._scene = {
+        trackId: trackId, cutoffFilter: cutoffF, droneOscs: droneOscs,
+        noiseGainNode: nGain, bandpass: bp, sirenGainNode: sirenGain
+      };
+    } catch (e) { LOS.audio._scene = null; }
+  }
+
+  function _updateSceneBar(trackId, bar, when) {
+    var ctx = LOS.audio.ctx;
+    var scn = LOS.audio._scene;
+    if (!ctx || !scn || scn.trackId !== trackId) return;
+    var t = (typeof when === 'number') ? when : ctx.currentTime;
+    var sc = LOS.audio._sceneFor(trackId, LOS.audio._intensity(), bar || 0);
+    try {
+      scn.cutoffFilter.frequency.setTargetAtTime(sc.cutoff, t, 0.4);
+      for (var i = 0; i < 4 && i < scn.droneOscs.length; i += 1) {
+        scn.droneOscs[i].frequency.setTargetAtTime(sc.droneFreqs[i], t, 0.4);
+      }
+      scn.noiseGainNode.gain.setTargetAtTime(sc.noiseGain * 0.16, t, 0.4);
+      scn.bandpass.frequency.setTargetAtTime(sc.noiseFreq, t, 0.4);
+      if (scn.sirenGainNode) scn.sirenGainNode.gain.setTargetAtTime(0.015 + 0.05 * sc.intensity, t, 0.4);
+    } catch (e) { /* игнор */ }
+  }
+
+  function _pluckAt(freq, time, gain) {
+    var ctx = LOS.audio.ctx;
+    if (!ctx || !LOS.audio._noiseBuf || !freq) return;
+    _sceneState();
+    if (LOS.audio._pluckNodes.length >= 3) return;
+    var delay = ctx.createDelay(0.1);
+    delay.delayTime.value = 1 / freq;
+    var fb = ctx.createGain(); fb.gain.value = 0.82;
+    var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+    var out = ctx.createGain();
+    out.gain.setValueAtTime(gain, time);
+    out.gain.exponentialRampToValueAtTime(0.0001, time + 1.2);
+    var src = ctx.createBufferSource(); src.buffer = LOS.audio._noiseBuf;
+    src.connect(delay); delay.connect(lp); lp.connect(out); out.connect(LOS.audio.musicGain);
+    delay.connect(fb); fb.connect(delay);
+    src.start(time); src.stop(time + 0.06);
+    var rec = { src: src, out: out, delay: delay, filter: lp, fb: fb };
+    LOS.audio._pluckNodes.push(rec);
+    if (global.setTimeout) global.setTimeout(function () {
+      var arr = LOS.audio._pluckNodes;
+      var k = arr.indexOf(rec);
+      if (k >= 0) arr.splice(k, 1);
+      [delay, lp, out, fb].forEach(function (n) { try { n.disconnect(); } catch (e) { /* игнор */ } });
+    }, 1400);
+  }
+
+  function _subAt(time, gain) {
+    var ctx = LOS.audio.ctx;
+    if (!ctx) return;
+    var osc = ctx.createOscillator();
+    var g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(130, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + 0.18);
+    g.gain.setValueAtTime(0, time);
+    g.gain.linearRampToValueAtTime(gain, time + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.22);
+    osc.connect(g); g.connect(LOS.audio.musicGain);
+    osc.start(time); osc.stop(time + 0.27);
+  }
+
+  function _tickAt(time, gain) {
+    var ctx = LOS.audio.ctx;
+    if (!ctx || !LOS.audio._noiseBuf) return;
+    var src = ctx.createBufferSource(); src.buffer = LOS.audio._noiseBuf;
+    var hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(gain, time);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+    src.connect(hp); hp.connect(g); g.connect(LOS.audio.musicGain);
+    src.start(time); src.stop(time + 0.07);
+  }
+
+  LOS.audio._playStep = function (step, time, beat) {
+    var ctx = LOS.audio.ctx;
+    if (!ctx) return;
+    var trackId = LOS.audio.track;
+    if (!trackId) return;
+    var bar = Math.floor(step / 16);
+    var stepInBar = step % 16;
+    if (stepInBar === 0) _updateSceneBar(trackId, bar, time);
+    var sc = LOS.audio._sceneFor(trackId, LOS.audio._intensity(), bar);
+    var events = LOS.audio._trackEvents(trackId, bar + 1);
+    var voices = 0;
+    for (var i = 0; i < events.length; i += 1) {
+      var ev = events[i];
+      if (ev.bar !== bar || ev.step !== stepInBar) continue;
+      if (voices >= 4) continue;
+      if (ev.kind === 'pluck') { _pluckAt(ev.freq, time, ev.gain * sc.pluckGain); voices += 1; }
+      else if (ev.kind === 'sub') { _subAt(time, ev.gain * sc.pulseGain); voices += 1; }
+      else if (ev.kind === 'tick') { _tickAt(time, ev.gain * sc.pulseGain); voices += 1; }
+    }
   };
 
   LOS.audio.playTrack = function (name) {
@@ -304,7 +549,7 @@
     }
     // fade-out старого 0.6с
     LOS.audio.musicGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
-    // ПОЛНЫЙ стоп lookahead-планировщика + pending-нот старого трека
+    // ПОЛНЫЙ стоп lookahead-планировщика + pending-нот старого трека (и его сцены)
     LOS.audio._stopScheduler();
     LOS.audio._stopVoices();
     if (global.clearTimeout) global.clearTimeout(LOS.audio._fadeTimer);
@@ -315,8 +560,9 @@
     LOS.bus.emit('music:track', LOS.audio.trackDisplay);
   };
 
-  // полный стоп всех запланированных/активных нот и таймеров
+  // полный стоп всех запланированных/активных нот и таймеров (и сцены v1.0.6)
   LOS.audio._stopVoices = function () {
+    _stopScene();
     if (LOS.audio._voices && LOS.audio._voices.length) {
       for (var i = 0; i < LOS.audio._voices.length; i += 1) {
         try { LOS.audio._voices[i].stop(); } catch (e) { /* уже остановлен */ }
@@ -356,6 +602,7 @@
     LOS.audio._stopScheduler();
     LOS.audio.nextNoteTime = ctx.currentTime + 0.05;
     LOS.audio.step = 0;
+    _startScene(LOS.audio.track);
     var beat = 60 / trackCfg(LOS.audio.track).bpm;
     LOS.audio.schedulerTimer = global.setInterval(function () { LOS.audio._schedule(beat); }, 40);
   };
@@ -379,277 +626,12 @@
     var ctx = LOS.audio.ctx;
     if (!ctx) return;
     var ahead = 0.2;
-    // v1.0.5: шаг сетки — 16-я всегда (beat/4)
+    // v1.0.6: шаг сетки — 16-я всегда (beat/4); пульс/плаки — событиями, слои — сценой
     while (LOS.audio.nextNoteTime < ctx.currentTime + ahead) {
       LOS.audio._playStep(LOS.audio.step, LOS.audio.nextNoteTime, beat);
       LOS.audio.step += 1;
       LOS.audio.nextNoteTime += beat / 4;
     }
-  };
-
-  LOS.audio._playStep = function (step, time, beat) {
-    // v1.0.5: играть события из чистой _trackEvents (единственный источник звука)
-    var cfg = trackCfg(LOS.audio.track);
-    var bar = Math.floor(step / 16);
-    var stepInBar = step % 16;
-    var events = LOS.audio._trackEvents(LOS.audio.track, bar + 1);
-    // v1.0.6(B3): сначала chirp/lead — генераторный слой не должен тонуть
-    // под пэдом и съедаться лимитом на шаге 0; pad последним и вне лимита
-    var prio = { chirp: 0, lead: 1, counter: 2, alarm: 3, bass: 4, drone: 5, kick: 6, snare: 6, hat: 6, crash: 6, pad: 9 };
-    var stepEvents = events.filter(function (ev) { return ev.bar === bar && ev.step === stepInBar; });
-    stepEvents.sort(function (a, b) { return (prio[a.kind] || 8) - (prio[b.kind] || 8); });
-    var voicesThisStep = 0;
-    for (var i = 0; i < stepEvents.length; i += 1) {
-      var ev = stepEvents[i];
-      // лимит голосов ≤4 на шаг (pad — исключение: он сам 3 осциллятора, не 3 голоса)
-      if (voicesThisStep >= 4 && ev.kind !== 'pad') continue;
-      switch (ev.kind) {
-        case 'lead':
-          var leadDur = cfg.leadStep === '16n' ? beat / 4 : beat / 2;
-          toneAt(ev.freq, leadDur, cfg.leadType || 'square', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        case 'counter':
-          toneAt(ev.freq, beat / 4, cfg.leadType || 'square', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        case 'bass':
-          toneAt(ev.freq, beat / 2, 'triangle', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        case 'pad':
-          // медленный дрим — 3 осциллятора на начало такта
-          if (LOS.audio._voices.length < 4) {
-            for (var pi = 0; pi < 3; pi += 1) {
-              var osc = LOS.audio.ctx.createOscillator();
-              var g = LOS.audio.ctx.createGain();
-              osc.type = pi === 0 ? 'triangle' : 'sawtooth';
-              osc.frequency.value = ev.freq;
-              osc.detune.value = (pi - 1) * 6;
-              g.gain.setValueAtTime(0, time);
-              g.gain.linearRampToValueAtTime(ev.gain, time + 0.8);
-              g.gain.linearRampToValueAtTime(0.0001, time + beat * 4);
-              osc.connect(g);
-              g.connect(LOS.audio.musicGain);
-              osc.start(time);
-              osc.stop(time + beat * 4 + 0.2);
-            }
-            // голоса шага не расходует (B3): pad идёт последним, после chirp/lead
-          }
-          break;
-        case 'kick':
-          noiseAt(beat * 0.3, ev.gain, time);
-          voicesThisStep += 1;
-          break;
-        case 'snare':
-          toneAt(80, beat * 0.3, 'sine', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        case 'hat':
-          noiseAt(beat * 0.12, ev.gain, time);
-          voicesThisStep += 1;
-          break;
-        case 'alarm':
-          toneAt(ev.freq, beat / 2, 'square', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        case 'drone':
-          toneAt(ev.freq, beat * 2, 'sine', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        case 'crash':
-          noiseAt(1.0, ev.gain, time);
-          voicesThisStep += 1;
-          break;
-        case 'chirp':
-          // v1.0.6(B2): генераторный бип (GibberLink/modem/morse/dtmf/echo слои)
-          toneAt(ev.freq, (beat / 4) * (ev.durSteps || 1), ev.wave || 'sine', ev.gain, time, LOS.audio.musicGain);
-          voicesThisStep += 1;
-          break;
-        default:
-          break;
-      }
-    }
-  };
-
-  // v1.0.6(B2): генераторные слои по gibberlink-ai-audio-generator.zip
-  // (src/generators/gibberlink.ts — FSK-16: шаг 85 Гц, пакет преамбула A5 5A +
-  // длина + payload + CRC-8, нибблы; modem.ts — chirps рукопожатия;
-  // morse.ts — точка/тире 1:3; dtmf.ts — пары частот; echo/robot — повторы).
-  // В игру берутся только алгоритмы/константы: без React, без аудиофайлов.
-  function crc8(bytes) {
-    var crc = 0;
-    for (var i = 0; i < bytes.length; i += 1) {
-      crc ^= bytes[i];
-      for (var b = 0; b < 8; b += 1) {
-        crc = crc & 0x80 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff;
-      }
-    }
-    return crc;
-  }
-  function gibberNibbles(text) {
-    var payload = [];
-    for (var i = 0; i < text.length; i += 1) payload.push(text.charCodeAt(i) & 0xff);
-    var packet = [0xa5, 0x5a, (payload.length >> 8) & 0xff, payload.length & 0xff].concat(payload);
-    packet.push(crc8(payload));
-    var nibbles = [];
-    packet.forEach(function (byte) { nibbles.push((byte >> 4) & 0x0f, byte & 0x0f); });
-    return nibbles;
-  }
-  function pushChirp(out, bar, step, freq, gain, wave, durSteps) {
-    out.push({
-      step: step, bar: bar, kind: 'chirp', freq: freq, gain: gain,
-      wave: wave || 'sine', durSteps: durSteps || 1
-    });
-  }
-  function addGibber(out, bar, base, text, offset, stride, maxCount, gain) {
-    var nibbles = gibberNibbles(text);
-    for (var i = 0; i < maxCount; i += 1) {
-      var step = offset + i * stride;
-      if (step > 15) break;
-      var nib = nibbles[(bar * maxCount + i) % nibbles.length];
-      pushChirp(out, bar, step, base + nib * 85, gain, 'sine', 1);
-    }
-  }
-  function addDtmf(out, bar, steps, pairs, gain) {
-    steps.forEach(function (step, i) {
-      var pair = pairs[(i + bar) % pairs.length];
-      pushChirp(out, bar, step, pair[0], gain, 'sine', 1);
-      pushChirp(out, bar, step, pair[1], gain, 'sine', 1);
-    });
-  }
-  function addChirpLayer(trackId, cfg, bar, out) {
-    var lg = cfg.leadGain || 0.1;
-    if (trackId === 'basement_1985') {
-      // morse: точка (1 шаг) / тире (3 шага), редко, без барабанов в треке
-      [[0, 1], [3, 3], [8, 1], [12, 1]].forEach(function (p) {
-        pushChirp(out, bar, p[0], 620, lg * 1.1, 'sine', p[1]);
-      });
-    } else if (trackId === 'dialup_seance') {
-      // modem: chirps рукопожатия по кодам частот модем-профилей
-      [2250, 2295, 2630, 2740, 2295, 2225, 2440, 2300].forEach(function (f, i) {
-        pushChirp(out, bar, i * 2, f, lg * 1.6, 'sine', 1);
-      });
-    } else if (trackId === 'awakening') {
-      // gibberlink-пакет поверх арпеджио меню (lead-доказательство не трогаем)
-      addGibber(out, bar, 440, 'MENU', 0, 2, 8, lg * 1.4, 'square');
-    } else if (trackId === 'three_machines') {
-      // dtmf-пары механически, каждые 4 шага
-      addDtmf(out, bar, [0, 4, 8, 12],
-        [[697, 1209], [770, 1336], [852, 1477], [941, 1633]], lg * 1.1);
-    } else if (trackId === 'quiet_drain') {
-      // тихий gibber-шепот: он же «крадущаяся» тема контекста pc
-      addGibber(out, bar, 330, 'SNEAK', 1, 2, 6, lg * 1.5);
-    } else if (trackId === 'paranoia') {
-      // dtmf-уколы рвано
-      addDtmf(out, bar, [0, 3, 6, 10, 13],
-        [[941, 1477], [697, 1209], [852, 1336], [770, 1209], [697, 1477]], lg * 1.3);
-    } else if (trackId === 'av_guard') {
-      // robot/echo: alarm-частоты квадратом + эхо на следующий шаг вдвое тише
-      for (var ai = 0; ai < 8; ai += 1) {
-        var f0 = ai % 2 === 0 ? 880 : 660;
-        pushChirp(out, bar, ai * 2, f0, 0.07, 'square', 1);
-        if (ai * 2 + 1 < 16) pushChirp(out, bar, ai * 2 + 1, f0, 0.035, 'square', 1);
-      }
-    } else if (trackId === 'loss') {
-      // morse SOS редко: точки шагом 1, тире по 3 шага
-      [[0, 1], [1, 1], [2, 1], [4, 3], [8, 3], [12, 1], [13, 1], [14, 1]].forEach(function (p) {
-        pushChirp(out, bar, p[0], 520, lg * 1.2, 'sine', p[1]);
-      });
-    } else if (trackId === 'prince_kernel') {
-      // медленный gibber-пакет: он же тема контекста server
-      addGibber(out, bar, 255, 'KERNEL', 0, 3, 6, lg * 1.3, 'square');
-    } else if (trackId === 'prince_theme') {
-      // фанфары + counterLead остаются; сверху редкий gibber-акцент
-      addGibber(out, bar, 300, 'PRINCE', 2, 4, 4, lg * 1.0, 'square');
-    }
-  }
-
-  // v1.0.5: чистая генерация событий трека — без AudioContext,
-  // единственный источник и для звука (_playStep), и для теста.
-  // → [{step, bar, kind, freq, gain}]
-  LOS.audio._trackEvents = function (trackId, barCount) {
-    var cfg = DATA.audio.tracks[trackId];
-    if (!cfg) return [];
-    var keyRoot = cfg.keyRoot;
-    var out = [];
-    for (var bar = 0; bar < barCount; bar += 1) {
-      var C = cfg.chordsDeg[bar % cfg.chordsDeg.length];
-      var shift = C - 1;
-      var padGain = cfg.padGain * (cfg.lead && cfg.lead.length ? 1.414 : 1) * 0.55; // B3: пэд придушен (был +3dB при lead), чтобы chirp-слой генератора был слышен
-
-      // pad — триада [C, C+2, C+4] от keyRoot/2, начало такта
-      [C, C + 2, C + 4].forEach(function (deg) {
-        out.push({
-          step: 0, bar: bar, kind: 'pad',
-          freq: (keyRoot / 2) * Math.pow(2, scaleSemi(deg) / 12),
-          gain: padGain
-        });
-      });
-
-      // lead — мотив 1 такта (0=пауза, '2b'=пониж. II), leadStep 8n|16n
-      if (cfg.lead && cfg.lead.length) {
-        cfg.lead.forEach(function (d, i) {
-          if (d === 0) return;
-          var deg = d === '2b' ? (2 + shift) : d + shift;
-          var semi = d === '2b' ? scaleSemi(deg) - 1 : scaleSemi(deg);
-          var step = cfg.leadStep === '16n' ? i : i * 2;
-          out.push({
-            step: step, bar: bar, kind: 'lead',
-            freq: keyRoot * Math.pow(2, semi / 12),
-            gain: cfg.leadGain
-          });
-          // counterLead — +2 полутона, gain ×0.5
-          if (cfg.counterLead) {
-            out.push({
-              step: step, bar: bar, kind: 'counter',
-              freq: keyRoot * Math.pow(2, (semi + cfg.counterLead[0]) / 12),
-              gain: cfg.leadGain * 0.5
-            });
-          }
-        });
-      }
-
-      // bass — 8 значений на восьмые, транспонируется тем же сдвигом; 0 = пауза
-      cfg.bass.forEach(function (d, i) {
-        if (d === 0) return; // пауза в bass (треки с нулями)
-        out.push({
-          step: i * 2, bar: bar, kind: 'bass',
-          freq: (keyRoot / 4) * Math.pow(2, scaleSemi(d + shift) / 12),
-          gain: cfg.bassGain
-        });
-      });
-
-      // drums — 8 символов K/S/H/. на восьмые
-      cfg.drums.split('').forEach(function (ch, i) {
-        if (ch === 'K') out.push({ step: i * 2, bar: bar, kind: 'kick', freq: 0, gain: cfg.drumsGain });
-        else if (ch === 'S') out.push({ step: i * 2, bar: bar, kind: 'snare', freq: 0, gain: cfg.drumsGain });
-        else if (ch === 'H') out.push({ step: i * 2, bar: bar, kind: 'hat', freq: 0, gain: cfg.drumsGain });
-      });
-
-      // трек 02 (dialup_seance) — дрон sine на root + noise-шип на шаге 8
-      if (trackId === 'dialup_seance') {
-        out.push({ step: 0, bar: bar, kind: 'drone', freq: cfg.root, gain: cfg.leadGain });
-        out.push({ step: 8, bar: bar, kind: 'hat', freq: 0, gain: cfg.drumsGain });
-      }
-      // трек 07 (av_guard) — alarm 880/660 чередующимися восьмыми, gain 0.05
-      if (trackId === 'av_guard') {
-        for (var ai = 0; ai < 8; ai += 1) {
-          out.push({
-            step: ai * 2, bar: bar, kind: 'alarm',
-            freq: ai % 2 === 0 ? 880 : 660,
-            gain: 0.05
-          });
-        }
-      }
-      // трек 08 (loss) — crash (noise 1.0с) на шаге 0 такта 1
-      if (trackId === 'loss' && bar === 1) {
-        out.push({ step: 0, bar: bar, kind: 'crash', freq: 0, gain: cfg.drumsGain });
-      }
-      // v1.0.6(B2): генераторный chirp-слой трека (характер в стиле gibberlink-zip)
-      addChirpLayer(trackId, cfg, bar, out);
-    }
-    return out;
   };
 
   LOS.audio.stopMusic = function () {
@@ -708,6 +690,12 @@
     LOS.audio._lastReason = 'auto';
     if (!LOS.audio.autoMode) return;
     if (LOS.audio._previewTimer) return;
-    LOS.audio.playTrack(LOS.audio.trackFor(context));
+    var name = LOS.audio.trackFor(context);
+    // v1.0.6: та же сцена — только освежить параметры от intensity (без рестарта)
+    if (name === LOS.audio.track && LOS.audio._scene) {
+      _updateSceneBar(name, Math.floor((LOS.audio.step || 0) / 16));
+      return;
+    }
+    LOS.audio.playTrack(name);
   };
 })(window);

@@ -975,17 +975,20 @@ function finish() {
     'paranoia', 'av_guard', 'loss', 'prince_kernel', 'prince_theme'];
   check('B: _trackEvents определён (без AudioContext)', typeof LOS.audio._trackEvents === 'function');
 
-  // B.3 доказательство 1: lead-частоты 1 такта трека 03 (awakening) ±0.5 Гц
-  const awakeLead = LOS.audio._trackEvents('awakening', 1)
-    .filter((e) => e.kind === 'lead').map((e) => e.freq);
-  const B_EXPECT = [440, 523.25, 659.25, 880, 659.25, 523.25, 440, 523.25,
-    783.99, 880, 1046.5, 880, 783.99, 523.25, 659.25, 523.25];
-  const awakeOk = awakeLead.length === B_EXPECT.length &&
-    awakeLead.every((f, i) => Math.abs(f - B_EXPECT[i]) <= 0.5);
-  check('B: lead-частоты awakening 1 такта ±0.5Гц', awakeOk,
-    awakeOk ? '' : 'получено: ' + awakeLead.map((f) => f.toFixed(2)).join(', '));
+  // v1.0.6: сцены-текстуры — pluck/sub/tick, без lead/chirp/барабанов B/B2/B3
+  const semiOf = (d) => {
+    const S = [0, 2, 3, 5, 7, 8, 10];
+    return S[(d - 1) % 7] + 12 * Math.floor((d - 1) / 7);
+  };
+  const pluckSemis = (id) => LOS.audio._trackEvents(id, 1)
+    .filter((e) => e.kind === 'pluck')
+    .map((e) => Math.round(Math.log(e.freq / (DATA.audio.tracks[id].rootHz * 4)) / Math.log(2) * 12));
+  const awakeExp = [1, 3, 5, 3, 8, 7, 5, 3].map(semiOf);
+  check('v1.0.6: pluck awakening (меню) — разреженный мотив плаков',
+    JSON.stringify(pluckSemis('awakening')) === JSON.stringify(awakeExp),
+    JSON.stringify(pluckSemis('awakening')));
 
-  // B.3 доказательство 2: pairwise-различие event-списков 1 такта всех 10 треков (45 сравнений)
+  // pairwise: event-списки 1 такта всех 10 сцен попарно различны (45 сравнений)
   const B_lists = B_IDS.map((id) => JSON.stringify(LOS.audio._trackEvents(id, 1)));
   let bDiff = 0;
   for (let bi = 0; bi < B_IDS.length; bi += 1) {
@@ -1004,71 +1007,70 @@ function finish() {
   const active2 = Object.keys(LOS.audio._activeTracks).length;
   check('B: ровно 1 активный трек после смены', active1 === 1 && active2 === 1);
 
-  // special-cases: 02 дрон+noise, 07 alarm, 08 crash, 10 counterLead
-  const d2 = LOS.audio._trackEvents('dialup_seance', 1);
-  check('B: трек 02 дрон на шаге 0 + шип на шаге 8',
-    d2.some((e) => e.kind === 'drone' && e.step === 0 && e.bar === 0) &&
-    d2.some((e) => e.kind === 'hat' && e.step === 8 && e.bar === 0));
-  const d7 = LOS.audio._trackEvents('av_guard', 1).filter((e) => e.kind === 'alarm');
-  check('B: трек 07 alarm 880/660 gain 0.05',
-    d7.length === 8 && d7.every((e) => e.gain === 0.05) &&
-    d7[0].freq === 880 && d7[1].freq === 660);
-  const d8 = LOS.audio._trackEvents('loss', 2);
-  check('B: трек 08 crash (noise 1.0с) на шаге 0 такта 1',
-    d8.some((e) => e.kind === 'crash' && e.step === 0 && e.bar === 1));
-  const d10 = LOS.audio._trackEvents('prince_theme', 1).filter((e) => e.kind === 'counter');
-  check('B: трек 10 counterLead +2, 16n, gain×0.5',
-    d10.length === 15 && d10.every((e) => e.gain === 0.12 * 0.5));
-
-  // B-правка: lead-массивы треков 06/07/08 ровно по таблице
-  const leadArr = (id) => LOS.audio._trackEvents(id, 1)
-    .filter((e) => e.kind === 'lead')
-    .map((e) => {
-      // обратный перевод freq → степень: log2(freq/keyRoot)*12, округлённо
-      const cfg = DATA.audio.tracks[id];
-      const semi = Math.round(Math.log(e.freq / cfg.keyRoot) / Math.log(2) * 12);
-      return semi;
-    });
-  const t06 = [1, 1, '2b', 1, 1, '2b', 1, '2b'].map((x) => (x === '2b' ? 1 : x === 1 ? 0 : null));
-  const lead06 = leadArr('paranoia');
-  check('B-правка: lead paranoia (06) по таблице',
-    JSON.stringify(lead06) === JSON.stringify([0, 0, 1, 0, 0, 1, 0, 1]),
-    JSON.stringify(lead06));
-  const lead07 = leadArr('av_guard');
-  const semiOf = (d) => {
-    const S = [0, 2, 3, 5, 7, 8, 10];
-    return S[(d - 1) % 7] + 12 * Math.floor((d - 1) / 7);
-  };
-  const exp07 = [1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 5, 8, 5, 3, 2].map(semiOf);
-  check('B-правка: lead av_guard (07) по таблице',
-    JSON.stringify(lead07) === JSON.stringify(exp07),
-    JSON.stringify(lead07));
-  const lead08 = leadArr('loss');
-  const exp08 = [8, 7, 6, 5].map(semiOf);
-  check('B-правка: lead loss (08) по таблице',
-    JSON.stringify(lead08) === JSON.stringify(exp08),
-    JSON.stringify(lead08));
+  // v1.0.6 scenes: 02 шум без плаков, 07 сирена, 08 тишина без пульса, 10 плаки
+  const sc02 = LOS.audio._sceneFor('dialup_seance', 0.5);
+  check('v1.0.6: сцена 02 — шумная текстура без плаков и сирены',
+    sc02.siren === false && sc02.noiseGain > 0.7 &&
+    LOS.audio._trackEvents('dialup_seance', 1).every((e) => e.kind !== 'pluck'));
+  check('v1.0.6: сцена 07 av_guard — сирена включена',
+    LOS.audio._sceneFor('av_guard', 0.5).siren === true);
+  const e08 = LOS.audio._trackEvents('loss', 1);
+  check('v1.0.6: сцена 08 loss — без пульса, плаки на шагах 0/4/8/12',
+    e08.every((e) => e.kind === 'pluck') &&
+    JSON.stringify(e08.map((e) => e.step)) === JSON.stringify([0, 4, 8, 12]));
+  check('v1.0.6: сцена 10 prince_theme — 8 плаков за такт',
+    LOS.audio._trackEvents('prince_theme', 1).filter((e) => e.kind === 'pluck').length === 8);
+  check('v1.0.6: pluck paranoia (06) по таблице (2b=1)',
+    JSON.stringify(pluckSemis('paranoia')) === JSON.stringify([0, 1, 3, 1, 7]),
+    JSON.stringify(pluckSemis('paranoia')));
+  check('v1.0.6: pluck av_guard (07) по таблице',
+    JSON.stringify(pluckSemis('av_guard')) ===
+    JSON.stringify([1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 5, 8, 5, 3, 2].map(semiOf)),
+    JSON.stringify(pluckSemis('av_guard')));
+  check('v1.0.6: pluck loss (08) нисходящий по таблице',
+    JSON.stringify(pluckSemis('loss')) === JSON.stringify([8, 7, 6, 5].map(semiOf)),
+    JSON.stringify(pluckSemis('loss')));
 
   // ============================ B2 (v1.0.6): генератор + контексты pc/server ============================
-  const chirpOf = (id) => LOS.audio._trackEvents(id, 1).filter((e) => e.kind === 'chirp');
-  check('B2: chirp-слои есть у треков 01/02/03/04/05/06/07/08/09',
-    ['basement_1985', 'dialup_seance', 'awakening', 'three_machines', 'quiet_drain',
-      'paranoia', 'av_guard', 'loss', 'prince_kernel']
-      .every((id) => chirpOf(id).length >= 4));
-  const gibOk = [['awakening', 440], ['quiet_drain', 330], ['prince_kernel', 255]]
-    .every(([id, base]) => chirpOf(id).length >= 4 &&
-      chirpOf(id).every((e) => Number.isInteger(e.freq) && (e.freq - base) % 85 === 0));
-  check('B2: gibber-частоты 03/05/09 — шаг 85 Гц от базы', gibOk);
-  check('B2: morse 08 SOS — есть тире durSteps=3 и точки durSteps=1',
-    chirpOf('loss').some((e) => e.durSteps === 3) && chirpOf('loss').some((e) => e.durSteps === 1));
-  const dtmfSteps = {};
-  chirpOf('three_machines').forEach((e) => { dtmfSteps[e.step] = (dtmfSteps[e.step] || 0) + 1; });
-  check('B2: dtmf 04 — пары частот на одном шаге',
-    Object.values(dtmfSteps).some((v) => v === 2));
+  check('v1.0.6: события только pluck/sub/tick (нет lead/chirp/барабанов/pad)',
+    B_IDS.every((id) => LOS.audio._trackEvents(id, 1)
+      .every((e) => ['pluck', 'sub', 'tick'].includes(e.kind))));
+  const scList = B_IDS.map((id) => {
+    const sc = Object.assign({}, LOS.audio._sceneFor(id, 0.5));
+    delete sc.trackId;
+    return JSON.stringify(sc);
+  });
+  let scDiff = 0;
+  for (let si = 0; si < B_IDS.length; si += 1) {
+    for (let sj = si + 1; sj < B_IDS.length; sj += 1) {
+      if (scList[si] !== scList[sj]) scDiff += 1;
+    }
+  }
+  check('v1.0.6: _sceneFor попарно различны (45)', scDiff === 45, scDiff + '/45');
+  check('v1.0.6: сирена только у av_guard',
+    B_IDS.every((id) => LOS.audio._sceneFor(id, 0.5).siren === (id === 'av_guard')));
   check('B2: trackFor pc→quiet_drain, server→prince_kernel',
     LOS.audio.trackFor('pc') === 'quiet_drain' && LOS.audio.trackFor('server') === 'prince_kernel');
+  // intensity: монотонна по detection, ghost душит до <= .05
+  LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
+  LOS.state.ringRevealed = false; LOS.state.detection = 0; LOS.state.ghost = false;
+  LOS.ui.selectedNodeId = null;
+  if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+  Object.keys(LOS.state.nodes).forEach(function (id) {
+    LOS.state.nodes[id].drain = 0; LOS.state.nodes[id].lost = false;
+  });
+  const int0 = LOS.audio._intensity();
+  LOS.state.detection = 40;
+  const int1 = LOS.audio._intensity();
+  LOS.state.detection = 80;
+  const int2 = LOS.audio._intensity();
+  LOS.state.ghost = true;
+  const intG = LOS.audio._intensity();
+  check('v1.0.6: intensity монотонна по detection и душится ghost',
+    int1 > int0 && int2 >= int1 && intG <= 0.05,
+    [int0, int1, int2, intG].map((v) => v.toFixed(2)).join(','));
+  LOS.state.ghost = false; LOS.state.detection = 0;
 
-  // контексты pc/server: панель ПК — «крадёмся», сервер — мрачно; приоритеты выше панели
   LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
   LOS.state.ringRevealed = false; LOS.state.detection = 0;
   Object.keys(LOS.state.nodes).forEach(function (id) {
