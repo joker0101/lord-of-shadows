@@ -693,4 +693,97 @@
   };
 
   LOS.Flat2DRenderer = Flat2DRenderer;
+
+  // --- GuaranteedLayer: 2D-слой, который ВСЕГДА рисует сеть поверх любого 3D ----
+  // Не зависит от WebGPU/WebGL2. Всегда поднимается в любом браузере.
+  function GuaranteedLayer(canvas2d) {
+    this.canvas = canvas2d;
+    this.ctx = canvas2d ? canvas2d.getContext('2d') : null;
+    this.w = 0; this.h = 0; this.dpr = 1;
+  }
+
+  GuaranteedLayer.prototype.resize = function (w, h, dpr) {
+    this.w = w * dpr; this.h = h * dpr; this.dpr = dpr || 1;
+    if (this.canvas) {
+      this.canvas.width = this.w;
+      this.canvas.height = this.h;
+      this.canvas.style.width = w + 'px';
+      this.canvas.style.height = h + 'px';
+    }
+  };
+
+  // проекция мировой координаты в пиксели 2D-canvas
+  function projectToScreen2D(x, y, z, camera, w, h) {
+    if (!camera || !camera.viewProj) return null;
+    var vp = camera.viewProj;
+    var cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+    var cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+    var cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+    if (cw === 0) return null;
+    cx /= cw; cy /= cw;
+    return [(cx * 0.5 + 0.5) * w, (1 - (cy * 0.5 + 0.5)) * h];
+  }
+
+  GuaranteedLayer.prototype.render = function (nodes, links, camera) {
+    var ctx = this.ctx;
+    if (!ctx) return;
+    var W = this.w / this.dpr, H = this.h / this.dpr;
+    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+
+    // Связи
+    ctx.strokeStyle = '#21485b';
+    ctx.lineWidth = 1.5;
+    for (var i = 0; i < links.length; i += 1) {
+      var link = links[i];
+      if (!link.a || !link.b) continue;
+      var p1 = projectToScreen2D(link.a.x, link.a.y, link.a.z, camera, W, H);
+      var p2 = projectToScreen2D(link.b.x, link.b.y, link.b.z, camera, W, H);
+      if (p1 && p2) {
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.stroke();
+      }
+    }
+
+    // Узлы: ВСЕ видимые, без culling по размеру. owned + free-visible всегда.
+    for (var n = 0; n < nodes.length; n += 1) {
+      var node = nodes[n];
+      if (node.hidden) continue;
+      var isOwned = node.owned;
+      if (!node.visible && !isOwned) continue;
+      var p = projectToScreen2D(node.x, node.y, node.z, camera, W, H);
+      if (!p) continue;
+
+      // Глиф
+      if (isOwned) {
+        ctx.fillStyle = node.lost ? '#ff4d5e' : '#00ff9c';
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = 2;
+        ctx.fillRect(p[0] - 6, p[1] - 6, 12, 12);
+        ctx.strokeRect(p[0] - 6, p[1] - 6, 12, 12);
+      } else {
+        ctx.strokeStyle = node.capturing ? '#ffb020' : '#5c6f6a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Подпись id
+      ctx.fillStyle = isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797';
+      ctx.font = '11px Consolas, monospace';
+      ctx.fillText(node.id, p[0] + 10, p[1] + 4);
+    }
+    ctx.restore();
+  };
+
+  GuaranteedLayer.create = function (canvas2d) {
+    return new GuaranteedLayer(canvas2d);
+  };
+
+  LOS.GuaranteedLayer = GuaranteedLayer;
+  LOS.projectToScreen2D = projectToScreen2D;
 })(window);

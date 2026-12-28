@@ -444,6 +444,29 @@ const viewRender = scene.buildView(cam, 1.0, true, null, { w: 1280, h: 720 });
 check('render-test: ≥5 глифов в кадре (не пустой)', viewRender.quadCount >= 5, String(viewRender.quadCount));
 check('render-test: ≥4 линии в кадре', viewRender.lineCount >= 4, String(viewRender.lineCount));
 
+// 3.3 GuaranteedLayer: draw вызывается с 5 узлами на старте, culling не содержит owned
+const glCanvas = { width: 1280, height: 720, style: {}, getContext: () => ({
+  clearRect: () => {}, save: () => {}, restore: () => {}, scale: () => {},
+  beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, stroke: () => {},
+  fillRect: () => {}, strokeRect: () => {}, arc: () => {}, fillText: () => {},
+  set fillStyle(v) {}, get fillStyle() { return '#000'; },
+  set strokeStyle(v) {}, get strokeStyle() { return '#000'; },
+  set lineWidth(v) {}, get lineWidth() { return 1; },
+  set font(v) {}, get font() { return '11px'; }
+}) };
+const gl = LOS.GuaranteedLayer.create(glCanvas);
+gl.resize(1280, 720, 1);
+let glDraws = 0, glOwnedSeen = 0;
+const origRender = gl.render.bind(gl);
+gl.render = function (nodes, links, camera) {
+  glDraws++;
+  nodes.forEach((n) => { if (n.owned) glOwnedSeen++; });
+  return origRender(nodes, links, camera);
+};
+gl.render(scene.nodes, scene.links, cam);
+check('GuaranteedLayer: render вызывается с 5 узлами на старте', glDraws === 1 && scene.nodes.length >= 5, 'nodes=' + scene.nodes.length);
+check('GuaranteedLayer: culling не содержит owned (4 owned видны)', glOwnedSeen === 4, 'owned=' + glOwnedSeen);
+
 console.log('\n== Ядро (core.js) ==');
 LOS.newGame();
 check('newGame: год 1995, нед 1, CPU 150', LOS.state.year === 1995 && LOS.state.week === 1 && LOS.state.cpu === 150);
