@@ -504,8 +504,9 @@
         });
       }
 
-      // bass — 8 значений на восьмые, транспонируется тем же сдвигом
+      // bass — 8 значений на восьмые, транспонируется тем же сдвигом; 0 = пауза
       cfg.bass.forEach(function (d, i) {
+        if (d === 0) return; // пауза в bass (треки с нулями)
         out.push({
           step: i * 2, bar: bar, kind: 'bass',
           freq: (keyRoot / 4) * Math.pow(2, scaleSemi(d + shift) / 12),
