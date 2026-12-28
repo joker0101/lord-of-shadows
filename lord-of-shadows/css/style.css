@@ -1447,10 +1447,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 @keyframes scannedPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
 /* v1.1.8.1: лицо Князя живёт в отдельной полосе под верхней консолью и бродит по ней само */
-.prince-strip { position: relative; flex: 0 0 auto; height: 134px; background: var(--panel-2); border-bottom: 1px solid var(--border); overflow: hidden; }
-.prince-slot { position: absolute; left: 0; top: 5px; min-width: 232px; text-align: center; will-change: transform; border: 1px solid var(--border); border-radius: 10px; background: #070b0f; padding: 5px 12px 3px; }
-.prince-slot .prince-face { font-size: 12px; line-height: 1.2; margin: 0; }
-.prince-slot .prince-caption { margin: 2px 0 0; font-size: 10px; }
+.prince-strip { position: relative; flex: 0 0 auto; height: 100px; background: var(--panel-2); border-bottom: 1px solid var(--border); overflow: hidden; }
+.prince-slot { position: absolute; left: 0; top: 5px; display: flex; align-items: flex-start; gap: 12px; will-change: transform; }
+.prince-card { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 10px; background: #070b0f; padding: 4px 10px 2px; }
+.prince-slot .prince-face { font-size: 10px; line-height: 1.2; margin: 0; }
+.prince-phrase { font-family: ui-monospace, "Courier New", monospace; font-size: 11px; line-height: 1.35; color: #7dffce; max-width: 320px; min-height: 30px; padding-top: 12px; text-align: left; }
 
 /* v1.1.7: лицо Князя — подвешенная CRT-голова, подпись-реплика, цвета по настроениям */
 .prince-face {
@@ -1474,6 +1475,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .prince-caption.mood-ghost { color: #29d9ff; }
 .prince-caption.mood-hack { color: #00ff9c; }
 .prince-caption.mood-curious { color: #29d9ff; }
+.prince-face.mood-triumph { color: #ffd166; text-shadow: 0 0 7px rgba(255,209,102,0.5); }
 .legend-row--hot { cursor: pointer; }
 .legend-row--hot:hover { color: #00e5ff; }
 .node-label.is-legend-pulse { animation: scannedPulse 0.5s ease-in-out 3; }

@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.8.2';
+  LOS.BUILD = 'v1.1.8.3';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -869,6 +869,7 @@
     LOS.state.stealUsed[path] = true;
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
+    LOS.bus.emit('file:stolen', { path: path });
     LOS.bus.emit('data:change', LOS.state.data);
     LOS.bus.emit('state:change');
     LOS.save();

@@ -240,19 +240,22 @@
     princeStrip.id = 'prince-strip';
     var princeSlot = el('div', 'prince-slot');
     princeSlot.id = 'prince-slot';
+    var princeCard = el('div', 'prince-card');
     var faceEl = el('pre', 'prince-face');
     faceEl.id = 'prince-face';
-    var princeCap = el('div', 'prince-caption', '');
-    princeCap.id = 'prince-caption';
-    princeSlot.appendChild(faceEl);
-    princeSlot.appendChild(princeCap);
+    princeCard.appendChild(faceEl);
+    var phraseEl = el('div', 'prince-phrase', '');
+    phraseEl.id = 'prince-phrase';
+    princeSlot.appendChild(princeCard);
+    princeSlot.appendChild(phraseEl);
     princeStrip.appendChild(princeSlot);
     screen.appendChild(princeStrip);
     LOS.ui.princeStripEl = princeStrip;
     LOS.ui.princeSlotEl = princeSlot;
     LOS.ui.princeEl = faceEl;
-    LOS.ui.princeCaptionEl = princeCap;
-    LOS.ui._prince = { x: 0, tx: 0, initX: false, lastMouseT: 0, mouseX: 0, mouseY: 0, nextWander: 0, nextGaze: 0, seekFrac: null, seekUntil: 0, hoverId: null, hoverSince: 0, hoverUntil: 0, dwellGlanced: false };
+    LOS.ui.princePhraseEl = phraseEl;
+    LOS.ui.princeCaptionEl = null; // подписи снизу больше нет (v1.1.8.3) — фразы печатаются рядом
+    LOS.ui._prince = { x: 0, tx: 0, initX: false, lastMouseT: 0, mouseX: 0, mouseY: 0, nextWander: 0, nextGaze: 0, seekFrac: null, seekUntil: 0, hoverId: null, hoverSince: 0, hoverUntil: 0, dwellGlanced: false, phrase: null, phraseQueue: ['Кто я?'], nextIdlePhrase: 0, phraseLevel: 0, flashMood: null, flashUntil: 0, parkSide: null };
 
     var operation = el('div', 'operation-status');
     operation.id = 'operation-status';
@@ -1262,6 +1265,11 @@
     if (LOS.paranoiaActive && LOS.paranoiaActive()) return 'paranoia';
     var hacking = Object.keys(st.nodes).some(function (id) { return st.nodes[id].capturing; });
     if (hacking) return 'hack';
+    // вспышки эмоций (v1.1.8.3): triumph после захвата/победы, злой av после потери узла —
+    // ниже paranoia/hack (состояние важнее вспышки), выше curious/calm
+    var Pf = LOS.ui._prince;
+    var nowF = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+    if (Pf && Pf.flashMood && nowF < Pf.flashUntil) return Pf.flashMood;
     // любопытство (v1.1.8.2): курсор задержался на узле — Князь придвинулся посмотреть
     var P = LOS.ui._prince;
     var nowM = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
@@ -1274,12 +1282,10 @@
   // Пиксельное лицо Князя (v1.1.8.2): спрайт 15x7 блочными символами (пиксель = '██'),
   // глаза-клинья и рты по референсу игрока; взгляд — сдвиг глаз на пиксель (3x3).
   var FACE_PATTERNS = {
-    calmL: ['##...', '####.', '#####'],
-    calmR: ['...##', '.####', '#####'],
+    calmL: ['#####', '.####', '..###'],
+    calmR: ['#####', '####.', '###..'],
     wideL: ['.###.', '#####', '#####'],
     wideR: ['.###.', '#####', '#####'],
-    angryL: ['#####', '.####', '..###'],
-    angryR: ['#####', '####.', '###..'],
     shut: ['.....', '+++++', '.....'],
     xeye: ['#...#', '.###.', '#...#']
   };
@@ -1287,8 +1293,11 @@
     smile: [[3,5],[11,5],[4,6],[5,6],[6,6],[7,6],[8,6],[9,6],[10,6]],
     frown: [[5,5],[6,5],[7,5],[8,5],[9,5],[4,6],[10,6]],
     grin: [[4,5],[5,5],[6,5],[7,5],[8,5],[9,5],[10,5],[5,6],[6,6],[7,6],[8,6],[9,6]],
+    grinFang: [[4,5],[5,5],[6,5],[7,5],[8,5],[9,5],[10,5],[5,6],[6,6],[8,6],[9,6]],
+    smirk: [[3,5],[4,6],[5,6],[6,6],[7,6],[8,6],[9,6],[10,6]],
     omouth: [[6,5],[7,5],[6,6],[7,6]],
     flat: [[5,6],[6,6],[7,6],[8,6],[9,6]],
+    flat3: [[6,6],[7,6],[8,6]],
     tiny: [[6,6],[7,6]]
   };
   function princeFaceText(mood, gx, gy, frame, blink) {
@@ -1301,34 +1310,47 @@
     var dx = x < -0.34 ? -1 : (x > 0.34 ? 1 : 0);
     var dy = y < -0.34 ? -1 : (y > 0.34 ? 1 : 0);
     var bl = !!blink;
+    var BROW_HEAVY = [[0,0],[1,0],[2,1],[3,1],[11,1],[12,1],[13,0],[14,0]];
+    var BROW_STEEP = [[0,0],[1,0],[2,1],[3,2],[11,2],[12,1],[13,0],[14,0]];
+    var BROW_RAISED = [[1,1],[2,0],[3,0],[11,0],[12,0],[13,1]];
+    var BROW_SAD = [[2,1],[3,0],[4,0],[10,0],[11,0],[12,1]];
+    var BROW_ONE = [[1,1],[2,0],[3,0]];
     var eyeL = FACE_PATTERNS.calmL, eyeR = FACE_PATTERNS.calmR;
-    var mouth = FACE_MOUTHS.smile, brows = [];
+    var mouth = FACE_MOUTHS.smirk, brows = BROW_HEAVY;
     var wantShift = true;
     if (mood === 'dead') {
       eyeL = FACE_PATTERNS.xeye; eyeR = FACE_PATTERNS.xeye;
       mouth = (f % 8 === 3) ? FACE_MOUTHS.omouth : FACE_MOUTHS.flat;
+      brows = [];
       wantShift = false;
     } else if (mood === 'ghost') {
       eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut;
       mouth = FACE_MOUTHS.tiny;
+      brows = [];
       wantShift = false;
     } else if (mood === 'av') {
-      eyeL = FACE_PATTERNS.angryL; eyeR = FACE_PATTERNS.angryR;
       mouth = FACE_MOUTHS.frown;
+      brows = BROW_STEEP;
     } else if (mood === 'paranoia') {
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
       mouth = FACE_MOUTHS.frown;
-      brows = [[2,1],[3,0],[4,0],[10,0],[11,0],[12,1]];
+      brows = BROW_SAD;
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
     } else if (mood === 'hack') {
-      mouth = FACE_MOUTHS.grin;
+      mouth = FACE_MOUTHS.grinFang;
       if (((f % 4) + 4) % 4 === 2) { eyeR = FACE_PATTERNS.shut; } // подмигивание по кадрам
-    } else if (mood === 'curious') {
+    } else if (mood === 'triumph') {
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
-      mouth = FACE_MOUTHS.omouth;
+      mouth = FACE_MOUTHS.grin;
+      brows = BROW_RAISED;
+    } else if (mood === 'curious') {
+      // один глаз широкий, второй — щель; одна бровь поднята: подозрительный интерес, без милоты
+      eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.calmR;
+      mouth = FACE_MOUTHS.flat3;
+      brows = BROW_ONE;
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
-    } else { // calm — хитрые клинья + улыбка-дуга (референс игрока)
-      if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
+    } else { // calm — тяжёлая бровь, глаза-щели, асимметричная ухмылка: меньше няшности
+      if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; brows = []; }
     }
     var stepX = wantShift ? dx : 0;
     var stepY = wantShift ? dy : 0;
@@ -1375,14 +1397,14 @@
 
 
   // --- Живой Князь (v1.1.8.1): лицо бродит по полосе само; тянется к интересному без приклейки к мыши ---
-  LOS.ui._prince = LOS.ui._prince || { x: 0, tx: 0, initX: false, lastMouseT: 0, mouseX: 0, mouseY: 0, nextWander: 0, nextGaze: 0, seekFrac: null, seekUntil: 0, hoverId: null, hoverSince: 0, hoverUntil: 0, dwellGlanced: false };
+  LOS.ui._prince = LOS.ui._prince || { x: 0, tx: 0, initX: false, lastMouseT: 0, mouseX: 0, mouseY: 0, nextWander: 0, nextGaze: 0, seekFrac: null, seekUntil: 0, hoverId: null, hoverSince: 0, hoverUntil: 0, dwellGlanced: false, phrase: null, phraseQueue: ['Кто я?'], nextIdlePhrase: 0, phraseLevel: 0, flashMood: null, flashUntil: 0, parkSide: null };
   LOS.ui.updatePrinceLife = function (nowArg) {
     var P = LOS.ui._prince;
     var strip = LOS.ui.princeStripEl;
     var slot = LOS.ui.princeSlotEl;
     if (!P || !strip || !slot) return;
     var now = (typeof nowArg === 'number' && isFinite(nowArg)) ? nowArg : ((global.performance && global.performance.now) ? global.performance.now() : Date.now());
-    var bw = 0, sw = 232;
+    var bw = 0, sw = 204;
     var stripLeft = 0, stripTop = 0, stripH = 62;
     try {
       var sr = strip.getBoundingClientRect();
@@ -1394,10 +1416,35 @@
       sw = (qr && qr.width) || sw;
     } catch (err) { /* геометрия недоступна */ }
     if (!bw) bw = (global.innerWidth || 800);
-    if (!sw || sw > bw) sw = Math.min(232, bw);
+    if (!sw || sw > bw) sw = Math.min(204, bw);
     var maxTx = Math.max(0, bw - sw - 16);
     LOS.ui.princeMaxShift = maxTx;
     if (!P.initX) { P.x = maxTx / 2; P.tx = P.x; P.initX = true; }
+
+    // --- парковка у окна (v1.1.8.3): открыто окно машины/терминала — Князь встаёт сбоку ---
+    var parkBox = null, parkRect = null;
+    if (LOS.ui.machinePanel && LOS.ui.machinePanel.classList.contains('is-open')) {
+      parkBox = LOS.ui.machinePanel.querySelector('.machine-box');
+    } else if (LOS.terminal && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open')) {
+      parkBox = LOS.terminal.modal.querySelector('.modal__box');
+    }
+    if (parkBox) {
+      try { parkRect = parkBox.getBoundingClientRect(); } catch (errP) { parkRect = null; }
+      if (parkRect && parkRect.width > 0) {
+        if (!P.parkSide) {
+          var leftSpace = parkRect.left - stripLeft;
+          var rightSpace = bw - (parkRect.left + parkRect.width);
+          var wantSide = Math.random() < 0.5 ? 'L' : 'R';
+          P.parkSide = wantSide;
+          if (wantSide === 'L' && leftSpace < sw + 30) P.parkSide = 'R';
+          if (wantSide === 'R' && rightSpace < sw + 30) P.parkSide = 'L';
+        }
+      } else {
+        parkBox = null;
+      }
+    } else {
+      P.parkSide = null;
+    }
 
     // --- любопытство от наведения с задержкой: курсор висит над одним узлом >0.7 с ---
     var hov = LOS.ui.hoverNode;
@@ -1415,6 +1462,11 @@
     // --- позиция: события и брожение; мышь позицию НЕ двигает (v1.1.8.2) ---
     if (P.seekFrac !== null && now < P.seekUntil) {
       P.tx = P.seekFrac * maxTx;
+    } else if (parkBox && parkRect && P.parkSide) {
+      if (P.seekFrac !== null && now >= P.seekUntil) P.seekFrac = null;
+      P.tx = P.parkSide === 'L'
+        ? Math.max(0, Math.min(maxTx, parkRect.left - stripLeft - sw - 18))
+        : Math.max(0, Math.min(maxTx, parkRect.left + parkRect.width - stripLeft + 18));
     } else {
       if (P.seekFrac !== null && now >= P.seekUntil) P.seekFrac = null;
       if (now >= P.nextWander) {
@@ -1422,6 +1474,8 @@
         P.nextWander = now + 3800 + Math.random() * 3400;
       }
     }
+    if (P.tx > maxTx) P.tx = maxTx;
+    if (P.tx < 0) P.tx = 0;
 
     // --- взгляд: саккады по точкам интереса; курсор — редкая точка, когда мышь замерла ---
     if (now >= P.nextGaze) {
@@ -1429,7 +1483,10 @@
       var faceCx = stripLeft + P.x + sw / 2;
       var faceCy = stripTop + stripH / 2;
       var px = null, py = null;
-      if (!P.dwellGlanced && P.lastMouseT && now - P.lastMouseT > 1400 && P.mouseX) {
+      if (parkBox && parkRect) {
+        px = parkRect.left + parkRect.width / 2;
+        py = parkRect.top + parkRect.height / 2;
+      } else if (!P.dwellGlanced && P.lastMouseT && now - P.lastMouseT > 1400 && P.mouseX) {
         px = P.mouseX; py = P.mouseY; P.dwellGlanced = true;
       } else {
         var POI = [[0.28, 0.5, 3], [0.12, 0.32, 2], [0.45, 0.72, 2], [0.9, 0.42, 2], [0.1, 0.12, 1], [0.88, 0.14, 1]];
@@ -1448,6 +1505,35 @@
       }
       P.nextGaze = now + 900 + Math.random() * 1700;
       LOS.ui.renderPrinceFace(now);
+    }
+
+    // --- фразы рядом с лицом: печатная машинка, обучение по украденным файлам (v1.1.8.3) ---
+    var phraseEl = LOS.ui.princePhraseEl;
+    if (phraseEl) {
+      if (!P.phrase && P.phraseQueue.length) {
+        P.phrase = { text: P.phraseQueue.shift(), shown: 0, done: false, nextAt: now, holdUntil: 0 };
+      }
+      if (P.phrase) {
+        if (!P.phrase.done && now >= P.phrase.nextAt) {
+          P.phrase.shown += 1;
+          P.phrase.nextAt = now + 30;
+          if (P.phrase.shown >= P.phrase.text.length) {
+            P.phrase.done = true;
+            P.phrase.holdUntil = now + 4200 + Math.random() * 2600;
+          }
+        }
+        if (P.phrase.done && now >= P.phrase.holdUntil) {
+          P.phrase = null;
+          phraseEl.textContent = '';
+          P.nextIdlePhrase = now + 18000 + Math.random() * 22000;
+        } else {
+          phraseEl.textContent = P.phrase.text.substring(0, P.phrase.shown) + (P.phrase.done ? '' : '▌');
+        }
+      } else if (now >= P.nextIdlePhrase) {
+        var poolNow = (DATA.ui.prince.phrases && DATA.ui.prince.phrases['l' + princePhraseLevel(princeStolenCount())]) || [];
+        if (poolNow.length) LOS.ui.princeSay(poolNow[Math.floor(Math.random() * poolNow.length)]);
+        P.nextIdlePhrase = now + 18000 + Math.random() * 22000;
+      }
     }
 
     // плавное приближение — Князь не телепортируется
@@ -1480,6 +1566,47 @@
   }
   LOS.bus.on('capture:start', function (p) { if (p && p.nodeId) princeSeek(p.nodeId); });
   LOS.bus.on('av:open', function (nodeId) { if (nodeId) princeSeek(nodeId); });
+
+  // --- фразы и вспышки эмоций Князя (v1.1.8.3) ---
+  function princeStolenCount() {
+    var u = (LOS.state && LOS.state.stealUsed) || {};
+    var n = 0;
+    Object.keys(u).forEach(function (k) { if (u[k]) n += 1; });
+    return n;
+  }
+  function princePhraseLevel(n) { return n >= 7 ? 3 : (n >= 3 ? 2 : (n >= 1 ? 1 : 0)); }
+  function pickPhrase(group) {
+    var r = DATA.ui.prince.phrases && DATA.ui.prince.phrases.reactions && DATA.ui.prince.phrases.reactions[group];
+    if (!r || !r.length) return null;
+    return r[Math.floor(Math.random() * r.length)];
+  }
+  LOS.ui.princeSay = function (text) {
+    var P = LOS.ui._prince;
+    if (!P || !text) return;
+    if (!P.phraseQueue) P.phraseQueue = [];
+    P.phraseQueue.push(String(text));
+  };
+  function princeFlash(mood, ms) {
+    var P = LOS.ui._prince;
+    if (!P) return;
+    P.flashMood = mood;
+    P.flashUntil = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) + (ms || 2000);
+  }
+  LOS.bus.on('capture:done', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('capture')); });
+  LOS.bus.on('node:lost', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('lost')); });
+  LOS.bus.on('file:stolen', function () {
+    var P = LOS.ui._prince;
+    if (!P) return;
+    var lvl = princePhraseLevel(princeStolenCount());
+    if (lvl > P.phraseLevel) {
+      P.phraseLevel = lvl;
+      var up = DATA.ui.prince.phrases.learnUp && DATA.ui.prince.phrases.learnUp[lvl];
+      if (up) LOS.ui.princeSay(up);
+    }
+    LOS.ui.princeSay(pickPhrase('steal'));
+  });
+  LOS.bus.on('av:open', function () { LOS.ui.princeSay(pickPhrase('avopen')); });
+  LOS.bus.on('av:win', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('avwin')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {

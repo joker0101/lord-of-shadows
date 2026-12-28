@@ -456,6 +456,7 @@
     if (success) {
       var targetId = LOS.av.targetNodeId || 'ISP-1';
       LOS.avSucceed(targetId);
+      LOS.bus.emit('av:win', { nodeId: targetId });
       var ringSuffix = targetId === 'ISP-1' ? ' Кольцо раскрыто.' : '';
       LOS.av.bodyEl.innerHTML =
         '<div class="av-result av-result--ok">✓ AV-GUARD повержен. ' + targetName() + ' захвачен.' + ringSuffix + '</div>';

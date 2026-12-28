@@ -1971,7 +1971,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.8.2: штамп сборки', LOS.BUILD === 'v1.1.8.2');
+    check('v1.1.8.3: штамп сборки', LOS.BUILD === 'v1.1.8.3');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2256,14 +2256,15 @@ function finish() {
     check('v1.1.8: лицо Князя смонтировано (верхняя консоль)', !!LOS.ui.princeEl && LOS.ui.princeEl.id === 'prince-face');
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.detection = 0; LOS.state.ghost = false;
     LOS.ui._paranoiaFix = null;
+    if (LOS.ui._prince) { LOS.ui._prince.flashUntil = 0; LOS.ui._prince.hoverUntil = 0; }
     LOS.state._paranoiaOn = false;
     LOS._paranoiaOn = false;
     LOS.ui.renderPrinceFace();
     const calmFace = LOS.ui.princeEl.textContent;
-    check('v1.1.6: спокойное лицо рисуется', LOS.ui.princeFaceText('calm', 0, 0, 0, false).indexOf('██') >= 0 && LOS.ui.princeMood() === 'calm');
+    check('v1.1.6: спокойное лицо рисуется', LOS.ui.princeFaceText('calm', 0, 0, 0, false).indexOf('██') >= 0 && LOS.ui.princeMood() === 'calm', 'mood=' + LOS.ui.princeMood());
     LOS.state.detection = 85;
     LOS.ui.renderPrinceFace();
-    check('v1.1.6: paranoia меняет лицо', LOS.ui.princeMood() === 'paranoia' && LOS.ui.princeEl.textContent !== calmFace);
+    check('v1.1.6: paranoia меняет лицо', LOS.ui.princeMood() === 'paranoia' && LOS.ui.princeEl.textContent !== calmFace, 'mood=' + LOS.ui.princeMood());
     LOS.state.detection = 0;
     LOS.ui._gaze = { x: 1, y: 0 };
     LOS.ui.renderPrinceFace();
@@ -2332,8 +2333,8 @@ function finish() {
     check('v1.1.8.2: лицо — пиксельный спрайт 7 строк ровной ширины (блоки █)',
       faceLines.length === 7 && faceLines.every((l) => l.length === faceLines[0].length) &&
       faceNow.indexOf('██') >= 0, faceLines.length + ' строк');
-    check('v1.1.7: подпись Князя показывает реплику настроения',
-      !!LOS.ui.princeCaptionEl && LOS.ui.princeCaptionEl.id === 'prince-caption' && LOS.ui.princeCaptionEl.textContent.length > 5);
+    check('v1.1.8.3: подписи снизу нет — рядом с лицом строка фраз #prince-phrase',
+      !LOS.ui.princeCaptionEl && !!LOS.ui.princePhraseEl && LOS.ui.princePhraseEl.id === 'prince-phrase');
     const ft = LOS.ui.princeFaceText;
     check('v1.1.8: анимация кадров меняет лицо (paranoia 0!=1, hack 0!=2)',
       ft('paranoia', 0, 0, 0, false) !== ft('paranoia', 0, 0, 1, false) &&
@@ -2427,7 +2428,7 @@ function finish() {
       !!LOS.ui.princeEl && !!LOS.ui.princeSlotEl && !!LOS.ui.princeStripEl &&
       LOS.ui.princeSlotEl.parentNode === LOS.ui.princeStripEl &&
       LOS.ui.princeSlotEl.parentNode !== LOS.ui.topbarEl &&
-      LOS.ui.princeEl.parentNode === LOS.ui.princeSlotEl);
+      LOS.ui.princeEl.parentNode && LOS.ui.princeEl.parentNode.classList.contains('prince-card'));
     check('v1.1.8.1: панели Князя в правой колонке нет (.panel-prince отсутствует)',
       !sandbox.document.querySelector('.panel-prince'));
     const ft8 = LOS.ui.princeFaceText;
@@ -2526,85 +2527,116 @@ function finish() {
 
 
 
-  // ============================ v1.1.8.2: пиксельное лицо в карточке; жизнь без курсора ============================
-  console.log('\n== v1.1.8.2 ==');
+
+  // ============================ v1.1.8.3: лицо меньше и злее, фразы с обучением, парковка у окна ============================
+  console.log('\n== v1.1.8.3 ==');
   (() => {
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.detection = 0; LOS.state.ghost = false;
-    const stripA = LOS.ui.princeStripEl, slotA = LOS.ui.princeSlotEl, topA = LOS.ui.topbarEl, screenA = LOS.ui.screenEl;
-    let stripAfterTopA = false;
-    if (screenA && stripA && topA) {
-      const kidsA = screenA.children || [];
-      stripAfterTopA = kidsA.indexOf(topA) >= 0 && kidsA.indexOf(stripA) === kidsA.indexOf(topA) + 1;
+    const stripB = LOS.ui.princeStripEl, slotB = LOS.ui.princeSlotEl, topB = LOS.ui.topbarEl, screenB = LOS.ui.screenEl;
+    let stripAfterTopB = false;
+    if (screenB && stripB && topB) {
+      const kidsB = screenB.children || [];
+      stripAfterTopB = kidsB.indexOf(topB) >= 0 && kidsB.indexOf(stripB) === kidsB.indexOf(topB) + 1;
     }
-    check('v1.1.8.2: лицо в карточке на полосе .prince-strip сразу под topbar',
-      !!stripA && slotA && slotA.parentNode === stripA && stripAfterTopA && !topA.querySelector('.prince-slot'));
-    const ftA = LOS.ui.princeFaceText;
-    const calmA = ftA('calm', 0, 0, 0, false).split('\n');
-    check('v1.1.8.2: лицо — пиксельный спрайт 7 строк ровной ширины с символами █',
-      calmA.length === 7 && calmA.every((l) => l.length === calmA[0].length) && calmA.join('').indexOf('████') >= 0);
-    const rowA = (mood) => ftA(mood, 0, 0, 0, false).split('\n');
-    check('v1.1.8.2: av — перевёрнутые клинья (верх глаз сплошной), calm — клинья уже кверху',
-      rowA('av')[1].indexOf('██████████') >= 0 && rowA('calm')[1].indexOf('██████████') < 0);
-    check('v1.1.8.2: hack — ухмылка-трапеция; curious — узкий рот-квадрат (как в сетке листа)',
-      rowA('hack')[5].indexOf('██████████████') >= 0 && rowA('curious')[5].indexOf('████') >= 0 && rowA('curious')[5].indexOf('████████') < 0);
-    check('v1.1.8.2: paranoia — поднятые брови в верхней строке, дуга вниз; dead — пиксельные X',
-      rowA('paranoia')[0].indexOf('██') >= 0 && rowA('paranoia')[6].indexOf('██') >= 0 &&
-      rowA('dead')[1].indexOf('██      ██') >= 0);
-    check('v1.1.8.2: ghost — закрытые глаза полутоном (спит тихо)',
-      rowA('ghost').join('').indexOf('▒▒') >= 0);
-    check('v1.1.8.2: взгляд сдвигает пиксельные глаза: влево ≠ вправо ≠ центр, вверх ≠ вниз',
-      ftA('calm', -0.9, 0, 0, false) !== ftA('calm', 0.9, 0, 0, false) &&
-      ftA('calm', 0, -0.9, 0, false) !== ftA('calm', 0, 0, 0, false) &&
-      ftA('calm', 0, 0.9, 0, false) !== ftA('calm', 0, 0, 0, false));
-    check('v1.1.8.2: моргание закрывает пиксельные глаза полутоном',
-      ftA('calm', 0, 0, 0, true).indexOf('▒▒') >= 0 && ftA('calm', 0, 0, 0, true) !== ftA('calm', 0, 0, 0, false));
+    check('v1.1.8.3: полоса под топбаром; в слоте карточка лица и строка фраз, подписи снизу нет',
+      !!stripB && slotB && slotB.parentNode === stripB && stripAfterTopB &&
+      !!slotB.querySelector('.prince-card') && LOS.ui.princePhraseEl && LOS.ui.princePhraseEl.parentNode === slotB &&
+      !LOS.ui.princeCaptionEl, 'phraseParent=' + (LOS.ui.princePhraseEl && LOS.ui.princePhraseEl.parentNode === slotB));
+    const PHB = DATA.ui.prince.phrases || {};
+    check('v1.1.8.3: пулы фраз по обучению (l0..l3 ≥5, l0 с «Кто я?», learnUp и реакции на месте)',
+      ['l0','l1','l2','l3'].every((k) => Array.isArray(PHB[k]) && PHB[k].length >= 5) &&
+      PHB.l0.indexOf('Кто я?') >= 0 && !!PHB.learnUp && !!PHB.learnUp[3] &&
+      !!PHB.reactions && !!PHB.reactions.steal && !!PHB.reactions.avwin);
+    const ftB = LOS.ui.princeFaceText;
+    const rowB = (mood) => ftB(mood, 0, 0, 0, false).split('\n');
+    check('v1.1.8.3: calm злее — тяжёлая бровь в верхней строке + асимметричная ухмылка (низ сплошной)',
+      rowB('calm')[0].indexOf('██') >= 0 && rowB('calm')[6].indexOf('██████████████') >= 0);
+    check('v1.1.8.3: av — крутая бровь и дуга вниз (внизу нет сплошной полосы)',
+      rowB('av')[0].indexOf('██') >= 0 && rowB('av')[6].indexOf('████') < 0);
+    check('v1.1.8.3: hack — оскал с зазором-клыком (верхняя строка рта сплошная, нижняя с разрывом)',
+      rowB('hack')[5].indexOf('██████████████') >= 0 && rowB('hack')[6].indexOf('██████████') < 0 && rowB('hack')[6].indexOf('████') >= 0);
+    check('v1.1.8.3: curious без милоты — одна поднятая бровь слева и короткая черта рта',
+      rowB('curious')[0].indexOf('██') >= 0 && rowB('curious')[0].substring(16).indexOf('██') < 0 &&
+      rowB('curious')[6].indexOf('██████') >= 0 && rowB('curious')[5].indexOf('████') < 0);
+    check('v1.1.8.3: triumph — поднятые брови и большой оскал; ghost/dead по-прежнему читаются',
+      rowB('triumph')[0].indexOf('██') >= 0 && rowB('triumph')[5].indexOf('██████████████') >= 0 &&
+      rowB('ghost').join('').indexOf('▒▒') >= 0 && rowB('dead')[1].indexOf('██      ██') >= 0);
 
-    // --- Любопытство от dwell; hack важнее ---
+    // --- вспышки эмоций от событий ---
     LOS.state.avModalOpen = false; LOS.state.hidingOpen = false;
     Object.keys(LOS.state.nodes).forEach((id) => { LOS.state.nodes[id].capturing = false; });
-    const PA = LOS.ui._prince;
-    const perfNowA = () => (sandbox.performance ? sandbox.performance.now() : Date.now());
-    PA.hoverUntil = perfNowA() + 5000;
-    check('v1.1.8.2: dwell на узле → любопытный curious', LOS.ui.princeMood() === 'curious');
-    LOS.state.nodes['PC-04'].capturing = true;
-    check('v1.1.8.2: идёт взлом — hack перекрывает curious', LOS.ui.princeMood() === 'hack');
-    LOS.state.nodes['PC-04'].capturing = false;
-    PA.hoverUntil = 0;
-    check('v1.1.8.2: тихо вокруг — обратно calm', LOS.ui.princeMood() === 'calm');
+    const PB = LOS.ui._prince;
+    const perfNowB = () => (sandbox.performance ? sandbox.performance.now() : Date.now());
+    PB.flashMood = null; PB.flashUntil = 0; PB.hoverUntil = 0;
+    LOS.bus.emit('capture:done', { nodeId: 'PC-01' });
+    check('v1.1.8.3: захват завершён — вспышка triumph', LOS.ui.princeMood() === 'triumph');
+    PB.flashUntil = 0;
+    LOS.bus.emit('node:lost', 'PC-01');
+    check('v1.1.8.3: узел потерян — вспышка злого av', LOS.ui.princeMood() === 'av');
+    PB.flashUntil = 0;
+    check('v1.1.8.3: вспышки прошли — обратно calm', LOS.ui.princeMood() === 'calm');
 
-    // --- Автономность: мышь НЕ двигает; брожение; dwell-seek; ease ---
-    const savedStripA = stripA.getBoundingClientRect, savedSlotA = slotA.getBoundingClientRect;
-    stripA.getBoundingClientRect = () => ({ left: 0, top: 40, width: 1200, height: 134 });
-    slotA.getBoundingClientRect = () => ({ left: 0, top: 40, width: 200, height: 120 });
-    const nowA = perfNowA();
-    PA.initX = true; PA.x = 200; PA.tx = 200; PA.seekFrac = null; PA.seekUntil = 0;
-    PA.nextWander = nowA + 600000; PA.hoverId = null; PA.hoverUntil = 0; LOS.ui.hoverNode = null;
+    // --- печатная машинка и парковка (с подменённой геометрией) ---
+    const savedStripB = stripB.getBoundingClientRect, savedSlotB = slotB.getBoundingClientRect;
+    stripB.getBoundingClientRect = () => ({ left: 0, top: 30, width: 1200, height: 100 });
+    slotB.getBoundingClientRect = () => ({ left: 0, top: 30, width: 200, height: 90 });
+    const nowB = perfNowB();
+    PB.phraseQueue.length = 0; PB.phrase = null; PB.nextIdlePhrase = nowB + 600000;
+    LOS.ui.princePhraseEl.textContent = '';
+    LOS.ui.princeSay('Тестовая фраза.');
+    let tB = nowB;
+    for (let i = 0; i < 10; i += 1) { tB += 120; LOS.ui.updatePrinceLife(tB); }
+    check('v1.1.8.3: фраза печатается рядом с лицом посимвольно (текст растёт)',
+      LOS.ui.princePhraseEl.textContent.indexOf('Тестовая') === 0,
+      JSON.stringify(LOS.ui.princePhraseEl.textContent));
+    // обучение: кража поднимает уровень фраз
+    LOS.state.stealUsed = { '/a.txt': true, '/b.txt': true, '/c.txt': true };
+    PB.phraseLevel = 1;
+    LOS.bus.emit('file:stolen', { path: '/c.txt' });
+    check('v1.1.8.3: третья кража — уровень обучения вырос (l1→l2), фраза роста в очереди',
+      PB.phraseLevel === 2 && PB.phraseQueue.some((t) => t === (DATA.ui.prince.phrases.learnUp[2])));
+    LOS.state.stealUsed = {};
+
+    // парковка у открытого окна машины
+    LOS.ui.openMachinePanel('PC-01');
+    const boxB = LOS.ui.machinePanel.querySelector('.machine-box');
+    const savedBoxB = boxB.getBoundingClientRect;
+    boxB.getBoundingClientRect = () => ({ left: 400, top: 100, width: 400, height: 300 });
+    PB.parkSide = null; PB.seekFrac = null; PB.seekUntil = 0; PB.nextWander = nowB + 600000;
+    PB.hoverId = null; LOS.ui.hoverNode = null;
+    LOS.ui.updatePrinceLife(nowB + 5000);
+    check('v1.1.8.3: окно открыто — Князь встал сбоку от него (слева 182 или справа 818), не за окном',
+      (PB.parkSide === 'L' && PB.tx === 182) || (PB.parkSide === 'R' && PB.tx === 818),
+      'side=' + PB.parkSide + ' tx=' + PB.tx);
+    LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.ui.updatePrinceLife(nowB + 6000);
+    check('v1.1.8.3: окно закрыто — парковка сброшена, Князь свободен', PB.parkSide === null);
+    boxB.getBoundingClientRect = savedBoxB;
+
+    // --- прежняя автономность цела: мышь не двигает, брожение, dwell, ease ---
+    PB.initX = true; PB.x = 200; PB.tx = 200; PB.nextWander = nowB + 600000;
     (listeners['mousemove'] || []).forEach((fn) => fn({ clientX: 1150, clientY: 300 }));
-    LOS.ui.updatePrinceLife(perfNowA());
-    check('v1.1.8.2: движение мыши НЕ двигает Князя (цель прежняя) — он не приклеен к курсору',
-      PA.tx === 200, 'tx=' + PA.tx);
-    PA.nextWander = 0;
-    LOS.ui.updatePrinceLife(nowA + 100000);
-    const maxTxA = LOS.ui.princeMaxShift;
-    check('v1.1.8.2: без повода Князь бродит сам: цель в пределах полосы, задан следующий визит',
-      PA.tx >= 0 && PA.tx <= maxTxA && PA.nextWander > nowA + 100000, 'tx=' + Math.round(PA.tx) + ' max=' + maxTxA);
+    LOS.ui.updatePrinceLife(perfNowB());
+    check('v1.1.8.3: движение мыши по-прежнему НЕ двигает Князя', PB.tx === 200, 'tx=' + PB.tx);
+    PB.nextWander = 0;
+    LOS.ui.updatePrinceLife(nowB + 100000);
+    const maxTxB = LOS.ui.princeMaxShift;
+    check('v1.1.8.3: брожение само задаёт цель в пределах полосы', PB.tx >= 0 && PB.tx <= maxTxB && PB.nextWander > nowB + 100000);
     if (LOS.ui.camera && LOS.ui.camera.update) LOS.ui.camera.update(16 / 9);
-    const nodeA = (LOS.ui.scene && LOS.ui.scene.nodes.find((n) => n.id === 'PC-02')) || LOS.state.nodes['PC-02'];
-    LOS.ui.hoverNode = nodeA;
-    PA.hoverId = null; PA.seekFrac = null; PA.nextWander = nowA + 600000;
-    LOS.ui.updatePrinceLife(nowA + 200000);
-    LOS.ui.updatePrinceLife(nowA + 200800);
-    check('v1.1.8.2: курсор задержался на узле >0.7 с — Князь придвинулся наблюдать (seek) и любопытен',
-      PA.hoverId === 'PC-02' && PA.seekFrac !== null && PA.seekFrac >= 0 && PA.seekFrac <= 1 && PA.hoverUntil > nowA + 200800,
-      'seek=' + PA.seekFrac);
-    LOS.ui.hoverNode = null; PA.hoverId = null; PA.hoverUntil = 0;
-    PA.x = 0; PA.tx = 0; PA.seekFrac = 1; PA.seekUntil = nowA + 300000;
-    LOS.ui.updatePrinceLife(nowA + 201000);
-    const xA1 = PA.x;
-    LOS.ui.updatePrinceLife(nowA + 201016);
-    check('v1.1.8.2: езда к цели плавная (ease), не телепорт; позиция внутри полосы',
-      xA1 > 0 && xA1 < maxTxA && PA.x > xA1 && PA.x <= (1200 - 200 - 16), 'x1=' + Math.round(xA1));
-    stripA.getBoundingClientRect = savedStripA; slotA.getBoundingClientRect = savedSlotA;
+    const nodeB = (LOS.ui.scene && LOS.ui.scene.nodes.find((n) => n.id === 'PC-02')) || LOS.state.nodes['PC-02'];
+    LOS.ui.hoverNode = nodeB;
+    PB.hoverId = null; PB.seekFrac = null; PB.nextWander = nowB + 600000;
+    LOS.ui.updatePrinceLife(nowB + 200000);
+    LOS.ui.updatePrinceLife(nowB + 200800);
+    check('v1.1.8.3: dwell на узле — Князь придвигается наблюдать (seek)',
+      PB.hoverId === 'PC-02' && PB.seekFrac !== null && PB.hoverUntil > nowB + 200800);
+    LOS.ui.hoverNode = null; PB.hoverId = null; PB.hoverUntil = 0;
+    PB.x = 0; PB.tx = 0; PB.seekFrac = 1; PB.seekUntil = nowB + 300000;
+    LOS.ui.updatePrinceLife(nowB + 201000);
+    const xB1 = PB.x;
+    LOS.ui.updatePrinceLife(nowB + 201016);
+    check('v1.1.8.3: езда плавная (ease), позиция в полосе', xB1 > 0 && xB1 < maxTxB && PB.x > xB1 && PB.x <= (1200 - 200 - 16));
+    stripB.getBoundingClientRect = savedStripB; slotB.getBoundingClientRect = savedSlotB;
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
