@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.0.6';
+  LOS.BUILD = 'v1.1.4';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -44,7 +44,6 @@
     }
   };
 
-  LOS.onDestroy = function (fn) { LOS._cleanups.push(fn); };
   LOS.destroy = function () {
     stopTickTimer();
     stopAutosaveTimer();
@@ -71,7 +70,6 @@
         .split("'").join('&#39;');
     },
     clamp: function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); },
-    formatNum: function (v) { return String(Math.round(v)); },
     randInt: function (a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   };
 
@@ -102,8 +100,18 @@
     avModalOpen: false,
     hidingOpen: false,
     evolutionOpen: false,
-    ghost: false,           // M1 v1.0.6: ТИШИНА (доход -50%, нет риска, музыка тише)
-    markedId: null          // M2 v1.0.6: метка (+3 CPU/нед), старые сейвы -> null
+    ghost: false,           // ТИШИНА (доход -50%, нет риска, музыка тише)
+    markedId: null,         // майнер v1-легаси: зеркало первого ключа miners (старые сейвы)
+    miners: {},              // майнер v2: nodeId -> % загрузки CPU узла (0..100)
+    activity: {},            // nodeId -> профиль активности владельца (24 часа), после скана
+    scans: {},               // nodeId -> недель до конца скана активности
+    minerSchedule: {},       // nodeId -> [pct: ночь 00-06, утро 06-12, день 12-18, вечер 18-24]
+    briefingShown: false,   // одноразовая строка брифинга в журнале
+    patchLoad: 0,           // тики с повышенной нагрузкой после самопатча
+    avHintShown: false,     // подсказка новичка в дуэли показана
+    backups: {},            // id → true: резервная копия червя
+    weekIndex: 0,           // счётчик недель для частоты предупреждений
+    throttleWarnWeek: -99   // неделя последнего предупреждения о перегрузке
   };
 
   LOS.camera = null;
@@ -165,7 +173,9 @@
         x: n.x, y: n.y, z: n.z,
         owned: !!n.owned,
         hidden: !!n.hidden,
-        visible: !n.hidden,
+        visible: !n.hidden && !(n.appearsYear > DATA.balance.startYear),
+        appearsYear: n.appearsYear || DATA.balance.startYear,
+        appeared: !(n.appearsYear > DATA.balance.startYear),
         capturing: false,
         captureEnd: 0,
         power: n.power || 0,
@@ -173,7 +183,12 @@
         drain: DATA.balance.drain.default,
         lost: false,
         quiet: 0,
+        offline: false,
+        offlineReason: '',
+        offlineWeeks: 0,
         hintApplied: false,
+        hackReq: n.hackReq || 1, // требуемый уровень взлома
+        ispRevealed: false,
         income: 0
       };
     });
@@ -202,6 +217,15 @@
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
     LOS.state.nextCaptureInstant = false;
+    LOS.state.markedId = null;
+    LOS.state.miners = {};
+    LOS.state.activity = {};
+    LOS.state.scans = {};
+    LOS.state.minerSchedule = {};
+    LOS.state.briefingShown = false;
+    LOS.state.backups = {};
+    LOS.state.weekIndex = 0;
+    LOS.state.throttleWarnWeek = -99;
     LOS.state.menuTheme = LOS.settings.menuTheme || 'awakening';
     LOS.log = [];
     LOS.addLog('Червь «Князь Тьмы» проснулся. 3 ПК у одного провайдера.');
@@ -236,46 +260,215 @@
   // --- счётчики / доходы -----------------------------------------------------
   // income/нед = round(power × drain/100)
   LOS.nodeIncome = function (node) {
-    if (!node || !node.owned || node.lost) return 0;
-    if (node.quiet > 0) return Math.round(node.power * (node.drain / 100) * DATA.balance.drain.quietIncomeMult);
-    return Math.round(node.power * (node.drain / 100));
+    if (!node || !node.owned || node.lost || node.offline) return 0;
+    // поздние узлы (сервер/кольцо) отдают меньше — снежный ком не ускоряет прокачку
+    var scale = (node.kind === 'isp' || node.kind === 'ring') ? DATA.balance.lateIncomeScale : 1;
+    var quiet = node.quiet > 0 ? DATA.balance.drain.quietIncomeMult : 1;
+    return Math.round(node.power * (node.drain / 100) * quiet * scale);
   };
 
   // шанс заметности/нед = 0.4% × (drain/10)^2 × (0.7 + 0.3·def) × модификаторы стелс
   LOS.nodeNoticeChance = function (node) {
     var cfg = DATA.balance.drain;
-    if (!node || !node.owned || node.lost) return 0;
+    if (!node || !node.owned || node.lost || node.offline) return 0;
     if (node.quiet > 0) return 0;
-    var base = cfg.noticeBase * Math.pow(node.drain / 10, 2) * (0.7 + 0.3 * node.defense);
+    // самопатч нагружает захваченные ПК: эффективный дренаж выше, риск растёт
+    var drain = node.drain + (LOS.patchLoadActive() ? DATA.av.patch.drainBonus : 0);
+    var base = cfg.noticeBase * Math.pow(drain / 10, 2) * (0.7 + 0.3 * node.defense);
     // модификаторы стелс-модулей
     var m = LOS.moduleMods();
     return Math.max(0, base * (1 - m.noticeMult));
+  };
+
+  // --- Майнер v2 (v1.1.5) -------------------------------------------------------
+  // Майнер ставится на КАЖДЫЙ захваченный ПК: state.miners = { nodeId: pct 0..100 }.
+  // Доход = round(power x pct/100 x MINER_RATE); обслуживание = ceil(yield x upkeepK);
+  // риск = riskK x (pct/100)^2 x фактор активности периода — добавляется в detection.
+  LOS.minerPct = function (nodeId) {
+    var v = LOS.state.miners[nodeId];
+    return (typeof v === 'number' && v > 0) ? Math.round(Math.min(100, v)) : 0;
+  };
+  LOS.hasMiner = function (nodeId) { return LOS.minerPct(nodeId) > 0; };
+  LOS.minerYield = function (nodeId, pct) {
+    var n = nodeById(nodeId);
+    if (!n) return 0;
+    var p = (typeof pct === 'number') ? pct : LOS.minerPct(nodeId);
+    if (!(p > 0)) return 0;
+    return Math.round((n.power || 0) * p / 100 * DATA.balance.miner.rate);
+  };
+  LOS.minerUpkeep = function (yieldCpu) {
+    return Math.ceil((yieldCpu || 0) * DATA.balance.miner.upkeepK);
+  };
+  LOS.setMiner = function (nodeId, pct) {
+    var n = nodeById(nodeId);
+    if (!n || !n.owned || n.lost || n.hidden) return false;
+    pct = Math.round(Math.max(0, Math.min(100, Number(pct) || 0)));
+    if (pct > 0) LOS.state.miners[nodeId] = pct; else delete LOS.state.miners[nodeId];
+    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null; // легаси-зеркало для старых сейвов
+    LOS.save();
+    LOS.bus.emit('state:change');
+    return true;
+  };
+  LOS.getMinerSchedule = function (nodeId) {
+    var sc = LOS.state.minerSchedule[nodeId];
+    return sc ? sc.slice() : null;
+  };
+  LOS.setMinerSchedule = function (nodeId, schedule) {
+    var n = nodeById(nodeId);
+    if (!n || !n.owned || n.lost) return false;
+    var out = [];
+    for (var p = 0; p < 4; p += 1) out.push(Math.round(Math.max(0, Math.min(100, Number(schedule[p]) || 0))));
+    LOS.state.minerSchedule[nodeId] = out;
+    var avg = Math.round((out[0] + out[1] + out[2] + out[3]) / 4);
+    if (avg > 0) LOS.state.miners[nodeId] = avg; else delete LOS.state.miners[nodeId];
+    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
+    LOS.save();
+    LOS.bus.emit('state:change');
+    return true;
+  };
+
+  // --- Сканер активности ПК (v1.1.5) --------------------------------------------
+  // Профиль: 24 значения 0..1 (часовая активность владельца) по персоне узла
+  // + детерминированный seeded-джиттер: один узел — один профиль в любой сессии.
+  var ACTIVITY_CURVES = [
+    // студент-полуночник: ночью живёт, днём спит
+    [0.30,0.20,0.10,0.10,0.10,0.20, 0.40,0.50,0.30,0.30,0.40,0.50, 0.60,0.50,0.40,0.50,0.60,0.70, 0.90,1.00,0.90,0.80,0.60,0.40],
+    // офис/кафе: день загружен, ночью пусто
+    [0.05,0.00,0.00,0.00,0.00,0.05, 0.30,0.70,0.90,1.00,0.90,0.80, 0.80,0.90,0.90,0.80,0.60,0.30, 0.20,0.10,0.05,0.05,0.05,0.05],
+    // бухгалтер 9-18
+    [0.00,0.00,0.00,0.00,0.00,0.10, 0.60,0.90,0.90,0.90,0.70,0.50, 0.30,0.20,0.60,0.80,0.70,0.40, 0.20,0.10,0.00,0.00,0.00,0.00],
+    // пенсионерка: утро и день, ночью выключен
+    [0.00,0.00,0.00,0.00,0.00,0.20, 0.70,0.80,0.70,0.60,0.50,0.60, 0.60,0.70,0.60,0.50,0.40,0.30, 0.20,0.10,0.00,0.00,0.00,0.00]
+  ];
+  function nodeHash(id) {
+    var h = 7, str = String(id);
+    for (var i = 0; i < str.length; i += 1) h = ((h * 31) + str.charCodeAt(i)) >>> 0;
+    return h;
+  }
+  LOS.activityProfile = function (nodeId) {
+    var h = nodeHash(nodeId);
+    var curve = ACTIVITY_CURVES[h % ACTIVITY_CURVES.length];
+    var out = [];
+    for (var j = 0; j < 24; j += 1) {
+      var x = Math.sin(h * 127.1 + j * 311.7) * 43758.5453;
+      var jitter = (x - Math.floor(x)) * 0.2 - 0.1;
+      out.push(Math.round(Math.max(0, Math.min(1, curve[j] + jitter)) * 100) / 100);
+    }
+    return out;
+  };
+  // Средняя активность периода p (0..3) из сохранённого профиля; без скана — 1 (нейтрально).
+  LOS.periodActivity = function (nodeId, period) {
+    var prof = LOS.state.activity[nodeId];
+    if (!prof) return 1;
+    var sum = 0;
+    for (var h = period * 6; h < period * 6 + 6; h += 1) sum += prof[h] || 0;
+    return sum / 6;
+  };
+  // Взвешенный расписанием фактор риска для тика: доля периода x риск периода.
+  LOS.activityRiskFactor = function (nodeId) {
+    var sched = LOS.state.minerSchedule[nodeId];
+    if (!sched || !LOS.state.activity[nodeId]) return 1;
+    var num = 0, den = 0;
+    for (var p = 0; p < 4; p += 1) {
+      var share = sched[p] || 0;
+      if (!(share > 0)) continue;
+      num += share * (0.3 + 0.7 * LOS.periodActivity(nodeId, p));
+      den += share;
+    }
+    return den > 0 ? num / den : 1;
+  };
+  LOS.minerRisk = function (nodeId, pct) {
+    var p = (typeof pct === 'number') ? pct : LOS.minerPct(nodeId);
+    if (!(p > 0)) return 0;
+    return DATA.balance.miner.riskK * Math.pow(p / 100, 2) * LOS.activityRiskFactor(nodeId);
+  };
+  // Недельный доход майнера по расписанию из 4 периодов (без расписания — по базовому %).
+  LOS.weekMinerYield = function (nodeId, schedule) {
+    var n = nodeById(nodeId);
+    if (!n) return 0;
+    var sc = schedule || LOS.getMinerSchedule(nodeId);
+    var pct;
+    if (sc) {
+      var sum = 0;
+      for (var p = 0; p < 4; p += 1) sum += (sc[p] || 0);
+      pct = sum / 4;
+    } else {
+      pct = LOS.minerPct(nodeId);
+    }
+    return Math.round((n.power || 0) * pct / 100 * DATA.balance.miner.rate);
+  };
+  // Недельный риск майнера по расписанию: среднее рисков 4 периодов.
+  LOS.weekMinerRisk = function (nodeId, schedule) {
+    var sc = schedule || LOS.getMinerSchedule(nodeId);
+    if (!sc) return LOS.minerRisk(nodeId);
+    var total = 0;
+    for (var p = 0; p < 4; p += 1) {
+      var v = sc[p] || 0;
+      total += DATA.balance.miner.riskK * Math.pow(v / 100, 2) * (0.3 + 0.7 * LOS.periodActivity(nodeId, p));
+    }
+    return total / 4;
+  };
+  LOS.startActivityScan = function (nodeId) {
+    var n = nodeById(nodeId);
+    var cfg = DATA.balance.activityScan;
+    if (!n || !n.owned || n.lost || n.offline) return false;
+    if (!LOS.state.modules[cfg.hasModule]) {
+      LOS.addLog('Сканер активности недоступен: нужен модуль «Спад следа» (mod_decay_01) ветки Стелс.');
+      return false;
+    }
+    if ((LOS.state.scans[nodeId] || 0) > 0) return false;
+    if (LOS.state.cpu < cfg.cost) {
+      LOS.addLog('Не хватает CPU на сканер активности: нужно ' + cfg.cost + '.');
+      return false;
+    }
+    LOS.state.cpu -= cfg.cost;
+    LOS.state.scans[nodeId] = cfg.weeks;
+    LOS.addLog(DATA.logMessages.scanStart.replace('{node}', n.name));
+    LOS.save();
+    LOS.bus.emit('state:change');
+    return true;
+  };
+  LOS.tickScans = function () {
+    var changed = false;
+    Object.keys(LOS.state.scans).forEach(function (id) {
+      if (!(LOS.state.scans[id] > 0)) return;
+      LOS.state.scans[id] -= 1;
+      if (LOS.state.scans[id] > 0) return;
+      delete LOS.state.scans[id];
+      LOS.state.activity[id] = LOS.activityProfile(id);
+      var n = nodeById(id);
+      var text = DATA.logMessages.scanDone.replace('{node}', n ? n.name : id);
+      LOS.addLog(text);
+      LOS.setNews(text);
+      changed = true;
+    });
+    if (changed) LOS.bus.emit('state:change');
   };
 
   // модификаторы от установленных модулей
   LOS.moduleMods = function () {
     var mods = LOS.state.modules;
     var m = {
-      captureMult: 1,        // −15%/ур (spread)
-      captureSlots: 0,       // +1/ур (thread)
+      captureMult: 1,        // −15% времени захвата (spread)
+      captureSlots: 1,       // базовый лимит одновременных захватов
       captureDetection: 0,   // −1 detection за захват/ур (quiet)
       failPenaltyMult: 1,    // −10% штрафов (resist)
       detectionDecay: 0,     // +0.05 спада/тик/ур (decay)
       detectionGrowMult: 1,  // −20% (false), −10% (crypt)
       noticeMult: 0,         // −15% (sig)
-      avChanceBonus: 0,      // +5%/файл (read)
+      avChanceBonus: 0,      // +5%/файл
       avCostMult: 1,         // −10% (cheap)
       counterWindow: 0       // +0.5с/ур (window)
     };
     if (mods['mod_spread_01']) m.captureMult *= 0.85;
     if (mods['mod_thread_02']) m.captureSlots += 1;
+    if (mods['mod_read_02']) m.avChanceBonus += 0.05;
     if (mods['mod_quiet_03']) m.captureDetection += 1;
     if (mods['mod_resist_04']) m.failPenaltyMult *= 0.90;
     if (mods['mod_decay_01']) m.detectionDecay += 0.05;
     if (mods['mod_false_02']) m.detectionGrowMult *= 0.80;
     if (mods['mod_crypt_03']) m.detectionGrowMult *= 0.90;
     if (mods['mod_sig_04']) { m.detectionDecay += 0.10; m.noticeMult += 0.15; }
-    if (mods['mod_read_02']) m.avChanceBonus += 0.05;
     if (mods['mod_cheap_03']) m.avCostMult *= 0.90;
     if (mods['mod_window_04']) m.counterWindow += 0.5;
     return m;
@@ -296,10 +489,40 @@
     return false;
   }
 
+  LOS.activeCaptureCount = function () {
+    return Object.keys(LOS.state.nodes).filter(function (id) { return !!LOS.state.nodes[id].capturing; }).length;
+  };
+
+  LOS.captureSlots = function () { return LOS.moduleMods().captureSlots; };
+
+  // Уровень взлома = 1 + купленные модули ветки «Заражение» (максимум 5).
+  LOS.hackLevel = function () {
+    var level = 1;
+    DATA.evolution.modules.forEach(function (mod) {
+      if (mod.branch === 'infect' && LOS.state.modules[mod.id]) level += 1;
+    });
+    return level;
+  };
+
+  // True, пока идёт самопатч или остался 1 тик повышенной нагрузки после него.
+  LOS.patchLoadActive = function () {
+    return !!(LOS.av && LOS.av.patch && LOS.av.patch.active) || LOS.state.patchLoad > 0;
+  };
+
+  // Сообщение о блокировке захвата по уровню (или пустая строка).
+  LOS.hackLockMessage = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (!n || LOS.hackLevel() >= n.hackReq) return '';
+    return DATA.logMessages.hackLocked.replace('{req}', String(n.hackReq)).replace('{level}', String(LOS.hackLevel()));
+  };
+
   LOS.canCapture = function (nodeId) {
     var n = nodeById(nodeId);
-    if (!n || n.owned || n.lost || n.hidden || !n.visible || n.capturing) return false;
-    if (n.kind === 'isp') return true; // ISP-1 — через AV-конфликт, но клик открывает его
+    // потерянный узел (lost) снова захватываем по общим правилам
+    if (!n || (n.owned && !n.lost) || n.hidden || !n.visible || n.capturing || n.offline) return false;
+    if (LOS.hackLevel() < n.hackReq) return false; // защита выше уровня взлома
+    if (n.kind === 'isp') return LOS.state.avCooldown <= 0; // AV-конфликт с кулдауном
+    if (LOS.activeCaptureCount() >= LOS.captureSlots()) return false;
     return isAdjacentToOwned(nodeId);
   };
 
@@ -307,11 +530,27 @@
     var n = nodeById(nodeId);
     if (!n) return false;
     if (n.kind === 'isp') {
-      // ISP-1 — открываем AV-конфликт
+      if (LOS.hackLevel() < n.hackReq) {
+        LOS.addLog(LOS.hackLockMessage(nodeId));
+        LOS.bus.emit('capture:blocked', { nodeId: nodeId });
+        return false;
+      }
+      if (LOS.state.avCooldown > 0) {
+        LOS.addLog('Сервер временно недоступен: антивирус ещё активен (' + LOS.state.avCooldown + ' нед.).');
+        return false;
+      }
       LOS.bus.emit('av:open', nodeId);
       return true;
     }
-    if (!LOS.canCapture(nodeId)) return false;
+    if (!LOS.canCapture(nodeId)) {
+      if (LOS.hackLockMessage(nodeId)) {
+        LOS.addLog(LOS.hackLockMessage(nodeId));
+        LOS.bus.emit('capture:blocked', { nodeId: nodeId });
+      } else if (n.kind !== 'isp' && LOS.activeCaptureCount() >= LOS.captureSlots()) {
+        LOS.addLog('Все слоты захвата заняты (' + LOS.activeCaptureCount() + '/' + LOS.captureSlots() + ').');
+      }
+      return false;
+    }
     if (LOS.state.nextCaptureInstant) {
       return LOS.tryInstantCapture(nodeId);
     }
@@ -319,24 +558,25 @@
     var mods = LOS.moduleMods();
     var sec = (DATA.balance.captureSec[n.kind] || 5) * (1 + 0.25 * (n.defense - 1)) * mods.captureMult;
     n.capturing = true;
+    n.captureStart = (global.performance && global.performance.now ? global.performance.now() : Date.now());
+    n.captureDuration = sec * 1000;
     n.captureEnd = (global.performance && global.performance.now ? global.performance.now() : Date.now()) + sec * 1000;
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureStart.replace('{node}', n.name)));
-    LOS.bus.emit('capture:start', { nodeId: nodeId, sec: sec });
+    LOS.bus.emit('capture:start', { nodeId: nodeId, sec: sec, start: n.captureStart, end: n.captureEnd });
     LOS.bus.emit('state:change');
     return true;
   };
 
-  LOS.cancelCapture = function (nodeId) {
+  // Проверка таймеров захвата (вызывается из тикового цикла)
+  // Прогресс захвата для HUD и проверок; 0..1.
+  LOS.captureProgress = function (nodeId) {
     var n = nodeById(nodeId);
-    if (n && n.capturing) {
-      n.capturing = false;
-      n.captureEnd = 0;
-      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureFail.replace('{node}', n.name)));
-      LOS.bus.emit('state:change');
-    }
+    if (!n || !n.capturing || !n.captureDuration) return 0;
+    var at = global.performance && global.performance.now ? global.performance.now() : Date.now();
+    var start = n.captureStart || (n.captureEnd - n.captureDuration);
+    return LOS.util.clamp((at - start) / n.captureDuration, 0, 1);
   };
 
-  // Проверка таймеров захвата (вызывается из тикового цикла)
   LOS.tickCaptures = function () {
     var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
     var changed = false;
@@ -345,6 +585,8 @@
       if (n.capturing && now >= n.captureEnd) {
         n.capturing = false;
         n.captureEnd = 0;
+        n.captureDuration = 0;
+        n.lost = false; // возвращённый после потери узел снова наш
         n.owned = true;
         n.visible = true;
         var inc = LOS.nodeIncome(n);
@@ -386,10 +628,9 @@
     return Math.min(0.15, mods.avChanceBonus * files);
   };
 
-  LOS.avCostMult = function () { return LOS.moduleMods().avCostMult; };
-
   LOS.avSucceed = function () {
     var isp = nodeById('ISP-1');
+    LOS.state.avCooldown = 0;
     if (isp) {
       isp.owned = true;
       isp.capturing = false;
@@ -460,10 +701,16 @@
     if (!node) return;
     node.lost = true;
     node.owned = false;
+    node.offline = false; // LOST важнее: уничтоженная машина не «отключена»
+    node.offlineReason = '';
+    node.offlineWeeks = 0;
+    if (LOS.state.miners[nodeId]) releaseMiner('lost', nodeId);
     node.income = 0;
     node.defense = LOS.util.clamp(node.defense + 2, 1, 6);
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.hideFail.replace('{node}', node.name)));
-    LOS.setNews('Копия уничтожена AV-GUARD. Узел потерян.');
+    // если на машине стоял майнер — новость о нём важнее общей фразы
+    LOS.setNews(LOS.log.length > 1 && LOS.log[1].text === DATA.logMessages.minerLost.replace('{node}', node.name)
+      ? LOS.log[1].text : 'Копия уничтожена AV-GUARD. Узел потерян.');
     LOS.bus.emit('node:lost', nodeId);
     LOS.bus.emit('hiding:close', nodeId);
     LOS.bus.emit('network:change');
@@ -481,9 +728,9 @@
   };
 
   LOS.moduleReqMet = function (mod) {
-    if (!mod.req) return true;
+    if (!mod) return false;
     if (mod.dataReq && LOS.state.data < mod.dataReq) return false;
-    return !!LOS.state.modules[mod.req];
+    return !mod.req || !!LOS.state.modules[mod.req];
   };
 
   LOS.buyModule = function (modId) {
@@ -510,15 +757,20 @@
 
   // --- файлы: кража и подсказки ----------------------------------------------
   LOS.stealFile = function (path) {
+    // OFFLINE/LOST-машина не отдаёт файлы: кража невозможна до возвращения в сеть
+    var openId = LOS.terminal && LOS.terminal.openNodeId;
+    var openNode = openId ? nodeById(openId) : null;
+    if (openNode && (openNode.offline || openNode.lost)) {
+      LOS.addLog('Машина недоступна: файл сейчас не украсть.');
+      return false;
+    }
     if (LOS.state.stealUsed[path]) return false;
     var cfg = DATA.balance.steal;
-    if (LOS.state.cpu < cfg.cpuCost) return false;
-    LOS.state.cpu -= cfg.cpuCost;
     var gain = LOS.util.randInt(cfg.dataMin, cfg.dataMax);
     LOS.state.data += gain;
     LOS.state.stealUsed[path] = true;
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
-      .replace('{file}', path).replace('{data}', String(gain)).replace('{cpu}', String(cfg.cpuCost))));
+      .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('data:change', LOS.state.data);
     LOS.bus.emit('state:change');
     LOS.save();
@@ -537,10 +789,10 @@
       } else if (entry.hint === 'avlog') {
         LOS.addLog(DATA.logMessages.hintAvlog);
         LOS.unlockAvExploit();
-        LOS.state.avWavePenalty = (LOS.state.avWavePenalty || 0) + 1; // −1 волна
       } else if (entry.hint === 'netmap') {
         LOS.addLog(DATA.logMessages.hintNetmap);
-        node.ispRevealed = true;
+        var ispNode = nodeById('ISP-1');
+        if (ispNode) ispNode.ispRevealed = true;
       }
       LOS.bus.emit('hint:applied', nodeId);
       LOS.bus.emit('state:change');
@@ -550,13 +802,18 @@
     // мгновенный захват соседнего home (после passwd)
     LOS.tryInstantCapture = function (nodeId) {
       var n = nodeById(nodeId);
-      if (!n || n.owned || n.lost) return false;
+      if (!n || n.owned || n.lost || n.hidden || !n.visible) return false;
       if (!LOS.state.nextCaptureInstant) return false;
+      if (LOS.hackLevel() < n.hackReq) return false;
       if (!isAdjacentToOwned(nodeId)) return false;
       n.owned = true;
       n.visible = true;
       n.income = LOS.nodeIncome(n);
       LOS.state.cpu += n.income;
+      var instantMods = LOS.moduleMods();
+      if (instantMods.captureDetection) {
+        LOS.state.detection = LOS.util.clamp(LOS.state.detection - instantMods.captureDetection, 0, DATA.balance.detectionMax);
+      }
       LOS.state.nextCaptureInstant = false;
       LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureDone
         .replace('{node}', n.name).replace('{cpu}', String(n.income))));
@@ -602,6 +859,153 @@
     return rows;
   };
 
+  // --- v1.1.3: отключения, бэкапы, троттлинг ---------------------------------
+  function offlineReason(id) {
+    var list = DATA.balance.offline.reasons;
+    for (var i = 0; i < list.length; i += 1) if (list[i].id === id) return list[i];
+    return list[0];
+  }
+
+  // Короткая причина для подписи и панели (в сейве хранится полный текст).
+  LOS.offlineShort = function (node) {
+    var list = DATA.balance.offline.reasons;
+    for (var i = 0; i < list.length; i += 1) if (list[i].text === node.offlineReason) return list[i].short;
+    return node.offlineReason || '';
+  };
+
+  LOS.offlineCount = function () {
+    return Object.keys(LOS.state.nodes).filter(function (id) { return !!LOS.state.nodes[id].offline; }).length;
+  };
+
+  // Публичный хелпер: детерминированный вход в OFFLINE (для тестов и игровых событий).
+  LOS.setOffline = function (nodeId, reasonId) {
+    var n = nodeById(nodeId);
+    if (!n || !n.owned || n.lost || n.offline) return false;
+    if (LOS.offlineCount() >= DATA.balance.offline.maxOffline) return false;
+    var reason = offlineReason(reasonId);
+    n.offline = true;
+    n.offlineReason = reason.text;
+    n.offlineWeeks = reason.weeks;
+    LOS.addLog(DATA.logMessages.offline.replace('{node}', n.name).replace('{reason}', reason.text).replace('{weeks}', String(reason.weeks)));
+    if (LOS.state.miners[nodeId]) {
+      LOS.addLog(DATA.logMessages.offlineMiner.replace('{node}', n.name));
+      LOS.setNews(DATA.logMessages.offlineMiner.replace('{node}', n.name));
+    }
+    LOS.bus.emit('node:offline', { nodeId: nodeId, reason: reason.text, weeks: reason.weeks });
+    LOS.bus.emit('network:change');
+    LOS.bus.emit('state:change');
+    return true;
+  };
+
+  // Возврат узла в сеть по истечении срока; майнер не сбрасывается.
+  LOS.tickOffline = function () {
+    var changed = false;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (!n.offline) return;
+      n.offlineWeeks -= 1;
+      if (n.offlineWeeks > 0) return;
+      n.offline = false;
+      n.offlineReason = '';
+      n.offlineWeeks = 0;
+      var text = DATA.logMessages.offlineBack.replace('{node}', n.name);
+      if (LOS.state.miners[id]) {
+        text = DATA.logMessages.offlineBackMiner.replace('{node}', n.name).replace('{n}', String(LOS.minerYield(id)));
+      }
+      LOS.addLog(text);
+      LOS.bus.emit('node:online', { nodeId: id });
+      changed = true;
+    });
+    var cfg = DATA.balance.offline;
+    if (LOS.offlineCount() < cfg.maxOffline) {
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        if (LOS.offlineCount() >= cfg.maxOffline) return;
+        var n = LOS.state.nodes[id];
+        if (!n.owned || n.lost || n.hidden || n.offline) return;
+        // при drain ≥ highDrain (40) шанс заметно выше и продолжает расти
+        var high = n.drain >= cfg.highDrain;
+        var chance = cfg.baseChance * (high ? cfg.highDrainMult : 1) *
+          (1 + Math.max(0, n.drain - cfg.highDrain) / 50);
+        if (Math.random() < chance) {
+          var reason = cfg.reasons[Math.floor(Math.random() * cfg.reasons.length)];
+          LOS.setOffline(id, reason.id);
+          changed = true;
+        }
+      });
+    }
+    if (changed) {
+      LOS.bus.emit('network:change');
+      LOS.bus.emit('state:change');
+    }
+    return changed;
+  };
+
+  // Резервная копия червя: одна на узел, тратится при восстановлении.
+  LOS.buyBackup = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (!n || !n.owned || n.lost || LOS.state.backups[nodeId]) return false;
+    var cost = DATA.balance.backup.cost;
+    if (LOS.state.cpu < cost) return false;
+    LOS.state.cpu -= cost;
+    LOS.state.backups[nodeId] = true;
+    LOS.addLog(DATA.logMessages.backupBought.replace('{node}', n.name));
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+
+  LOS.canRestore = function (nodeId) {
+    var n = nodeById(nodeId);
+    return !!(n && n.lost && LOS.state.backups[nodeId]);
+  };
+
+  // Восстановление мгновенное, без смежности и без проверки уровня взлома.
+  LOS.restoreBackup = function (nodeId) {
+    if (!LOS.canRestore(nodeId)) return false;
+    var n = nodeById(nodeId);
+    var cost = DATA.balance.backup.restoreCost;
+    if (LOS.state.cpu < cost) return false;
+    LOS.state.cpu -= cost;
+    delete LOS.state.backups[nodeId];
+    n.lost = false;
+    n.owned = true;
+    n.visible = true;
+    n.capturing = false;
+    n.captureEnd = 0;
+    n.captureDuration = 0;
+    n.income = LOS.nodeIncome(n);
+    LOS.addLog(DATA.logMessages.backupRestored.replace('{node}', n.name));
+    LOS.bus.emit('capture:done', { nodeId: nodeId, income: n.income, restored: true });
+    LOS.bus.emit('network:change');
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+
+  // Σdrain живых видимых узлов; OFFLINE не нагружает канал.
+  LOS.totalDrain = function () {
+    return Object.keys(LOS.state.nodes).reduce(function (sum, id) {
+      var n = LOS.state.nodes[id];
+      return sum + (n.owned && !n.lost && !n.hidden && !n.offline ? n.drain : 0);
+    }, 0);
+  };
+
+  LOS.throttleActive = function () { return LOS.totalDrain() > DATA.balance.throttle.sumDrain; };
+
+  LOS.tickThrottle = function () {
+    var cfg = DATA.balance.throttle;
+    if (!LOS.throttleActive()) return false;
+    if (LOS.state.weekIndex - LOS.state.throttleWarnWeek >= cfg.warnCooldown) {
+      var msg = DATA.logMessages.throttleWarn.replace('{n}', String(LOS.totalDrain()));
+      LOS.addLog(msg);
+      LOS.setNews(msg);
+      LOS.state.throttleWarnWeek = LOS.state.weekIndex;
+      LOS.bus.emit('throttle:warn', { drain: LOS.totalDrain() });
+      return true;
+    }
+    return false;
+  };
+
   // --- тиковый цикл -----------------------------------------------------------
   var tickTimer = null;
   var lastTickAt = 0;
@@ -619,26 +1023,45 @@
       LOS.state.avCooldown -= 1;
     }
     var mods = LOS.moduleMods();
-    // M2: метка живёт только на нашем живом видимом узле
-    if (LOS.state.markedId) {
-      var markedNode = LOS.state.nodes[LOS.state.markedId];
-      if (!markedNode || !markedNode.owned || markedNode.lost || markedNode.hidden) {
-        LOS.state.markedId = null;
+    LOS.state.weekIndex += 1;
+    LOS.tickOffline();
+    LOS.tickScans();
+    LOS.tickThrottle();
+    // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
+    // OFFLINE-машина — пауза без сброса (доход вернётся сам по возвращении в сеть)
+    Object.keys(LOS.state.miners).forEach(function (id) {
+      var mn = LOS.state.nodes[id];
+      if (!mn || !mn.owned || mn.lost || mn.hidden) {
+        releaseMiner(mn && mn.hidden ? 'hidden' : 'lost', id);
       }
-    }
+    });
     // доход owned-узлов
     var inc = 0;
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
-      if (n.owned && !n.hidden && !n.lost) {
+      if (n.owned && !n.hidden && !n.lost && !n.offline) {
         var i = LOS.nodeIncome(n);
         inc += i;
         if (n.quiet > 0) n.quiet -= 1;
       }
     });
-    // M1: ТИШИНА режет доход недели вдвое (floor по сумме); M2: метка +3 после этого множителя
+    // ТИШИНА: ТИШИНА режет доход недели вдвое (floor по сумме); M2: метка +3 после этого множителя
     if (LOS.state.ghost) inc = Math.floor(inc * 0.5);
-    if (LOS.state.markedId) inc += 3;
+    if (LOS.throttleActive()) inc = Math.floor(inc * DATA.balance.throttle.incomeMult);
+    // майнер v2: доход по мощности узла и %, обслуживание вычитается здесь же;
+    // строка в журнал — каждую неделю по каждому активному майнеру
+    Object.keys(LOS.state.miners).forEach(function (id) {
+      var mn = LOS.state.nodes[id];
+      if (!mn || !mn.owned || mn.lost || mn.hidden || mn.offline) return;
+      var pct = LOS.state.miners[id];
+      if (!(pct > 0)) return;
+      var y = LOS.minerYield(id, pct);
+      var up = LOS.minerUpkeep(y);
+      inc += y - up;
+      if (y > 0) {
+        LOS.addLog(DATA.logMessages.minerTwo.replace('{node}', mn.name).replace('{n}', String(y)).replace('{c}', String(up)));
+      }
+    });
     if (inc > 0) {
       LOS.state.cpu += inc;
       LOS.bus.emit('state:change');
@@ -647,16 +1070,26 @@
     var detectionInc = 0;
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
-      if (!LOS.state.ghost && n.owned && !n.lost && n.quiet <= 0) { // M1: в ТИШИНЕ риска нет
+      if (!LOS.state.ghost && n.owned && !n.lost && !n.offline && n.quiet <= 0) { // ТИШИНА: в ТИШИНЕ риска нет
         detectionInc += LOS.nodeNoticeChance(n);
       }
     });
-    detectionInc *= mods.detectionGrowMult;
-    LOS.state.detection = LOS.util.clamp(LOS.state.detection + detectionInc - mods.detectionDecay, 0, DATA.balance.detectionMax);
+    // риск майнера: заметность от загрузки CPU под добычу (кроме ТИШИНЫ и OFFLINE)
+    if (!LOS.state.ghost) {
+      Object.keys(LOS.state.miners).forEach(function (id) {
+        var mn = LOS.state.nodes[id];
+        if (!mn || !mn.owned || mn.lost || mn.hidden || mn.offline) return;
+        detectionInc += LOS.minerRisk(id, LOS.state.miners[id]);
+      });
+    }
+    detectionInc *= mods.detectionGrowMult * (LOS.patchLoadActive() ? DATA.av.patch.detectionMult : 1) *
+      (LOS.throttleActive() ? DATA.balance.throttle.detectionMult : 1);
+    var decay = mods.detectionDecay + (LOS.state.ghost ? DATA.balance.ghostCooldown : 0);
+    LOS.state.detection = LOS.util.clamp(LOS.state.detection + detectionInc - decay, 0, DATA.balance.detectionMax);
     // проверка заметности: бросок по owned узлам
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
-      if (!n.owned || n.lost || n.quiet > 0 || n.capturing || LOS.state.ghost) return; // M1
+      if (!n.owned || n.lost || n.offline || n.quiet > 0 || n.capturing || LOS.state.ghost) return; // M1
       if (LOS.state.detection >= DATA.hud.detectionWarn) {
         var chance = LOS.nodeNoticeChance(n);
         if (chance > 0 && Math.random() < chance) {
@@ -669,23 +1102,49 @@
     if (LOS.state.week > 52) {
       LOS.state.week = 1;
       LOS.state.year += 1;
+      // растущая сеть: узлы появляются по календарю 1996-1999 (журнал + новость)
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        var n = LOS.state.nodes[id];
+        if (!n.appeared && n.appearsYear === LOS.state.year) {
+          n.appeared = true;
+          n.visible = !n.hidden;
+          var text = DATA.logMessages.nodeAppears.replace('{node}', n.name).replace('{year}', String(LOS.state.year));
+          LOS.addLog(text);
+          LOS.setNews(text);
+          LOS.bus.emit('node:appeared', { nodeId: id });
+        }
+      });
     }
     LOS.tickCaptures();
+    if (LOS.state.patchLoad > 0) LOS.state.patchLoad -= 1; // нагрузка после самопатча держится 1 тик
     LOS.bus.emit('tick', { year: LOS.state.year, week: LOS.state.week });
   }
 
-  LOS.tickWeek = tick; // v1.0.6: для тестов механик M1/M2
+  LOS.tickWeek = tick; // для тестов механик M1/M2
+
+  // Снятие майнера с узла — всегда с сообщением в журнал и новостью.
+  function releaseMiner(reason, nodeId) {
+    var node = nodeById(nodeId);
+    var name = node ? node.name : String(nodeId);
+    delete LOS.state.miners[nodeId];
+    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
+    var text = (reason === 'hidden' ? DATA.logMessages.minerHidden : DATA.logMessages.minerLost).replace('{node}', name);
+    LOS.addLog(text);
+    LOS.setNews(text);
+  }
 
   LOS.startTicks = function () {
     stopTickTimer();
     lastTickAt = 0;
     tickTimer = global.setInterval(function () {
       var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
-      if (lastTickAt && (now - lastTickAt) >= DATA.balance.tickMs / LOS.state.speed) {
+      if (!lastTickAt) {
+        lastTickAt = now;
+        return;
+      }
+      if ((now - lastTickAt) >= DATA.balance.tickMs / LOS.state.speed) {
         lastTickAt = now;
         tick();
-      } else {
-        lastTickAt = now;
       }
     }, 100);
   };
@@ -700,6 +1159,8 @@
     LOS.bus.emit('state:change');
     return LOS.state.paused;
   };
+
+  LOS.stopTicks = function () { stopTickTimer(); };
 
   // --- сейв v6 ----------------------------------------------------------------
   LOS.save = function () {
@@ -719,7 +1180,6 @@
         avUnlockedExploit: LOS.state.avUnlockedExploit,
         avVectors: LOS.state.avVectors,
         avCooldown: LOS.state.avCooldown || 0,
-        avWavePenalty: LOS.state.avWavePenalty || 0,
         modules: LOS.state.modules,
         kernelSrc: LOS.state.kernelSrc,
         stealUsed: LOS.state.stealUsed,
@@ -728,15 +1188,26 @@
         autoMode: LOS.settings.autoMode !== false,
         ghost: !!LOS.state.ghost,
         markedId: LOS.state.markedId || null,
+        miners: LOS.state.miners || {},
+        activity: LOS.state.activity || {},
+        scans: LOS.state.scans || {},
+        minerSchedule: LOS.state.minerSchedule || {},
+        briefingShown: !!LOS.state.briefingShown,
+        patchLoad: LOS.state.patchLoad || 0,
+        avHintShown: !!LOS.state.avHintShown,
+        backups: LOS.state.backups || {},
+        weekIndex: LOS.state.weekIndex || 0,
+        throttleWarnWeek: typeof LOS.state.throttleWarnWeek === 'number' ? LOS.state.throttleWarnWeek : -99,
         nodes: {}
       };
       Object.keys(LOS.state.nodes).forEach(function (id) {
         var n = LOS.state.nodes[id];
         payload.nodes[id] = {
-          owned: n.owned, hidden: n.hidden, visible: n.visible,
+          owned: n.owned, hidden: n.hidden, visible: n.visible, appeared: n.appeared,
           drain: n.drain, lost: n.lost, quiet: n.quiet,
           defense: n.defense, hintApplied: n.hintApplied,
-          instantCapture: !!n.instantCapture
+          offline: !!n.offline, offlineReason: n.offlineReason || '', offlineWeeks: n.offlineWeeks || 0,
+          ispRevealed: !!n.ispRevealed
         };
       });
       global.localStorage.setItem(DATA.save.key, JSON.stringify(payload));
@@ -773,14 +1244,19 @@
       LOS.state.avUnlockedExploit = !!data.avUnlockedExploit;
       LOS.state.avVectors = data.avVectors || [];
       LOS.state.avCooldown = data.avCooldown || 0;
-      LOS.state.avWavePenalty = data.avWavePenalty || 0;
       LOS.state.modules = data.modules || {};
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.state.stealUsed = data.stealUsed || {};
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
-      LOS.state.ghost = !!data.ghost; // M1: старый сейв без поля -> false
-      LOS.state.markedId = data.markedId || null; // M2: старый сейв без поля -> null
+      LOS.state.ghost = !!data.ghost; // ТИШИНА: старый сейв без поля -> false
+      LOS.state.markedId = data.markedId || null; // майнер: старый сейв без поля -> null
+      LOS.state.briefingShown = !!data.briefingShown;
+      LOS.state.patchLoad = data.patchLoad || 0;
+      LOS.state.avHintShown = !!data.avHintShown;
+      LOS.state.backups = data.backups || {};
+      LOS.state.weekIndex = data.weekIndex || 0;
+      LOS.state.throttleWarnWeek = typeof data.throttleWarnWeek === 'number' ? data.throttleWarnWeek : -99;
       if (typeof data.autoMode === 'boolean') LOS.settings.autoMode = data.autoMode;
       if (LOS.audio) LOS.audio.setAutoMode(LOS.settings.autoMode !== false);
       if (data.nodes) {
@@ -791,16 +1267,41 @@
             n.owned = !!dn.owned;
             n.hidden = !!dn.hidden;
             n.visible = !!dn.visible;
+            n.appeared = (typeof dn.appeared === 'boolean') ? dn.appeared : (n.appearsYear <= LOS.state.year);
             n.drain = typeof dn.drain === 'number' ? dn.drain : DATA.balance.drain.default;
             n.lost = !!dn.lost;
             n.quiet = dn.quiet || 0;
             n.defense = dn.defense || n.defense;
             n.hintApplied = !!dn.hintApplied;
-            n.instantCapture = !!dn.instantCapture;
+            n.ispRevealed = !!dn.ispRevealed;
+            n.offline = !!dn.offline;
+            n.offlineReason = dn.offlineReason || '';
+            n.offlineWeeks = dn.offlineWeeks || 0;
             n.income = LOS.nodeIncome(n);
           }
         });
       }
+      // узлы, которых не было в старом сейве: год уже наступил — видимы сразу
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        var n = LOS.state.nodes[id];
+        if (n.appearsYear <= LOS.state.year) {
+          n.appeared = true;
+          if (!n.hidden) n.visible = true;
+        }
+      });
+      // майнер v2: старый сейв (markedId без miners) мигрирует на defaultPct
+      LOS.state.miners = (data.miners && typeof data.miners === 'object') ? data.miners : {};
+      if (data.markedId && !(LOS.state.miners[data.markedId] > 0)) {
+        LOS.state.miners[data.markedId] = DATA.balance.miner.defaultPct;
+      }
+      Object.keys(LOS.state.miners).forEach(function (id) {
+        var mn = LOS.state.nodes[id];
+        if (!mn || !mn.owned || mn.lost) delete LOS.state.miners[id]; // скрытый узел ещё жив
+      });
+      LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
+      LOS.state.activity = (data.activity && typeof data.activity === 'object') ? data.activity : {};
+      LOS.state.scans = (data.scans && typeof data.scans === 'object') ? data.scans : {};
+      LOS.state.minerSchedule = (data.minerSchedule && typeof data.minerSchedule === 'object') ? data.minerSchedule : {};
       LOS.addLog('Сейв v6 загружен.');
       return true;
     } catch (e) {
@@ -808,15 +1309,14 @@
     }
   };
 
+  // Есть ли совместимый сейв v6 (кнопка «Продолжить»).
   LOS.hasSave = function () {
     try {
       var raw = global.localStorage.getItem(DATA.save.key);
       if (!raw) return false;
-      var data = JSON.parse(raw);
-      return !!(data && data.v === DATA.save.version);
-    } catch (e) {
-      return false;
-    }
+      var parsed = JSON.parse(raw);
+      return !!(parsed && parsed.v === DATA.save.version);
+    } catch (e) { return false; }
   };
 
   var autosaveTimer = null;
@@ -835,44 +1335,46 @@
   };
 
   // --- контекст музыки (приоритет: конфликт > потеря > паранойя > ядро > ISP > старт > тихий) ---
-  LOS.gameContext = function () {
-    // конфликт / hiding — при открытой AV-модалке или hiding
-    if (LOS.state.avModalOpen || LOS.state.hidingOpen) return 'av';
-    // утеря узла
-    var hasLost = false;
-    Object.keys(LOS.state.nodes).forEach(function (id) {
-      if (LOS.state.nodes[id].lost) hasLost = true;
+  // Ситуация на экране — по ней дирижёр выбирает музыку (audio.js).
+  // Приоритет: AV-бой > потеря > взлом > паранойя > свой ПК/терминал > сервер >
+  // эволюция > провайдер взят > старт > тишина.
+  // opts.ignoreLoss — потеря узла звучит «реквиемом» лишь первые секунды.
+  // Paranoia: порог от заметности (DATA.audio.detectionParanoia), гистерезис 5 п.п.
+  LOS._paranoiaOn = false;
+  LOS.paranoiaActive = function () {
+    var det = LOS.state.detection || 0;
+    var onAt = DATA.audio.detectionParanoia || 55;
+    if (det >= onAt) LOS._paranoiaOn = true;
+    else if (det < onAt - 5) LOS._paranoiaOn = false;
+    return LOS._paranoiaOn;
+  };
+
+  LOS.gameContext = function (opts) {
+    var st = LOS.state;
+    if (st.avModalOpen || st.hidingOpen) return 'av';
+    var ids = Object.keys(st.nodes);
+    var hasLost = false, hacking = false, ownedCount = 0;
+    ids.forEach(function (id) {
+      var n = st.nodes[id];
+      if (n.lost) hasLost = true;
+      if (n.capturing) hacking = true;
+      if (n.owned && !n.lost) ownedCount += 1;
     });
-    if (hasLost) return 'loss';
-    // паранойя: drain ≥25 ИЛИ detection ≥40
-    var drainHigh = false;
-    Object.keys(LOS.state.nodes).forEach(function (id) {
-      var n = LOS.state.nodes[id];
-      if (n.owned && !n.lost && n.drain >= 25) drainHigh = true;
-    });
-    if (drainHigh || LOS.state.detection >= 40) return 'paranoia';
-    // v1.0.6(B2): музыка по месту — открытая панель своего ПК: тревожно
-    // «крадёмся» (pc); выбранный сервер ISP/кольца без AV-модалки: мрачно (server).
-    // Панель сервера срабатывает и после закрытия AV при неудачном захвате.
-    var selNode = (LOS.ui && LOS.ui.selectedNodeId && LOS.state.nodes[LOS.ui.selectedNodeId])
-      ? LOS.state.nodes[LOS.ui.selectedNodeId] : null;
-    var panelOpen = !!(LOS.ui && LOS.ui.machinePanel && LOS.ui.machinePanel.classList &&
-      LOS.ui.machinePanel.classList.contains && LOS.ui.machinePanel.classList.contains('is-open'));
-    if (selNode && panelOpen && selNode.owned) return 'pc';
-    if (selNode && (selNode.kind === 'isp' || selNode.kind === 'ring') &&
-        (panelOpen || (selNode.kind === 'isp' && !LOS.state.ringRevealed))) return 'server';
-    // ядро — открыта панель эволюции
-    if (LOS.state.evolutionOpen) return 'kernel';
-    // ISP взят
-    if (LOS.state.ringRevealed) return 'isp';
-    // старт — ≤4 узла
-    var ownedCount = 0;
-    Object.keys(LOS.state.nodes).forEach(function (id) {
-      if (LOS.state.nodes[id].owned && !LOS.state.nodes[id].hidden) ownedCount += 1;
-    });
-    if (ownedCount <= 4) return 'start';
-    // тихий
-    return 'quiet';
+    if (hasLost && !(opts && opts.ignoreLoss)) return 'loss';
+    if (hacking) return 'hack';
+    if (LOS.paranoiaActive()) return 'paranoia';
+    // внутри своей машины (панель или терминал): домашний ПК — «притаились»,
+    // сервер провайдера/кольца — мрачные секвенсоры; дозвон до сервера — тоже
+    var ui = LOS.ui || {};
+    var panelOpen = !!(ui.machinePanel && ui.machinePanel.classList.contains('is-open'));
+    var termId = LOS.terminal && LOS.terminal.openNodeId;
+    var inside = termId ? st.nodes[termId]
+      : (panelOpen && ui.selectedNodeId ? st.nodes[ui.selectedNodeId] : null);
+    if (inside && inside.owned) return (inside.kind === 'isp' || inside.kind === 'ring') ? 'server' : 'pc';
+    if (ui._dialing) return 'server';
+    if (st.evolutionOpen) return 'kernel';
+    if (st.ringRevealed) return 'isp';
+    return ownedCount <= 4 ? 'start' : 'quiet';
   };
 
   // --- рендер-бэкенд ---------------------------------------------------------
@@ -886,25 +1388,12 @@
     return 'flat2d';
   };
 
-  LOS.backendLabel = function (backend) {
-    if (backend === 'webgpu') return LOS.GPUBackend.label;
-    if (backend === 'webgl2') return LOS.GLBackend.label;
-    if (backend === 'flat2d') return 'Рендер: 2D-фолбэк (планировщик сеток)';
-    return 'Рендер: не определен';
-  };
 
-  // --- запуск -----------------------------------------------------------------
   LOS.startGame = function () {
     LOS.state.screen = 'game';
     LOS.bus.emit('screen:change', 'game');
     LOS.startTicks();
     LOS.startAutosave();
     LOS.bus.emit('state:change');
-  };
-
-  LOS.goMenu = function () {
-    LOS.state.screen = 'menu';
-    stopTickTimer();
-    LOS.bus.emit('screen:change', 'menu');
   };
 })(window);

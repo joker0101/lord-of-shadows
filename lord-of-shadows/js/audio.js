@@ -1,12 +1,11 @@
 /*
- * audio.js — Web Audio API, полный синтез 8-бит (файлов нет).
- * Контекст создаётся по первому жеству (клик в меню). Настройки: ползунки
- * Музыка/Эффекты + mute в HUD.
- * 10 треков (детерминированные паттерны из seed, макс 4 голоса;
- * lead −6dB, pad −12dB, bass −9dB, drums −10dB, pad +3dB при lead).
- * MusicEngine: ровно ONE активный трек — playTrack(id): fade-out 0.6с →
- * ПОЛНЫЙ стоп lookahead-планировщика → старт нового. Быстрая смена без наслоений.
- * SFX-рецепты из gamedata. До первого жества — тишина; Анимации-ВЫКЛ музыку не глушат.
+ * audio.js — звук игры: SFX, модем, звуки подключения и дирижёр генератора
+ * музыки «SHADOWTRACKER». Файлов нет: всё синтезируется WebAudio.
+ *  - composer.js сочиняет такты (зерно + стиль + накал),
+ *  - synth.js их играет (инструменты и эффекты),
+ *  - здесь: выбор стиля по ситуации, накал, плавные переходы и акценты.
+ * Все звуковые реакции на события игры подписаны ЗДЕСЬ (ui.js звук не трогает,
+ * кроме кликов интерфейса). Ровно ОДНА активная песня; старая уходит кроссфейдом.
  */
 (function (global) {
   'use strict';
@@ -15,7 +14,17 @@
   global.LOS = LOS;
   var DATA = global.LOS_DATA;
 
-  LOS.audio = {
+  var LOSS_MS = 22000;      // «реквием» после потери узла
+  var GROWTH_MS = 24000;    // «Сеть растёт» после захвата
+  var TRIUMPH_MS = 45000;   // тема Князя после взятия провайдера
+  var PREVIEW_MS = 15000;
+
+  // ситуации, когда «ничего не происходит» — здесь играет фон (или момент-победа)
+  var BACKGROUND = { start: 1, quiet: 1, isp: 1 };
+  // тревога включается сразу, без задержки
+  var URGENT = { av: 1, hack: 1, loss: 1, paranoia: 1, menu: 1 };
+
+  var A = LOS.audio = {
     ctx: null,
     master: null,
     musicGain: null,
@@ -24,232 +33,243 @@
     musicLevel: 0.7,
     sfxLevel: 0.75,
     muted: false,
-    schedulerTimer: null,
-    nextNoteTime: 0,
-    step: 0,
+    autoMode: true,
     started: false,
     sfxCount: 0,
-    track: null,          // id текущего трека
-    trackDisplay: '',     // имя для F3
+    track: null,          // id текущего стиля
+    trackDisplay: '',     // имя для F3 и панели «Музыка»
     modemProfile: '',     // F3: 1985|1995|2000+
-    _noiseBuf: null,
-    _fadeTimer: null,
+    schedulerTimer: null,
+    rig: null,            // эффекты генератора (synth.js)
+    deck: null,           // играющая песня
+    sessionSeed: Math.floor(Math.random() * 1e9),
+    _activeTracks: {},    // всегда ровно один активный стиль
+    _songs: {},           // id → { bar, variant }: песня продолжается с места
+    _pending: null,       // отложенная (плавная) смена стиля
+    _trackContext: null,
     _previewTimer: null,
     _previewFrom: null,
-    _activeTracks: {},    // для assert: активные треки всегда == 1
-    _voices: [],          // активные осцилляторы для полного стопa
-    autoMode: true
+    _lossUntil: 0,
+    _moment: null,        // { track, until } — короткая тема-событие
+    _hack: null,          // { start, end } — идёт захват узла
+    _muffle: 0
   };
 
-  LOS.audio.ensure = function () {
-    if (LOS.audio.ctx) return LOS.audio.ctx;
+  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+  function now() { return Date.now(); }
+
+  // --- контекст и громкости ----------------------------------------------------
+  A.ensure = function () {
+    if (A.ctx) return A.ctx;
     try {
       var Ctx = global.AudioContext || global.webkitAudioContext;
       if (!Ctx) return null;
       var ctx = new Ctx();
-      LOS.audio.ctx = ctx;
-      LOS.audio.master = ctx.createGain();
-      LOS.audio.master.gain.value = 1;
-      LOS.audio.master.connect(ctx.destination);
-      LOS.audio.musicGain = ctx.createGain();
-      LOS.audio.sfxGain = ctx.createGain();
-      LOS.audio.alarmGain = ctx.createGain();
-      LOS.audio.alarmGain.gain.value = 0;
-      LOS.audio.musicGain.connect(LOS.audio.master);
-      LOS.audio.sfxGain.connect(LOS.audio.master);
-      LOS.audio.alarmGain.connect(LOS.audio.master);
-      var settings = global.LOS && global.LOS.settings;
-      if (settings && typeof settings.music === 'number') LOS.audio.musicLevel = settings.music / 100;
-      if (settings && typeof settings.effects === 'number') LOS.audio.sfxLevel = settings.effects / 100;
-      if (settings && typeof settings.autoMode === 'boolean') LOS.audio.autoMode = settings.autoMode;
-      LOS.audio.musicGain.gain.value = LOS.audio.muted ? 0 : LOS.audio.musicLevel;
-      LOS.audio.sfxGain.gain.value = LOS.audio.muted ? 0 : LOS.audio.sfxLevel;
-      var len = Math.floor(ctx.sampleRate * 0.5);
-      LOS.audio._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-      var chan = LOS.audio._noiseBuf.getChannelData(0);
-      for (var i = 0; i < len; i += 1) chan[i] = Math.random() * 2 - 1;
+      A.ctx = ctx;
+      A.master = ctx.createGain();
+      A.master.gain.value = A.muted ? 0 : 1;
+      A.master.connect(ctx.destination);
+      A.musicGain = ctx.createGain();
+      A.sfxGain = ctx.createGain();
+      A.alarmGain = ctx.createGain();
+      A.alarmGain.gain.value = 0;
+      A.musicGain.connect(A.master);
+      A.sfxGain.connect(A.master);
+      A.alarmGain.connect(A.master);
+      var s = LOS.settings;
+      if (s && typeof s.music === 'number') A.musicLevel = s.music / 100;
+      if (s && typeof s.effects === 'number') A.sfxLevel = s.effects / 100;
+      if (s && typeof s.autoMode === 'boolean') A.autoMode = s.autoMode;
+      A.musicGain.gain.value = A.musicLevel;
+      A.sfxGain.gain.value = A.sfxLevel;
     } catch (e) {
-      LOS.audio.ctx = null;
+      A.ctx = null;
     }
-    return LOS.audio.ctx;
+    return A.ctx;
   };
 
-  LOS.audio.resume = function () {
-    var ctx = LOS.audio.ensure();
+  A.resume = function () {
+    var ctx = A.ensure();
     if (ctx && ctx.state === 'suspended') ctx.resume();
   };
 
-  LOS.audio.setMusic = function (v) {
-    LOS.audio.musicLevel = LOS.util.clamp(v, 0, 1);
-    if (LOS.audio.musicGain) LOS.audio.musicGain.gain.value = LOS.audio.muted ? 0 : LOS.audio.musicLevel;
+  A.setMusic = function (v) {
+    A.musicLevel = LOS.util.clamp(v, 0, 1);
+    if (A.musicGain) A.musicGain.gain.value = A.musicLevel;
   };
 
-  LOS.audio.setEffects = function (v) {
-    LOS.audio.sfxLevel = LOS.util.clamp(v, 0, 1);
-    if (LOS.audio.sfxGain) LOS.audio.sfxGain.gain.value = LOS.audio.muted ? 0 : LOS.audio.sfxLevel;
+  A.setEffects = function (v) {
+    A.sfxLevel = LOS.util.clamp(v, 0, 1);
+    if (A.sfxGain) A.sfxGain.gain.value = A.sfxLevel;
   };
 
-  LOS.audio.setMute = function (m) {
-    LOS.audio.muted = !!m;
-    if (LOS.audio.master) LOS.audio.master.gain.value = LOS.audio.muted ? 0 : 1;
+  A.setMute = function (m) {
+    A.muted = !!m;
+    if (A.master) A.master.gain.value = A.muted ? 0 : 1;
   };
 
-  LOS.audio.setAutoMode = function (on) {
-    LOS.audio.autoMode = !!on;
-  };
+  A.setAutoMode = function (on) { A.autoMode = !!on; };
 
-  // --- базовый тон -----------------------------------------------------------
-  function tone(freq, dur, type, gain, target) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
+  // --- примитивы SFX -----------------------------------------------------------
+  function ready() {
+    var ctx = A.ensure();
+    return ctx && !A.muted ? ctx : null;
+  }
+
+  // тон с огибающей; f2 — glide к частоте
+  function blip(t, freq, dur, type, gain, f2) {
+    var ctx = A.ctx;
     var osc = ctx.createOscillator();
     var g = ctx.createGain();
     osc.type = type || 'sine';
-    osc.frequency.value = freq;
-    var t0 = ctx.currentTime;
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(gain || 0.2, t0 + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.frequency.setValueAtTime(freq, t);
+    if (f2) osc.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + Math.min(0.005, dur / 3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(g);
-    g.connect(target || LOS.audio.sfxGain);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.05);
+    g.connect(A.sfxGain);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
   }
 
-  function toneAt(freq, dur, type, gain, time, target) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    var osc = ctx.createOscillator();
-    var g = ctx.createGain();
-    osc.type = type || 'sine';
-    osc.frequency.value = freq;
-    g.gain.setValueAtTime(0, time);
-    g.gain.linearRampToValueAtTime(gain, time + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-    osc.connect(g);
-    g.connect(target || LOS.audio.musicGain);
-    osc.start(time);
-    osc.stop(time + dur + 0.05);
-    osc.onended = function () {
-      var arr = LOS.audio._voices;
-      var k = arr.indexOf(osc);
-      if (k >= 0) arr.splice(k, 1);
-    };
-    LOS.audio._voices.push(osc);
-  }
-
-  function sweep(from, to, dur, type, gain) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    var osc = ctx.createOscillator();
-    var g = ctx.createGain();
-    osc.type = type || 'sawtooth';
-    var t0 = ctx.currentTime;
-    osc.frequency.setValueAtTime(from, t0);
-    osc.frequency.exponentialRampToValueAtTime(to, t0 + dur);
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(gain || 0.15, t0 + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(g);
-    g.connect(LOS.audio.sfxGain);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.05);
-  }
-
-  function noiseAt(dur, gain, time) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx || !LOS.audio._noiseBuf) return;
+  var noiseBuf = null;
+  function noise(t, dur, gain, freq, q) {
+    var ctx = A.ctx;
+    if (!noiseBuf) {
+      noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+      var d = noiseBuf.getChannelData(0);
+      for (var i = 0; i < d.length; i += 1) d[i] = Math.random() * 2 - 1;
+    }
     var src = ctx.createBufferSource();
-    src.buffer = LOS.audio._noiseBuf;
+    src.buffer = noiseBuf;
+    src.loop = true;
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = freq || 2000;
+    bp.Q.value = q || 0.8;
     var g = ctx.createGain();
-    g.gain.setValueAtTime(0, time);
-    g.gain.linearRampToValueAtTime(gain, time + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-    src.connect(g);
-    g.connect(LOS.audio.musicGain);
-    src.start(time);
-    src.stop(time + dur + 0.05);
-    src.onended = function () {
-      var arr = LOS.audio._voices;
-      var k = arr.indexOf(src);
-      if (k >= 0) arr.splice(k, 1);
-    };
-    LOS.audio._voices.push(src);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.003);
+    g.gain.setValueAtTime(gain, t + Math.max(0.004, dur - 0.02));
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(A.sfxGain);
+    src.start(t);
+    src.stop(t + dur + 0.02);
   }
 
-  // --- SFX -------------------------------------------------------------------
-  LOS.audio.sfx = function (name, gain) {
-    var ctx = LOS.audio.ensure();
-    if (!ctx) return;
-    if (LOS.audio.muted) return;
-    LOS.audio.sfxCount += 1;
+  // рецепты из gamedata.audio.sfx: notes (арпеджио) | freqs (аккорд) | from/to (свип) | freq
+  A.sfx = function (name, gain) {
+    var ctx = ready();
     var r = DATA.audio.sfx[name];
-    if (!r) return;
+    if (!ctx || !r) return;
+    A.sfxCount += 1;
     var vol = typeof gain === 'number' ? gain : 1;
+    var t = ctx.currentTime + 0.005;
     if (r.notes) {
-      r.notes.forEach(function (f, i) {
-        global.setTimeout(function () { tone(f, r.dur, r.type, (gain || 0.3) * 0.5); }, i * r.dur * 1000);
-      });
-      return;
+      r.notes.forEach(function (f, i) { blip(t + i * r.dur, f, r.dur, r.type, vol * 0.15); });
+    } else if (r.freqs) {
+      r.freqs.forEach(function (f) { blip(t, f, r.dur * 0.5, r.type, vol * 0.15); });
+    } else if (r.from !== undefined) {
+      blip(t, r.from, r.dur, r.type, vol * 0.2, r.to);
+    } else {
+      blip(t, r.freq, r.dur, r.type, vol * 0.2);
     }
-    if (r.freqs) {
-      r.freqs.forEach(function (f) { tone(f, r.dur * 0.5, r.type, vol * 0.15); });
-      return;
-    }
-    if (r.from !== undefined) {
-      sweep(r.from, r.to, r.dur, r.type, vol * 0.2);
-      return;
-    }
-    tone(r.freq, r.dur, r.type, vol * 0.2);
   };
 
-  // Модем через LOS.modem (профили по эпохам)
-  LOS.audio.modem = function (profile) {
-    var ctx = LOS.audio.ensure();
-    if (!ctx || LOS.audio.muted) return;
+  // --- звуки подключения ---------------------------------------------------------
+  // pc — короткое реле и два бипа; terminal — восходящий логин;
+  // server — три разнесённые стадии; disconnect — нисходящий обрыв.
+  var DTMF = [[697, 1209], [770, 1336], [852, 1477], [941, 1336], [697, 1477], [770, 1209]];
+  A._lastConnect = null;
+  A.connect = function (kind) {
+    var ctx = ready();
+    if (!ctx) return;
+    A.sfxCount += 1;
+    A._lastConnect = kind;
+    var t = ctx.currentTime + 0.01;
+    var i;
+    if (kind === 'pc') {
+      noise(t, 0.012, 0.3, 3200, 0.7);
+      for (i = 0; i < 4; i += 1) blip(t + 0.04 + i * 0.045, i % 2 ? 1270 : 2225, 0.032, 'square', 0.035);
+      blip(t + 0.25, 880, 0.07, 'sine', 0.08);
+      blip(t + 0.36, 1760, 0.11, 'sine', 0.06);
+    } else if (kind === 'terminal') {
+      [523, 659, 784, 1047].forEach(function (f, k) { blip(t + k * 0.09, f, 0.065, 'triangle', 0.055); });
+      noise(t + 0.39, 0.045, 0.035, 6000, 1.5);
+    } else if (kind === 'server') {
+      // 0–0.84: дозвон. 0.95–1.35: ответ. 1.5–2.15: рукопожатие.
+      DTMF.forEach(function (pair, k) {
+        var at = t + k * 0.14;
+        blip(at, pair[0], 0.09, 'sine', 0.055);
+        blip(at, pair[1], 0.09, 'sine', 0.055);
+      });
+      blip(t + 0.95, 2100, 0.4, 'sine', 0.075);
+      noise(t + 1.5, 0.55, 0.075, 1800, 0.6);
+      for (i = 0; i < 6; i += 1) blip(t + 1.5 + i * 0.09, 900 + i * 170, 0.055, 'square', 0.025);
+      var rig = A.rig || ensureRig();
+      if (rig) rig.duck(0.45, 2.2);
+    } else if (kind === 'disconnect') {
+      blip(t, 1400, 0.18, 'square', 0.05, 180);
+      noise(t + 0.18, 0.012, 0.22, 2500, 0.7);
+    }
+  };
+
+  // модем по эпохам (LOS.modem) — при старте захвата и в интро
+  A.modem = function (profile) {
+    var ctx = ready();
+    if (!ctx) return;
     var p = profile || '1985';
-    LOS.audio.modemProfile = p;
+    A.modemProfile = p;
     try {
       var src = LOS.modem.playProfile(ctx, p);
       var g = ctx.createGain();
       g.gain.value = 0.6;
       src.connect(g);
-      g.connect(LOS.audio.sfxGain);
+      g.connect(A.sfxGain);
       src.start();
-    } catch (e) { /* игнор */ }
+      if (A.rig && src.buffer) A.rig.duck(0.5, Math.min(6, src.buffer.duration));
+    } catch (e) { /* модем — украшение, без него игра идёт */ }
   };
 
-  // Модемный провал при потере узла
-  LOS.audio.modemDrop = function () {
-    var ctx = LOS.audio.ensure();
-    if (!ctx || LOS.audio.muted) return;
+  A.modemDrop = function () {
+    var ctx = ready();
+    if (!ctx) return;
     try {
       var src = LOS.modem.playDrop(ctx);
       var g = ctx.createGain();
       g.gain.value = 0.8;
       src.connect(g);
-      g.connect(LOS.audio.sfxGain);
+      g.connect(A.sfxGain);
       src.start();
     } catch (e) { /* игнор */ }
   };
 
-  // --- 8-бит музыка: ровно ONE активный трек ---------------------------------
-  function midiFreq(root, semi) {
-    return root * Math.pow(2, semi / 12);
-  }
+  // короткая сирена при открытии AV-конфликта
+  A.setAlarm = function (on) {
+    var ctx = A.ctx;
+    if (!ctx || !A.alarmGain) return;
+    A.alarmGain.gain.setTargetAtTime(on ? 0.12 : 0, ctx.currentTime, 0.1);
+    if (!on) return;
+    var osc = ctx.createOscillator();
+    var g = ctx.createGain();
+    var t0 = ctx.currentTime;
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(880, t0);
+    osc.frequency.setValueAtTime(660, t0 + 0.25);
+    g.gain.setValueAtTime(0.06, t0);
+    g.gain.setValueAtTime(0.0001, t0 + 0.5);
+    osc.connect(g);
+    g.connect(A.alarmGain);
+    osc.start(t0);
+    osc.stop(t0 + 0.5);
+  };
 
-  // v1.0.5: натуральный минор S=[0,2,3,5,7,8,10]; полутон степени d =
-  // S[(d-1)%7]+12*floor((d-1)/7); '2b' → 1 (ниже II).
-  var NAT_MINOR = [0, 2, 3, 5, 7, 8, 10];
-  function scaleSemi(d) {
-    if (d === '2b') return 1;
-    var idx = (d - 1) % 7;
-    if (idx < 0) idx += 7;
-    return NAT_MINOR[idx] + 12 * Math.floor((d - 1) / 7);
-  }
-
-  function trackCfg(name) {
-    return DATA.audio.tracks[name] || DATA.audio.tracks.awakening;
+  // --- выбор музыки ----------------------------------------------------------------
+  function trackCfg(id) {
+    return DATA.audio.tracks[id] || DATA.audio.tracks.awakening;
   }
 
   function trackName(id) {
@@ -260,442 +280,495 @@
     return id;
   }
 
-  // приоритет контекста
-  LOS.audio.trackFor = function (context) {
-    if (context === 'av') return 'av_guard';
-    if (context === 'loss') return 'loss';
-    if (context === 'paranoia') return 'paranoia';
-    if (context === 'pc') return 'quiet_drain';
-    if (context === 'server') return 'prince_kernel';
-    if (context === 'kernel') return 'prince_kernel';
-    if (context === 'isp') return 'prince_theme';
-    if (context === 'start') return 'three_machines';
-    if (context === 'quiet') return 'quiet_drain';
-    if (context === 'intro1') return 'basement_1985';
-    if (context === 'intro2') return 'dialup_seance';
-    if (context === 'menu') return LOS.state && LOS.state.menuTheme ? LOS.state.menuTheme : 'awakening';
-    return 'awakening';
+  // ситуация → стиль
+  A.trackFor = function (context) {
+    switch (context) {
+      case 'av': return 'av_guard';
+      case 'loss': return 'loss';
+      case 'hack': return 'hack_run';
+      case 'paranoia': return 'paranoia';
+      case 'pc': return 'stealth';
+      case 'server':
+      case 'kernel': return 'prince_kernel';
+      case 'start':
+      case 'quiet':
+      case 'isp': return 'quiet_drain';
+      case 'intro1': return 'basement_1985';
+      case 'intro2': return 'dialup_seance';
+      default: return (LOS.state && LOS.state.menuTheme) || 'awakening';
+    }
   };
 
-  // запихнуть все pending-ноты в очередь через lookahead-планировщик
-  // и отслеживать активные треки для assert: всегда ровно 1
-  LOS.audio._activeCount = function () {
-    return LOS.audio._activeTracks[LOS.audio.track] ? 1 : 0;
-  };
+  function lossActive() { return now() < A._lossUntil; }
+  function momentActive() { return !!(A._moment && now() < A._moment.until); }
 
-  // --- v1.0.6: сцены-текстуры вместо мелодий (TZ-v1.0.6-MUSIC-REWORK §1) -------
-  // Дрон-стек (пилы+суб через lowpass с LFO) + шумовая текстура (bandpass, LFO)
-  // + Karplus-pluck + саб/тик пульс + сирена (только av). Без lead-арпеджио,
-  // chirp, барабанов и пэд-волны B/B2/B3. _sceneFor/_trackEvents/_intensity —
-  // чистые функции (без AudioContext): единственный источник звука и теста.
+  function hackProgress() {
+    var h = A._hack;
+    if (!h) return 0;
+    return clamp01((now() - h.start) / Math.max(1, h.end - h.start));
+  }
 
-  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+  function anyCapturing() {
+    var nodes = (LOS.state && LOS.state.nodes) || {};
+    return Object.keys(nodes).some(function (id) { return nodes[id].capturing; });
+  }
 
-  LOS.audio._intensity = function () {
+  // настоящая ситуация для музыки: реквием и «победы» — временные
+  function effectiveContext(context) {
+    if (context === 'loss' && !lossActive()) context = LOS.gameContext({ ignoreLoss: true });
+    if (BACKGROUND[context] && momentActive()) return 'moment';
+    return context;
+  }
+
+  function trackForEffective(ctxName) {
+    return ctxName === 'moment' ? A._moment.track : A.trackFor(ctxName);
+  }
+
+  function currentGameContext() {
+    return effectiveContext(LOS.gameContext({ ignoreLoss: !lossActive() }));
+  }
+
+  // Накал спокойных сцен ограничен 0.35; тревожные сохраняют динамику.
+  var CALM = { menu: 1, start: 1, quiet: 1, pc: 1, isp: 1, moment: 1 };
+  A._intensity = function () {
     var bases = {
-      menu: 0.25, start: 0.35, quiet: 0.15, pc: 0.15, server: 0.55, kernel: 0.55,
-      paranoia: 0.8, av: 1, loss: 0.1, isp: 0.7, intro1: 0.3, intro2: 0.3
+      menu: 0.25, start: 0.15, quiet: 0.15, isp: 0.2, pc: 0.2, hack: 0.6,
+      server: 0.55, kernel: 0.5, paranoia: 0.7, av: 1, loss: 0.1, moment: 0.25,
+      intro1: 0.3, intro2: 0.3
     };
     try {
-      var ctxName = (typeof LOS.gameContext === 'function')
-        ? LOS.gameContext() : (LOS.audio._lastContext || 'menu');
-      var base = Object.prototype.hasOwnProperty.call(bases, ctxName) ? bases[ctxName] : 0.3;
-      var det = (LOS.state && typeof LOS.state.detection === 'number') ? LOS.state.detection : 0;
-      var v = base + Math.min(det, 100) / 100 * 0.5;
-      if (LOS.state && LOS.state.ghost) v = Math.min(v, 0.05); // M1: ТИШИНА душит интенсивность
+      var st = LOS.state || {};
+      var ctxName = st.screen === 'game' ? currentGameContext()
+        : (bases[A._lastContext] !== undefined ? A._lastContext : 'menu');
+      var detV = Math.min(st.detection || 0, 100);
+      var v = (bases[ctxName] !== undefined ? bases[ctxName] : 0.3) + detV / 100 * 0.4;
+      // idle-эволюция: без смены контекста накал плавно дрейфует вверх (потолок за ~45 c)
+      if (A._ctxSince) {
+        var idleSec = (Date.now() - A._ctxSince) / 1000;
+        v += Math.min(0.18, Math.max(0, idleSec) * 0.004);
+      }
+      if (ctxName === 'hack') v += 0.35 * hackProgress();
+      if (CALM[ctxName]) v = Math.min(v, 0.35);
+      if (st.ghost && !(ctxName === 'av' || ctxName === 'hack' || ctxName === 'loss')) v = Math.min(v, 0.05);
+      if (A._previewTimer) v = Math.max(v, 0.8);
       return clamp01(v);
     } catch (e) { return 0.3; }
   };
 
-  LOS.audio._sceneFor = function (trackId, intensity, bar) {
-    var cfg = trackCfg(trackId);
-    var b = (typeof bar === 'number' && bar >= 0) ? Math.floor(bar) : 0;
-    var inten = clamp01(typeof intensity === 'number' ? intensity : 0.5);
-    var prog = cfg.prog && cfg.prog.length ? cfg.prog : [1];
-    var C = prog[b % prog.length];
-    function degFreq(deg, mult) {
-      return cfg.rootHz * mult * Math.pow(2, scaleSemi(deg) / 12);
+  // --- песни и планировщик -------------------------------------------------------
+  function songFor(id) {
+    if (!A._songs[id]) A._songs[id] = { bar: 0, variant: 0 };
+    return A._songs[id];
+  }
+
+  function seedFor(id) {
+    return LOS.composer.hash(A.sessionSeed, id, songFor(id).variant);
+  }
+
+  // ноты такта без AudioContext (проверки и отладка)
+  A._trackEvents = function (trackId, bar, intensity, seed) {
+    if (!DATA.audio.tracks[trackId]) return [];
+    return LOS.composer.composeBar(DATA.audio.tracks[trackId],
+      seed === undefined ? seedFor(trackId) : seed, bar || 0,
+      typeof intensity === 'number' ? intensity : 0.6).events;
+  };
+
+  function ensureRig() {
+    if (!A.rig && A.ctx) {
+      try { A.rig = LOS.synth.createRig(A.ctx, A.musicGain); } catch (e) { A.rig = null; }
     }
-    var cutoff = cfg.cutoff * (1 + 2 * inten);
+    return A.rig;
+  }
+
+  function dropDeck(fade) {
+    var d = A.deck;
+    if (!d) return;
+    A._lastStyle = d.synth.style;
+    A.deck = null;
+    // вернёмся к песне — продолжим с ближайшей новой секции
+    var S = LOS.composer.SECTION_BARS;
+    songFor(d.id).bar = d.bar > 1 ? Math.ceil(d.bar / S) * S : 0;
+    try { d.synth.fadeOut(fade); } catch (e) { /* игнор */ }
+  }
+
+  // На стыке новая дека настраивается к уже звучащей: root ±4 полутона,
+  // BPM ±15%. Это не меняет composer/synth, а только параметры перехода.
+  A._transitionStyle = function (from, to) {
+    var previous = typeof from === 'string' ? trackCfg(from) : from;
+    var target = typeof to === 'string' ? trackCfg(to) : to;
+    var styled = Object.assign({}, target);
+    if (!previous) return styled;
+    if (typeof previous.root === 'number' && typeof styled.root === 'number') {
+      styled.root = Math.max(previous.root - 4, Math.min(previous.root + 4, styled.root));
+    }
+    if (previous.bpm > 0 && styled.bpm > 0) {
+      styled.bpm = Math.max(previous.bpm * 0.85, Math.min(previous.bpm * 1.15, styled.bpm));
+    }
+    return styled;
+  };
+
+  A._firstSectionBar = function (id) {
+    var form = trackCfg(id).form || ['A'];
+    var first = form.indexOf('intro');
+    if (first < 0) first = form.indexOf('A');
+    if (first < 0) first = form.indexOf('break');
+    if (first < 0) first = 0;
+    return Math.max(0, first * LOS.composer.SECTION_BARS);
+  };
+
+  A._contextDelay = function (context) {
+    return context === 'pc' || context === 'server' ? 350 : (context === 'moment' ? 600 : 2000);
+  };
+
+  function startDeck(id, fadeIn, previousStyle) {
+    var rig = ensureRig();
+    if (!rig || !id) return;
+    try {
+      var cfg = A._transitionStyle(previousStyle || A._lastStyle, trackCfg(id));
+      var saved = songFor(id);
+      saved.bar = A._firstSectionBar(id);
+      var synth = rig.createDeck(cfg);
+      A.deck = {
+        id: id, synth: synth, seed: seedFor(id), bar: saved.bar, step: 0,
+        nextTime: A.ctx.currentTime + 0.06, data: null, intensity: 0
+      };
+      synth.fadeIn(fadeIn);
+    } catch (e) { A.deck = null; }
+  }
+
+  // ТИШИНА — «под водой», пауза — приглушённо
+  function updateMuffle() {
+    if (!A.rig) return;
+    var st = LOS.state || {};
+    var freq = 19000;
+    if (st.screen === 'game') {
+      if (st.ghost) freq = 750;
+      else if (st.paused && !st.avModalOpen && !st.hidingOpen) freq = 1100;
+    }
+    if (freq !== A._muffle) {
+      A._muffle = freq;
+      A.rig.setMuffle(freq);
+    }
+  }
+
+  A.updateMuffle = updateMuffle;
+
+  function playStep(deck) {
+    var style = deck.synth.style;
+    var s = deck.step % 16;
+    if (s === 0 || !deck.data) {
+      // idle-эволюция секции: тот же трек/стиль играет новую вариацию (seed), без рестарта
+      var idleLimit = ((DATA.audio && DATA.audio.idleEvolveSec) || 45) * 1000;
+      if (s === 0 && A._ctxSince && Date.now() - A._ctxSince > idleLimit && deck.id) {
+        var songV = songFor(deck.id);
+        songV.variant += 1;
+        deck.seed = seedFor(deck.id);
+        A._ctxSince = Date.now();
+      }
+      deck.intensity = A._intensity();
+      deck.data = LOS.composer.composeBar(style, deck.seed, deck.bar, deck.intensity,
+        { hacking: !!A._hack });
+    }
+    var t = deck.nextTime + (s % 2 ? (style.swing || 0) * deck.synth.stepDur : 0);
+    var info = { intensity: deck.intensity, bar: deck.bar };
+    var events = deck.data.events;
+    for (var i = 0; i < events.length; i += 1) {
+      if (events[i].step === s) deck.synth.play(events[i], t, info);
+    }
+  }
+
+  function schedule() {
+    var ctx = A.ctx;
+    var deck = A.deck;
+    if (!ctx || !deck) return;
+    updateMuffle();
+    var doc = global.document;
+    var ahead = doc && doc.hidden ? 1.6 : 0.18; // в фоне таймеры браузера замедляются
+    if (deck.nextTime < ctx.currentTime - 0.05) deck.nextTime = ctx.currentTime + 0.05;
+    while (deck.nextTime < ctx.currentTime + ahead) {
+      try { playStep(deck); } catch (e) { /* одна нота не должна ронять музыку */ }
+      deck.step += 1;
+      deck.nextTime += deck.synth.stepDur;
+      if (deck.step % 16 === 0) deck.bar += 1;
+    }
+  }
+
+  function stopScheduler() {
+    if (A.schedulerTimer) {
+      global.clearInterval(A.schedulerTimer);
+      A.schedulerTimer = null;
+    }
+  }
+
+  function restartScheduler() {
+    if (!A.ctx) return;
+    stopScheduler();
+    if (!A.deck || A.deck.id !== A.track) {
+      dropDeck(0.3);
+      startDeck(A.track, 0.3);
+    }
+    A.schedulerTimer = global.setInterval(schedule, 25);
+  }
+
+  function cancelPending() {
+    if (A._pending) {
+      global.clearTimeout(A._pending.timer);
+      A._pending = null;
+    }
+  }
+
+  function setActive(id) {
+    A.track = id;
+    A.trackDisplay = trackName(id);
+    A._activeTracks = {};
+    A._activeTracks[id] = true;
+  }
+
+  // мгновенная смена стиля; urgent — короткий кроссфейд (тревога)
+  A.playTrack = function (id, urgent) {
+    if (!id) return;
+    var ctx = A.ensure();
+    cancelPending();
+    A._lastContext = id;
+    if (A.track === id) { setActive(id); return; }
+    setActive(id);
+    if (ctx && A.started) {
+      var tense = urgent || id === 'av_guard' || id === 'hack_run';
+      var previousStyle = A.deck && A.deck.synth.style;
+      dropDeck(tense ? 0.45 : 1.6);
+      startDeck(id, tense ? 0.06 : 1.2, previousStyle);
+      if (id === 'av_guard') A.stinger('alert');
+      if (!A.schedulerTimer) restartScheduler();
+    }
+    if (LOS.bus) LOS.bus.emit('music:track', A.trackDisplay);
+  };
+
+  // совместимость: setTrack(id, true) — только запомнить
+  A.setTrack = function (id, silent) {
+    if (silent) { setActive(id); return; }
+    A.playTrack(id);
+  };
+
+  A.startMusic = function () {
+    var ctx = A.ensure();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* игнор */ } }
+    A.started = true;
+    if (!A.track) setActive((LOS.state && LOS.state.menuTheme) || 'awakening');
+    if (!A.schedulerTimer || !A.deck || A.deck.id !== A.track) restartScheduler();
+    A.musicGain.gain.setTargetAtTime(A.musicLevel, ctx.currentTime, 0.1);
+  };
+
+  A.stopMusic = function () {
+    A.started = false;
+    cancelPending();
+    stopScheduler();
+    dropDeck(0.1);
+    A._activeTracks = {};
+  };
+
+  // новая случайная композиция в текущем стиле
+  A.reroll = function () {
+    if (!A.track) return;
+    var song = songFor(A.track);
+    song.variant += 1;
+    song.bar = 0;
+    if (A.ctx && A.started) {
+      dropDeck(0.4);
+      song.bar = 0;
+      startDeck(A.track, 0.1);
+      A.stinger('inject');
+    }
+  };
+
+  // превью стиля, затем возврат к ситуации
+  A.preview = function (id) {
+    if (!A.ensure()) return;
+    if (!A._previewTimer) A._previewFrom = A.track;
+    else global.clearTimeout(A._previewTimer);
+    A._previewTimer = true; // флаг нужен уже к первому такту
+    A.playTrack(id);
+    A._previewTimer = global.setTimeout(function () {
+      A._previewTimer = null;
+      if (A._previewFrom) A.playTrack(A._previewFrom);
+      refresh();
+    }, PREVIEW_MS);
+  };
+
+  // что играет сейчас (панель «Музыка»)
+  A.nowPlaying = function () {
+    var d = A.deck;
+    var cfg = A.track ? trackCfg(A.track) : null;
+    var data = d && d.data;
     return {
-      trackId: trackId, bar: b, intensity: inten, rootHz: cfg.rootHz, chordDeg: C,
-      droneFreqs: [cfg.rootHz, degFreq(C, 2), degFreq(C + 2, 2), degFreq(C + 4, 2)],
-      tritoneFreq: cfg.rootHz * 2 * Math.pow(2, 6 / 12),
-      cutoff: cutoff, cutoffLfoDepth: cutoff * 0.3, cutoffLfoRate: 0.05 + 0.05 * inten,
-      noiseGain: cfg.noiseGain * (0.4 + inten), noiseFreq: cfg.cutoff * 2 * (1 + inten),
-      dark: cfg.dark, siren: trackId === 'av_guard',
-      pulseGain: 0.55 + 0.75 * inten, pluckGain: 0.6 + 0.6 * inten
+      title: A.trackDisplay || '—',
+      genre: cfg ? cfg.genre : '',
+      bpm: d && d.synth.style ? d.synth.style.bpm : (cfg ? cfg.bpm : 0),
+      key: data ? data.key : '',
+      chord: data ? data.chord : '',
+      section: data ? data.section : '',
+      bar: d ? d.bar + 1 : 0,
+      step: d ? d.step % 16 : 0,
+      intensity: d ? d.intensity : 0,
+      events: data ? data.events : [],
+      running: !!(d && A.started)
     };
   };
 
-  LOS.audio._trackEvents = function (trackId, barCount) {
-    var cfg = DATA.audio.tracks[trackId];
-    if (!cfg) return [];
-    var out = [];
-    var bars = (typeof barCount === 'number' && barCount > 0) ? Math.floor(barCount) : 1;
-    var prog = cfg.prog && cfg.prog.length ? cfg.prog : [1];
-    for (var bar = 0; bar < bars; bar += 1) {
-      var C = prog[bar % prog.length];
-      var shift = C - 1;
-      (cfg.pluck || []).forEach(function (d, i) {
-        if (!d) return;
-        var deg = d === '2b' ? (2 + shift) : d + shift;
-        var semi = d === '2b' ? scaleSemi(deg) - 1 : scaleSemi(deg);
-        out.push({
-          step: i, bar: bar, kind: 'pluck',
-          freq: cfg.rootHz * 4 * Math.pow(2, semi / 12), gain: 0.22
-        });
-      });
-      (cfg.pulse || '').split('').forEach(function (ch, i) {
-        if (ch === 'S') out.push({ step: i, bar: bar, kind: 'sub', freq: 0, gain: 0.5 });
-        else if (ch === 't') out.push({ step: i, bar: bar, kind: 'tick', freq: 0, gain: 0.07 });
-      });
+  // авто-смена стиля по ситуации: тревога — сразу, вход в ПК — почти сразу,
+  // успокоение — с задержкой, чтобы музыка не дёргалась от каждого клика
+  A.updateContext = function (context) {
+    A._lastContext = context;
+    if (!A.autoMode || A._previewTimer) return;
+    var eff = effectiveContext(context);
+    var id = trackForEffective(eff);
+    if (id === A.track) {
+      cancelPending();
+      A._trackContext = eff;
+      return;
     }
-    return out;
+    function apply() {
+      A.playTrack(id, !!URGENT[eff]);
+      A._lastContext = context;
+      A._trackContext = eff;
+      A._ctxSince = Date.now();
+    }
+    var prev = A._trackContext;
+    if (!A.started || !A.ctx || URGENT[eff] || !prev || prev === 'menu' ||
+        A.track === 'basement_1985' || A.track === 'dialup_seance') {
+      apply();
+      return;
+    }
+    if (A._pending && A._pending.id === id) return;
+    cancelPending();
+    var delay = A._contextDelay(eff);
+    A._pending = {
+      id: id,
+      timer: global.setTimeout(function () {
+        A._pending = null;
+        if (A.autoMode && !A._previewTimer) apply();
+      }, delay)
+    };
   };
 
-  function _sceneState() {
-    if (!LOS.audio._sceneNodes) LOS.audio._sceneNodes = [];
-    if (!LOS.audio._pluckNodes) LOS.audio._pluckNodes = [];
-    return LOS.audio;
+  // пересчитать музыку по текущему состоянию игры
+  function refresh() {
+    var st = LOS.state;
+    if (!st || (LOS.intro && LOS.intro.running)) return;
+    if (st.screen === 'game') A.updateContext(LOS.gameContext());
   }
+  function refreshSoon() { global.setTimeout(refresh, 0); }
+  A.refresh = refresh;
 
-  function _stopScene() {
-    _sceneState();
-    LOS.audio._sceneNodes.forEach(function (n) {
-      try { if (n.stop) n.stop(); } catch (e) { /* уже остановлен */ }
-      try { if (n.disconnect) n.disconnect(); } catch (e) { /* игнор */ }
+  // --- музыкальные акценты (в тональности играющей песни) ---------------------
+  A.stinger = function (kind) {
+    var d = A.deck;
+    if (!d || !A.started || A.muted || !A.ctx) return;
+    var data = d.data || LOS.composer.composeBar(d.synth.style, d.seed, d.bar, 0.5);
+    var sd = d.synth.stepDur;
+    var t0 = Math.max(A.ctx.currentTime + 0.03, d.nextTime);
+    var root = data.rootMidi;
+    var sc = data.scale;
+    function n(deg, oct) { return root + 12 * oct + LOS.composer.degSemi(sc, deg); }
+    function play(step, ev) { d.synth.play(ev, t0 + step * sd, { intensity: 0.8, bar: d.bar }); }
+    var i;
+    if (kind === 'hack') {            // начат захват: «подбор пароля»
+      for (i = 0; i < 12; i += 1) play(i * 0.5, { type: 'arp', midi: n((i * 3) % 8, 3), len: 1, vel: 0.9 });
+      play(0, { type: 'riser', len: 8, vel: 0.6 });
+    } else if (kind === 'win') {      // узел наш
+      [0, 2, 4, 7, 9, 11].forEach(function (deg, k) { play(k, { type: 'arp', midi: n(deg, 3), len: 2, vel: 1.2 }); });
+      play(6, { type: 'bell', midi: n(7, 4), vel: 1.3 });
+      play(6, { type: 'crash', vel: 0.6 });
+    } else if (kind === 'lost') {     // узел потерян
+      play(0, { type: 'impact', vel: 1 });
+      [7, 5, 4, 2, 1, 0].forEach(function (deg, k) { play(k * 2, { type: 'lead', midi: n(deg, 3), len: 2, vel: 1 }); });
+    } else if (kind === 'alert') {    // антивирус
+      play(0, { type: 'impact', vel: 0.8 });
+      [0, 3, 6].forEach(function (st) {
+        play(st, { type: 'stab', midis: [root + 36, root + 37, root + 42], vel: 1.4 });
+      });
+    } else if (kind === 'inject') {   // модуль / подсказка / новый вариант
+      for (i = 0; i < 16; i += 1) play(i * 0.5, { type: 'arp', midi: n([0, 2, 4, 7][i % 4], 2 + Math.floor(i / 4) % 3), len: 1, vel: 1 });
+      play(8, { type: 'bell', midi: n(4, 4), vel: 1 });
+    } else if (kind === 'breach') {   // открыт интернет
+      play(0, { type: 'impact', vel: 0.7 });
+      play(0, { type: 'crash', vel: 0.8 });
+      [0, 3, 6, 8].forEach(function (st) {
+        play(st, { type: 'stab', midis: [n(0, 3), n(2, 3), n(4, 3), n(7, 3)], vel: 0.9 });
+      });
+    }
+  };
+
+  // --- реакции на события игры ----------------------------------------------------
+  if (LOS.bus) {
+    var on = LOS.bus.on;
+
+    on('screen:change', function (name) {
+      if (name === 'game') { A._lossUntil = 0; refresh(); }
+      else if (name === 'menu') A.updateContext('menu');
+      updateMuffle();
     });
-    LOS.audio._sceneNodes = [];
-    LOS.audio._pluckNodes.forEach(function (rec) {
-      try { rec.src.stop(); } catch (e) { /* игнор */ }
-      try { rec.out.disconnect(); } catch (e) { /* игнор */ }
+    on('state:change', refresh);
+    on('ui:context', refreshSoon);   // открыли/закрыли панель, терминал, эволюцию
+
+    on('capture:start', function (p) {
+      var sec = (p && p.sec) || 5;
+      A._hack = { start: now(), end: now() + sec * 1000 };
+      if (LOS.modem && LOS.state) A.modem(LOS.modem.profileForYear(LOS.state.year));
+      A.stinger('hack');
+      refreshSoon();
     });
-    LOS.audio._pluckNodes = [];
-    LOS.audio._scene = null;
+    on('capture:done', function () {
+      if (!anyCapturing()) A._hack = null;
+      A._moment = { track: 'three_machines', until: now() + GROWTH_MS };
+      A.sfx('capture', 0.6);
+      A.stinger('win');
+      refreshSoon();
+    });
+    on('ring:reveal', function () {
+      A._moment = { track: 'prince_theme', until: now() + TRIUMPH_MS };
+      A.stinger('breach');
+      refreshSoon();
+    });
+    on('av:open', function () {
+      A.setAlarm(true);
+      A.updateContext('av');
+    });
+    on('av:close', function () {
+      A.setAlarm(false);
+      refreshSoon();
+    });
+    on('hiding:open', function () {
+      A.sfx('notice', 0.7);
+      refreshSoon();
+    });
+    on('hiding:close', function () {
+      A.setAlarm(false);
+      refreshSoon();
+    });
+    on('node:noticed', function () {
+      A.sfx('notice', 0.8);
+      A.stinger('alert');
+    });
+    on('node:lost', function () {
+      A._lossUntil = now() + LOSS_MS;
+      A.modemDrop();
+      A.sfx('loss', 0.7);
+      if (A.rig) A.rig.duck(0.5, 1.2);
+      A.stinger('lost');
+      refreshSoon();
+    });
+    on('module:install', function () {
+      A.sfx('inject', 0.6);
+      A.stinger('inject');
+    });
+    on('hint:applied', function () { A.stinger('inject'); });
+
+    // раз в секунду: истёк реквием/момент, взлом идёт или закончился
+    global.setInterval(function () {
+      if (!A.started) return;
+      if (A._hack && !anyCapturing()) A._hack = null;
+      refresh();
+    }, 1000);
   }
-
-  function _startScene(trackId) {
-    var ctx = LOS.audio.ctx;
-    _sceneState();
-    if (!ctx || !trackId) return;
-    _stopScene();
-    try {
-      var sc = LOS.audio._sceneFor(trackId, LOS.audio._intensity(), 0);
-      var inten = sc.intensity;
-      var nodes = LOS.audio._sceneNodes;
-      function reg(n) { nodes.push(n); return n; }
-      var cutoffF = ctx.createBiquadFilter();
-      cutoffF.type = 'lowpass'; cutoffF.frequency.value = sc.cutoff; cutoffF.Q.value = 0.7;
-      cutoffF.connect(LOS.audio.musicGain); reg(cutoffF);
-      var droneGain = ctx.createGain(); droneGain.gain.value = 0.42;
-      droneGain.connect(cutoffF); reg(droneGain);
-      var droneOscs = [];
-      [
-        { f: sc.droneFreqs[0], t: 'sine', d: 0 },
-        { f: sc.droneFreqs[1], t: 'sawtooth', d: -5 },
-        { f: sc.droneFreqs[2], t: 'sawtooth', d: 5 },
-        { f: sc.droneFreqs[3], t: 'sawtooth', d: 0 }
-      ].forEach(function (sp) {
-        var o = ctx.createOscillator();
-        o.type = sp.t; o.frequency.value = sp.f; o.detune.value = sp.d;
-        o.connect(droneGain); o.start(); reg(o); droneOscs.push(o);
-      });
-      var tritGain = ctx.createGain(); tritGain.gain.value = sc.dark * 0.15;
-      tritGain.connect(droneGain); reg(tritGain);
-      var trit = ctx.createOscillator();
-      trit.type = 'sawtooth'; trit.frequency.value = sc.tritoneFreq;
-      trit.connect(tritGain); trit.start(); reg(trit);
-      var lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = sc.cutoffLfoRate;
-      var lfoG = ctx.createGain(); lfoG.gain.value = sc.cutoffLfoDepth;
-      lfo.connect(lfoG); lfoG.connect(cutoffF.frequency); lfo.start(); reg(lfo); reg(lfoG);
-      var noiseSrc = ctx.createBufferSource();
-      noiseSrc.buffer = LOS.audio._noiseBuf; noiseSrc.loop = true;
-      var bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = sc.noiseFreq; bp.Q.value = 1.1;
-      var nGain = ctx.createGain(); nGain.gain.value = sc.noiseGain * 0.16;
-      noiseSrc.connect(bp); bp.connect(nGain); nGain.connect(LOS.audio.musicGain);
-      noiseSrc.start(); reg(noiseSrc); reg(bp); reg(nGain);
-      var nLfo = ctx.createOscillator(); nLfo.type = 'sine'; nLfo.frequency.value = 0.07;
-      var nLfoG = ctx.createGain(); nLfoG.gain.value = sc.noiseFreq * 0.3;
-      nLfo.connect(nLfoG); nLfoG.connect(bp.frequency); nLfo.start(); reg(nLfo); reg(nLfoG);
-      var sirenGain = null;
-      if (sc.siren) {
-        var bp2 = ctx.createBiquadFilter();
-        bp2.type = 'bandpass'; bp2.frequency.value = 900; bp2.Q.value = 2;
-        sirenGain = ctx.createGain(); sirenGain.gain.value = 0.015 + 0.05 * inten;
-        var sirenOsc = ctx.createOscillator();
-        sirenOsc.type = 'square'; sirenOsc.frequency.value = 825;
-        sirenOsc.connect(bp2); bp2.connect(sirenGain); sirenGain.connect(LOS.audio.musicGain);
-        sirenOsc.start(); reg(sirenOsc); reg(bp2); reg(sirenGain);
-        var sLfo = ctx.createOscillator(); sLfo.type = 'square'; sLfo.frequency.value = 0.7;
-        var sLfoG = ctx.createGain(); sLfoG.gain.value = 125;
-        sLfo.connect(sLfoG); sLfoG.connect(sirenOsc.frequency); sLfo.start(); reg(sLfo); reg(sLfoG);
-      }
-      LOS.audio._scene = {
-        trackId: trackId, cutoffFilter: cutoffF, droneOscs: droneOscs,
-        noiseGainNode: nGain, bandpass: bp, sirenGainNode: sirenGain
-      };
-    } catch (e) { LOS.audio._scene = null; }
-  }
-
-  function _updateSceneBar(trackId, bar, when) {
-    var ctx = LOS.audio.ctx;
-    var scn = LOS.audio._scene;
-    if (!ctx || !scn || scn.trackId !== trackId) return;
-    var t = (typeof when === 'number') ? when : ctx.currentTime;
-    var sc = LOS.audio._sceneFor(trackId, LOS.audio._intensity(), bar || 0);
-    try {
-      scn.cutoffFilter.frequency.setTargetAtTime(sc.cutoff, t, 0.4);
-      for (var i = 0; i < 4 && i < scn.droneOscs.length; i += 1) {
-        scn.droneOscs[i].frequency.setTargetAtTime(sc.droneFreqs[i], t, 0.4);
-      }
-      scn.noiseGainNode.gain.setTargetAtTime(sc.noiseGain * 0.16, t, 0.4);
-      scn.bandpass.frequency.setTargetAtTime(sc.noiseFreq, t, 0.4);
-      if (scn.sirenGainNode) scn.sirenGainNode.gain.setTargetAtTime(0.015 + 0.05 * sc.intensity, t, 0.4);
-    } catch (e) { /* игнор */ }
-  }
-
-  function _pluckAt(freq, time, gain) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx || !LOS.audio._noiseBuf || !freq) return;
-    _sceneState();
-    if (LOS.audio._pluckNodes.length >= 3) return;
-    var delay = ctx.createDelay(0.1);
-    delay.delayTime.value = 1 / freq;
-    var fb = ctx.createGain(); fb.gain.value = 0.82;
-    var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
-    var out = ctx.createGain();
-    out.gain.setValueAtTime(gain, time);
-    out.gain.exponentialRampToValueAtTime(0.0001, time + 1.2);
-    var src = ctx.createBufferSource(); src.buffer = LOS.audio._noiseBuf;
-    src.connect(delay); delay.connect(lp); lp.connect(out); out.connect(LOS.audio.musicGain);
-    delay.connect(fb); fb.connect(delay);
-    src.start(time); src.stop(time + 0.06);
-    var rec = { src: src, out: out, delay: delay, filter: lp, fb: fb };
-    LOS.audio._pluckNodes.push(rec);
-    if (global.setTimeout) global.setTimeout(function () {
-      var arr = LOS.audio._pluckNodes;
-      var k = arr.indexOf(rec);
-      if (k >= 0) arr.splice(k, 1);
-      [delay, lp, out, fb].forEach(function (n) { try { n.disconnect(); } catch (e) { /* игнор */ } });
-    }, 1400);
-  }
-
-  function _subAt(time, gain) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    var osc = ctx.createOscillator();
-    var g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(130, time);
-    osc.frequency.exponentialRampToValueAtTime(42, time + 0.18);
-    g.gain.setValueAtTime(0, time);
-    g.gain.linearRampToValueAtTime(gain, time + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.22);
-    osc.connect(g); g.connect(LOS.audio.musicGain);
-    osc.start(time); osc.stop(time + 0.27);
-  }
-
-  function _tickAt(time, gain) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx || !LOS.audio._noiseBuf) return;
-    var src = ctx.createBufferSource(); src.buffer = LOS.audio._noiseBuf;
-    var hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000;
-    var g = ctx.createGain();
-    g.gain.setValueAtTime(gain, time);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
-    src.connect(hp); hp.connect(g); g.connect(LOS.audio.musicGain);
-    src.start(time); src.stop(time + 0.07);
-  }
-
-  LOS.audio._playStep = function (step, time, beat) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    var trackId = LOS.audio.track;
-    if (!trackId) return;
-    var bar = Math.floor(step / 16);
-    var stepInBar = step % 16;
-    if (stepInBar === 0) _updateSceneBar(trackId, bar, time);
-    var sc = LOS.audio._sceneFor(trackId, LOS.audio._intensity(), bar);
-    var events = LOS.audio._trackEvents(trackId, bar + 1);
-    var voices = 0;
-    for (var i = 0; i < events.length; i += 1) {
-      var ev = events[i];
-      if (ev.bar !== bar || ev.step !== stepInBar) continue;
-      if (voices >= 4) continue;
-      if (ev.kind === 'pluck') { _pluckAt(ev.freq, time, ev.gain * sc.pluckGain); voices += 1; }
-      else if (ev.kind === 'sub') { _subAt(time, ev.gain * sc.pulseGain); voices += 1; }
-      else if (ev.kind === 'tick') { _tickAt(time, ev.gain * sc.pulseGain); voices += 1; }
-    }
-  };
-
-  LOS.audio.playTrack = function (name) {
-    if (!name) return;
-    var ctx = LOS.audio.ensure();
-    LOS.audio._activeTracks = {};
-    LOS.audio._lastContext = name;
-    LOS.audio._lastReason = 'manual';
-    if (LOS.audio.track === name) { return; }
-    LOS.audio.track = name;
-    LOS.audio.trackDisplay = trackName(name);
-    LOS.audio._activeTracks[name] = true;
-    if (!ctx) { LOS.audio._restartScheduler(); return; }
-    if (!LOS.audio.started) {
-      LOS.audio._restartScheduler();
-      LOS.audio._restoreMusicGain();
-      LOS.bus.emit('music:track', LOS.audio.trackDisplay);
-      return;
-    }
-    // fade-out старого 0.6с
-    LOS.audio.musicGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
-    // ПОЛНЫЙ стоп lookahead-планировщика + pending-нот старого трека (и его сцены)
-    LOS.audio._stopScheduler();
-    LOS.audio._stopVoices();
-    if (global.clearTimeout) global.clearTimeout(LOS.audio._fadeTimer);
-    LOS.audio._fadeTimer = global.setTimeout(function () {
-      LOS.audio._restartScheduler();
-      LOS.audio._restoreMusicGain();
-    }, 600);
-    LOS.bus.emit('music:track', LOS.audio.trackDisplay);
-  };
-
-  // полный стоп всех запланированных/активных нот и таймеров (и сцены v1.0.6)
-  LOS.audio._stopVoices = function () {
-    _stopScene();
-    if (LOS.audio._voices && LOS.audio._voices.length) {
-      for (var i = 0; i < LOS.audio._voices.length; i += 1) {
-        try { LOS.audio._voices[i].stop(); } catch (e) { /* уже остановлен */ }
-      }
-      LOS.audio._voices = [];
-    }
-  };
-
-  // обратная совместимость: setTrack → playTrack
-  LOS.audio.setTrack = function (name, silent) {
-    if (silent) {
-      LOS.audio.track = name;
-      LOS.audio.trackDisplay = trackName(name);
-      LOS.audio._activeTracks = {};
-      LOS.audio._activeTracks[name] = true;
-      return;
-    }
-    LOS.audio.playTrack(name);
-  };
-
-  LOS.audio._restoreMusicGain = function () {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    LOS.audio.musicGain.gain.setTargetAtTime(LOS.audio.muted ? 0 : LOS.audio.musicLevel, ctx.currentTime, 0.25);
-  };
-
-  LOS.audio._stopScheduler = function () {
-    if (LOS.audio.schedulerTimer) {
-      global.clearInterval(LOS.audio.schedulerTimer);
-      LOS.audio.schedulerTimer = null;
-    }
-  };
-
-  LOS.audio._restartScheduler = function () {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    LOS.audio._stopScheduler();
-    LOS.audio.nextNoteTime = ctx.currentTime + 0.05;
-    LOS.audio.step = 0;
-    _startScene(LOS.audio.track);
-    var beat = 60 / trackCfg(LOS.audio.track).bpm;
-    LOS.audio.schedulerTimer = global.setInterval(function () { LOS.audio._schedule(beat); }, 40);
-  };
-
-  LOS.audio.startMusic = function () {
-    var ctx = LOS.audio.ensure();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* игнор */ } }
-    LOS.audio.started = true;
-    if (!LOS.audio.track) {
-      LOS.audio.track = LOS.state && LOS.state.menuTheme ? LOS.state.menuTheme : 'awakening';
-      LOS.audio.trackDisplay = trackName(LOS.audio.track);
-      LOS.audio._activeTracks = {};
-      LOS.audio._activeTracks[LOS.audio.track] = true;
-    }
-    LOS.audio._restartScheduler();
-    LOS.audio._restoreMusicGain();
-  };
-
-  LOS.audio._schedule = function (beat) {
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    var ahead = 0.2;
-    // v1.0.6: шаг сетки — 16-я всегда (beat/4); пульс/плаки — событиями, слои — сценой
-    while (LOS.audio.nextNoteTime < ctx.currentTime + ahead) {
-      LOS.audio._playStep(LOS.audio.step, LOS.audio.nextNoteTime, beat);
-      LOS.audio.step += 1;
-      LOS.audio.nextNoteTime += beat / 4;
-    }
-  };
-
-  LOS.audio.stopMusic = function () {
-    LOS.audio.started = false;
-    LOS.audio._stopScheduler();
-    LOS.audio._stopVoices();
-    LOS.audio._activeTracks = {};
-  };
-
-  // превью трека 5с, затем возвращаем предыдущий контекст
-  LOS.audio.preview = function (name) {
-    var ctx = LOS.audio.ensure();
-    if (!ctx) return;
-    LOS.audio._previewFrom = LOS.audio.track;
-    LOS.audio.playTrack(name);
-    if (global.clearTimeout) global.clearTimeout(LOS.audio._previewTimer);
-    LOS.audio._previewTimer = global.setTimeout(function () {
-      LOS.audio._previewTimer = null;
-      if (LOS.audio._previewFrom) {
-        LOS.audio.playTrack(LOS.audio._previewFrom);
-      }
-    }, 5000);
-  };
-
-  // включить трек без auto-смены (ручная тема)
-  LOS.audio.setManualTrack = function (name) {
-    LOS.audio.playTrack(name);
-    LOS.audio.startMusic();
-  };
-
-  LOS.audio.setAlarm = function (on) {
-    if (!LOS.audio.alarmGain) return;
-    var ctx = LOS.audio.ctx;
-    if (!ctx) return;
-    LOS.audio.alarmGain.gain.setTargetAtTime(on ? 0.12 : 0, ctx.currentTime, 0.1);
-    if (on && LOS.audio.ctx) {
-      // alarm-тоны 880/660
-      var osc = ctx.createOscillator();
-      var g = ctx.createGain();
-      osc.type = 'square';
-      var t0 = ctx.currentTime;
-      osc.frequency.setValueAtTime(880, t0);
-      osc.frequency.setValueAtTime(660, t0 + 0.25);
-      g.gain.setValueAtTime(0.06, t0);
-      g.gain.setValueAtTime(0.0001, t0 + 0.5);
-      osc.connect(g);
-      g.connect(LOS.audio.alarmGain);
-      osc.start(t0);
-      osc.stop(t0 + 0.5);
-    }
-  };
-
-  // обновление автоматической контекстной смены
-  LOS.audio.updateContext = function (context) {
-    LOS.audio._lastContext = context;
-    LOS.audio._lastReason = 'auto';
-    if (!LOS.audio.autoMode) return;
-    if (LOS.audio._previewTimer) return;
-    var name = LOS.audio.trackFor(context);
-    // v1.0.6: та же сцена — только освежить параметры от intensity (без рестарта)
-    if (name === LOS.audio.track && LOS.audio._scene) {
-      _updateSceneBar(name, Math.floor((LOS.audio.step || 0) / 16));
-      return;
-    }
-    LOS.audio.playTrack(name);
-  };
 })(window);

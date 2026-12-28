@@ -9,7 +9,7 @@
  *   шаг4 «Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)» — печатается В консоли ПОСЛЕ строки CONNECT;
  *   шаг5 CRT-выключение очищает слой консоли;
  *   шаг6 счётчик 1985→1995 на чистом экране.
- * «Пропустить ⏭» и Esc — с любого шага → брифинг → игра.
+ * «Пропустить ⏭» и Esc — с любого шага сразу завершают интро и вызывают onDone.
  * «Анимации: ВЫКЛ» → текст выводится сразу, без typewriter/глитчей/счётчика.
  */
 (function (global) {
@@ -326,28 +326,12 @@
   LOS.intro.skip = function () {
     if (!LOS.intro.running) return;
     if (LOS.intro.machine) LOS.intro.machine.skipAll();
-    LOS.intro.finish();
-    showBriefing();
+    LOS.intro.finish(); // onDone сразу переводит в игру
   };
 
+  // Совместимость со старым вызовом: сразу выполняем переход, без плашки.
   LOS.intro.showBriefing = function (onEnter) {
-    if (!LOS.intro.overlay) return;
-    var overlay = LOS.intro.overlay;
-    overlay.classList.add('is-on');
-    overlay.classList.add('is-briefing');
-    overlay.innerHTML = [
-      '<div class="briefing-card">',
-      '  <div class="briefing-card__title">' + DATA.ui.menu.title + '</div>',
-      '  <div class="briefing-card__text">' + DATA.intro.briefing.text + '</div>',
-      '  <button type="button" id="briefing-enter">' + DATA.ui.intro.briefingEnter + '</button>',
-      '</div>'
-    ].join('');
-    var btn = overlay.querySelector('#briefing-enter');
-    btn.addEventListener('click', function () {
-      overlay.classList.remove('is-on', 'is-briefing');
-      overlay.innerHTML = '';
-      if (onEnter) onEnter();
-    });
+    if (onEnter) onEnter();
   };
 
   LOS.intro.destroy = function () {

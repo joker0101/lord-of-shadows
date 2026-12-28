@@ -189,11 +189,6 @@
 
   Scene.prototype.getNode = function (id) { return this.nodeIndex[id]; };
 
-  Scene.prototype.setVisible = function (id, visible) {
-    var n = this.nodeIndex[id];
-    if (n) n.visible = !!visible;
-  };
-
   // количество видимых (не скрытых) узлов в сцене
   Scene.prototype.visibleNodes = function () {
     var c = 0;
@@ -303,7 +298,7 @@
         }
       } else {
         // свободный / захватываемый / isp — прежний контур-корпус
-        var colorKey = n.capturing ? 'capturing' : 'free';
+        var colorKey = n.capturing ? 'capturing' : (n.lost ? 'lost' : 'free');
         if (n.kind === 'isp' && !n.owned) colorKey = 'isp';
         if (n.kind === 'ring') colorKey = n.owned ? 'owned' : 'ring';
         var c = PALETTE[colorKey];
@@ -770,7 +765,7 @@
         ctx.fillRect(p[0] - 6, p[1] - 6, 12, 12);
         ctx.strokeRect(p[0] - 6, p[1] - 6, 12, 12);
       } else {
-        ctx.strokeStyle = node.capturing ? '#ffb020' : '#5c6f6a';
+        ctx.strokeStyle = node.capturing ? '#ffb020' : (node.lost ? '#ff4d5e' : '#5c6f6a');
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(p[0], p[1], 6, 0, Math.PI * 2);

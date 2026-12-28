@@ -99,7 +99,7 @@ function makeEl(tag) {
     },
     querySelectorAll(sel) {
       const out = [];
-      collectBySel(this, sel, out);
+      collectBySel(this, sel, (el) => out.push(el));
       return out;
     },
     get innerHTML() { return this._html || ''; },
@@ -354,6 +354,8 @@ const FILES = [
   'js/terminal.js',
   'js/av.js',
   'js/audio/modem.js',
+  'js/audio/composer.js',
+  'js/audio/synth.js',
   'js/audio.js',
   'js/ui.js',
   'js/main.js'
@@ -376,18 +378,21 @@ for (const f of FILES) {
 
 const LOS = sandbox.LOS;
 const DATA = sandbox.LOS_DATA;
+// Вне сценариев с принудительным броском случайность детерминирована:
+// новые случайные offline/notice не должны менять ожидания остальных проверок.
+Math.random = () => 0.999999;
 
 console.log('\n== Данные (gamedata.js) ==');
-check('11 узлов в топологии', DATA.topology.nodes.length === 11, String(DATA.topology.nodes.length));
-check('13 связей', DATA.topology.links.length === 13, String(DATA.topology.links.length));
+check('16 узлов в топологии (11 базовых + 5 по календарю 1996–1999)', DATA.topology.nodes.length === 16, String(DATA.topology.nodes.length));
+check('22 связи (13 базовых + 9 растущей сети)', DATA.topology.links.length === 22, String(DATA.topology.links.length));
 const pcs = DATA.topology.nodes.filter((n) => n.kind === 'pc');
-check('3 домашних ПК, все owned', pcs.length === 3 && pcs.every((n) => n.owned));
+check('3 домашних ПК owned из 7 pc-узлов (новые — по календарю)', pcs.length === 7 && pcs.filter((n) => n.owned).length === 3 && ['PC-01','PC-02','PC-03'].every((id) => pcs.find((n) => n.id === id).owned));
 const isp = DATA.topology.nodes.find((n) => n.id === 'ISP-1');
 check('ISP-1 свободен, power 250, defense 5', isp && !isp.owned && isp.power === 250 && isp.defense === 5);
 const ring = DATA.topology.nodes.filter((n) => n.kind === 'ring');
 check('6 узлов кольца скрыто', ring.length === 6 && ring.every((n) => n.hidden));
 check('связь PC-01–SW-LAN (LAN-группа)', DATA.topology.links.some((l) => l.a === 'PC-01' && l.b === 'SW-LAN'));
-check('3 аплинка на ISP-1', DATA.topology.links.filter((l) => l.b === 'ISP-1').length === 3);
+check('5 аплинков на ISP-1 (базовые 3 + OFF-1 и CAFE-1 с 1997)', DATA.topology.links.filter((l) => l.b === 'ISP-1').length === 5);
 check('worm.c содержит payload_init', DATA.intro.wormCode.some((l) => l.indexOf('payload_init("PRINCE_OF_DARKNESS")') >= 0));
 check('worm.c содержит dialup_connect', DATA.intro.wormCode.some((l) => l.indexOf('dialup_connect("8-495-555-0195")') >= 0));
 check('worm.c содержит строку-комментарий', DATA.intro.wormCode.some((l) => l.includes('я уже мёртв. или гений.')));
@@ -403,7 +408,7 @@ check('3 действия AV с контрами', Object.keys(DATA.av.actions).
 
 console.log('\n== Движок LOS3D (scene.js) ==');
 LOS.buildWorld();
-check('world: 11 узлов в состоянии', Object.keys(LOS.state.nodes).length === 11);
+check('world: 16 узлов в состоянии', Object.keys(LOS.state.nodes).length === 16);
 const scene = new LOS.Scene();
 const cam = new LOS.Camera();
 cam.update(16 / 9);
@@ -419,10 +424,10 @@ Object.keys(LOS.state.nodes).forEach((id) => {
 LOS.state.links.forEach((l) => scene.addLink(scene.getNode(l.a), scene.getNode(l.b), l.trunk));
 scene.initParticles();
 scene.initPackets();
-check('сцена: 11 узлов', scene.nodes.length === 11);
-check('сцена: 13 связей', scene.links.length === 13);
+check('сцена: 16 узлов', scene.nodes.length === 16);
+check('сцена: 22 связи', scene.links.length === 22);
 check('сцена: частицы инициированы', scene.particles.length > 0);
-check('сцена: пакеты по ссылкам', scene.packets.length === 13 * DATA.engine.geometry.packetPerLink);
+check('сцена: пакеты по ссылкам', scene.packets.length === 22 * DATA.engine.geometry.packetPerLink);
 
 const viewOn = scene.buildView(cam, 1.0, true, null);
 check('view (анимации ВКЛ): quads > 0', viewOn.quadCount > 0, String(viewOn.quadCount));
@@ -513,6 +518,7 @@ check('av.log: вектор «эксплойт» разблокирован', LO
 // ISP-1 → AV-конфликт
 let avOpened = false;
 LOS.bus.on('av:open', () => { avOpened = true; });
+Object.assign(LOS.state.modules, { mod_spread_01: true, mod_thread_02: true }); // уровень взлома 3
 LOS.tryCaptureNode('ISP-1');
 check('клик на ISP-1 открывает AV-конфликт', avOpened === true);
 
@@ -531,7 +537,7 @@ check('захват: таймер установлен', LOS.state.nodes['PC-04'
 LOS.state.nodes['PC-04'].captureEnd = 0;
 LOS.tickCaptures();
 check('захват: узел захвачен', LOS.state.nodes['PC-04'].owned === true);
-check('захват: доход += 1 CPU', LOS.state.cpu === 150 + DATA.balance.avRewardCpu + 1);
+check('захват: доход узла кольца с убывающей отдачей', LOS.state.cpu === 150 + DATA.balance.avRewardCpu + LOS.nodeIncome(LOS.state.nodes['PC-04']), String(LOS.state.cpu));
 
 // захваченный ПК должен быть виден в scene (visible=true) и рисоваться в buildView
 const pc04 = LOS.state.nodes['PC-04'];
@@ -580,9 +586,9 @@ console.log('\n== Механики v1.0.6 (M1 ghost / M2 mark) ==');
   LOS.state.paused = false;
   check('M1/M2: дефолты ghost=false, markedId=null', LOS.state.ghost === false && LOS.state.markedId === null);
 
-  Object.values(LOS.state.nodes).forEach((n) => { if (n.owned) { n.drain = 50; n.quiet = 0; } });
+  Object.values(LOS.state.nodes).forEach((n) => { if (n.owned) { n.drain = 30; n.quiet = 0; } });
   const incFull = expIncome();
-  check('M1: базовый доход > 0 (drain 50)', incFull > 0, String(incFull));
+  check('M1: базовый доход > 0 (drain 30)', incFull > 0, String(incFull));
 
   // обычный тик: полный доход, детекция растёт
   let cpu0 = LOS.state.cpu;
@@ -606,36 +612,41 @@ console.log('\n== Механики v1.0.6 (M1 ghost / M2 mark) ==');
   check('M1: ghost — notice не бросается', notices === 0, String(notices));
   LOS.state.ghost = false;
 
-  // M2: метка +3 CPU/нед
+  // M2 -> v1.1.5: майнер v2 — свой % на каждом ПК, доход от мощности, обслуживание вычитается
+  const minerNet = (id, pct) => LOS.minerYield(id, pct) - LOS.minerUpkeep(LOS.minerYield(id, pct));
   cpu0 = LOS.state.cpu;
-  LOS.state.markedId = 'PC-01';
+  LOS.setMiner('PC-01', 100);
+  LOS.state.detection = 0; LOS.state.paused = false; // без случайного «заметил»
   LOS.tickWeek();
-  check('M2: метка — доход +3 CPU', LOS.state.cpu - cpu0 === incFull + 3, (LOS.state.cpu - cpu0) + '/' + (incFull + 3));
+  check('M2(v1.1.5): майнер v2 — доход по мощности и % минус обслуживание', LOS.state.cpu - cpu0 === incFull + minerNet('PC-01', 100), (LOS.state.cpu - cpu0) + '/' + (incFull + minerNet('PC-01', 100)));
 
-  // M2: перенос метки — по-прежнему одна, +3
+  // второй майнер на другом ПК независим: оба платят одновременно
   cpu0 = LOS.state.cpu;
-  LOS.state.markedId = 'PC-02';
+  LOS.setMiner('PC-02', 100);
+  LOS.state.detection = 0; LOS.state.paused = false; // без случайного «заметил»
   LOS.tickWeek();
-  check('M2: перенос метки — по-прежнему +3, одна метка', LOS.state.cpu - cpu0 === incFull + 3 && LOS.state.markedId === 'PC-02');
+  check('M2(v1.1.5): майнеры на двух ПК платят одновременно', LOS.state.cpu - cpu0 === incFull + minerNet('PC-01', 100) + minerNet('PC-02', 100) && LOS.state.miners['PC-01'] === 100 && LOS.state.miners['PC-02'] === 100);
 
-  // M2: потеря меченого узла сбрасывает метку на тике
+  // потеря узла с майнером: его запись снята на тике, остальные продолжают платить
   LOS.state.nodes['PC-02'].lost = true;
   const incAfterLoss = expIncome();
   cpu0 = LOS.state.cpu;
+  LOS.state.detection = 0; LOS.state.paused = false; // без случайного «заметил»
   LOS.tickWeek();
-  check('M2: метка сброшена при потере узла, без +3', LOS.state.markedId === null && LOS.state.cpu - cpu0 === incAfterLoss);
+  check('M2(v1.1.5): потеря узла снимает его майнер, второй платит', LOS.state.miners['PC-02'] === undefined && LOS.state.cpu - cpu0 === incAfterLoss + minerNet('PC-01', 100));
   LOS.state.nodes['PC-02'].lost = false;
+  LOS.setMiner('PC-02', 0);
 
-  // сейв пишет поля; старый сейв без полей -> дефолты
+  // сейв пишет поля; старый сейв без полей -> дефолты; markedId без miners мигрирует на defaultPct
   LOS.state.ghost = true;
-  LOS.state.markedId = 'PC-03';
+  LOS.setMiner('PC-01', 0); LOS.setMiner('PC-03', 45);
   LOS.save();
   const rawG = JSON.parse(storage['lord_of_shadows_save_v6']);
-  check('M1/M2: сейв пишет ghost/markedId', rawG.ghost === true && rawG.markedId === 'PC-03');
-  delete rawG.ghost; delete rawG.markedId;
+  check('M1/M2: сейв пишет ghost/markedId/miners', rawG.ghost === true && rawG.miners && rawG.miners['PC-03'] === 45 && rawG.markedId === 'PC-03');
+  delete rawG.ghost; delete rawG.miners;
   storage['lord_of_shadows_save_v6'] = JSON.stringify(rawG);
   check('M1/M2: старый сейв без полей читается', LOS.load() === true);
-  check('M1/M2: старый сейв -> ghost=false, markedId=null', LOS.state.ghost === false && LOS.state.markedId === null);
+  check('M1/M2->v1.1.5: старый сейв -> ghost=false, markedId мигрировал в miners@defaultPct', LOS.state.ghost === false && LOS.state.miners['PC-03'] === DATA.balance.miner.defaultPct);
 
   // вернуть состояние как было до блока (для UI-секции ниже)
   storage['lord_of_shadows_save_v6'] = JSON.stringify(raw);
@@ -670,7 +681,6 @@ LOS.ui.bindResize();
 // эмулируем: выбираем бэкенд и инициализируем
 check('бэкенд: без navigator.gpu → webgl2', LOS.pickBackend('auto') === 'webgl2');
 check('бэкенд: принудительный webgl2', LOS.pickBackend('webgl2') === 'webgl2');
-check('бэкенд: label fallback', LOS.backendLabel('webgl2') === 'Рендер: WebGL2 (fallback)');
 
 const renderer = LOS.GLBackend.create(canvas);
 renderer.init().then((r) => {
@@ -759,8 +769,13 @@ function finish() {
   if (isp) {
     const ispPr = LOS.projectToScreen2D(isp.x, isp.y, isp.z, LOS.ui.camera, W, H);
     if (ispPr) {
+      LOS.state.avModalOpen = false;
+      LOS.state.modules = { mod_spread_01: true, mod_thread_02: true }; // уровень взлома 3
       clickAt(ispPr[0], ispPr[1]);
-      check('A: клик по ISP-1 → av:open эмитирован (гейт снят)', avOpened);
+      check('A: клик по ISP-1 → дозвон до сервера', LOS.ui._dialing === true);
+      LOS.ui._dialing = false;
+      LOS.tryCaptureNode('ISP-1');
+      check('A: ISP-1 → av:open эмитирован (гейт снят)', avOpened);
     } else {
       check('A: проекция ISP-1', false);
     }
@@ -797,7 +812,8 @@ function finish() {
   check('дренаж: income(power50,drain10) = 5', LOS.nodeIncome(sw) === 5);
   const ispN = LOS.state.nodes['ISP-1'];
   ispN.owned = true; ispN.drain = 10;
-  check('дренаж: isp income(power250,drain10) = 25', LOS.nodeIncome(ispN) === 25);
+  check('дренаж: isp income с убывающей отдачей lateIncomeScale',
+    LOS.nodeIncome(ispN) === Math.round(250 * 0.1 * DATA.balance.lateIncomeScale), String(LOS.nodeIncome(ispN)));
   ispN.owned = false;
   // шанс заметности
   pc.drain = 10; pc.defense = 1;
@@ -813,10 +829,11 @@ function finish() {
   // эволюция-модули
   check('эволюция: 12 модулей', DATA.evolution.modules.length === 12);
   check('эволюция: модуль thread locked (требует spread)', LOS.moduleReqMet(LOS.moduleById('mod_thread_02')) === false);
+  LOS.state.cpu = 5000;
   const before = LOS.state.cpu;
   const ok = LOS.buyModule('mod_spread_01');
   check('эволюция: модуль spread куплен', ok === true && LOS.state.modules['mod_spread_01'] === true);
-  check('эволюция: CPU −100', LOS.state.cpu === before - 100);
+  check('эволюция: CPU −цена модуля', LOS.state.cpu === before - LOS.moduleById('mod_spread_01').cost);
   check('эволюция: в ядро добавлен include', LOS.state.kernelSrc.some((l) => l.indexOf('#include <mod_spread_01.asm>') >= 0));
   check('эволюция: patch добавлен', LOS.state.kernelSrc.some((l) => l.indexOf('patch("mod_spread_01")') >= 0));
   // decode требует data≥3
@@ -831,7 +848,7 @@ function finish() {
   LOS.state.cpu = 100;
   const stealOk = LOS.stealFile('/docs/список_покупок.txt');
   check('воровство: файл украден (data+1..3)', stealOk === true && LOS.state.data >= 4);
-  check('воровство: CPU −10', LOS.state.cpu === 90);
+  check('воровство v1.1.1: CPU не списывается', LOS.state.cpu === 100);
   check('воровство: повторный ущерб нет', LOS.stealFile('/docs/список_покупок.txt') === false);
 
   // подсказки
@@ -863,21 +880,21 @@ function finish() {
   check('hiding: defense +2', LOS.state.nodes['PC-02'].defense === 3);
 
   // звук: 8-бит каналы и 10 треков
-  check('звук: каналы (2 pulse + tri + noise)', DATA.audio.channels.pulse1 && DATA.audio.channels.pulse2 && DATA.audio.channels.tri && DATA.audio.channels.noise);
-  check('звук: 10 треков в trackList', DATA.audio.trackList.length === 10);
+  check('звук: 12 стилей в trackList', DATA.audio.trackList.length === 12);
   var tids = DATA.audio.trackList.map(function (t) { return t.id; });
   var allTracks = tids.every(function (id) { return !!DATA.audio.tracks[id]; });
-  check('звук: все 10 треков определены в audio.tracks', allTracks);
-  check('звук: sfx notice/loss/win/inject/decode', !!(DATA.audio.sfx.notice && DATA.audio.sfx.loss && DATA.audio.sfx.win && DATA.audio.sfx.inject && DATA.audio.sfx.decode));
+  check('звук: все стили определены в audio.tracks', allTracks);
+  check('звук: sfx notice/loss/win/inject/decode', !!(DATA.audio.sfx.notice && DATA.audio.sfx.loss && DATA.audio.sfx.inject && DATA.audio.sfx.decode));
 
   // автосмена трека по приоритету
   check('звук: trackFor menu → awakening', LOS.audio.trackFor('menu') === 'awakening');
-  check('звук: trackFor start(01) → three_machines', LOS.audio.trackFor('start') === 'three_machines');
+  check('звук: trackFor start → фон', LOS.audio.trackFor('start') === 'quiet_drain');
+  check('звук: trackFor hack → hack_run', LOS.audio.trackFor('hack') === 'hack_run');
   check('звук: trackFor quiet → quiet_drain', LOS.audio.trackFor('quiet') === 'quiet_drain');
   check('звук: trackFor loss → loss', LOS.audio.trackFor('loss') === 'loss');
   check('звук: trackFor paranoia → paranoia', LOS.audio.trackFor('paranoia') === 'paranoia');
   check('звук: trackFor kernel → prince_kernel', LOS.audio.trackFor('kernel') === 'prince_kernel');
-  check('звук: trackFor isp → prince_theme', LOS.audio.trackFor('isp') === 'prince_theme');
+  check('звук: trackFor isp → фон', LOS.audio.trackFor('isp') === 'quiet_drain');
   check('звук: приоритет av > loss (в контексте)', LOS.gameContext !== undefined && LOS.audio.trackFor('av') === 'av_guard');
 
   // контекстная игра (gameContext)
@@ -897,8 +914,8 @@ function finish() {
   check('звук: gameContext ring → isp', LOS.gameContext() === 'isp');
   LOS.state.ringRevealed = false;
   // паранойя
-  LOS.state.detection = 40;
-  check('звук: gameContext detection ≥40 → paranoia', LOS.gameContext() === 'paranoia');
+  LOS.state.detection = 60;
+  check('звук: gameContext detection ≥55 → paranoia', LOS.gameContext() === 'paranoia');
   LOS.state.detection = 0;
   // AV-модалка
   LOS.state.avModalOpen = true;
@@ -922,8 +939,7 @@ function finish() {
     typeof LOS.modem.hashText('abc') === 'number');
 
   // музыкальный трек-лист (10 треков)
-  check('звук v1.0.3: 10 треков в trackList', DATA.audio.trackList.length === 10);
-  check('звук v1.0.3: все 10 треков в audio.tracks', tids.every(function (id) { return !!DATA.audio.tracks[id]; }));
+  check('звук v1.0.3: все стили в audio.tracks', tids.every(function (id) { return !!DATA.audio.tracks[id]; }));
 
   // MusicEngine: ровно ONE активный трек, быстрая смена без наслоений
   LOS.audio._activeTracks = {};
@@ -1045,35 +1061,41 @@ function finish() {
   check('настройки: значение сохраняется', LOS.settings.music === 42 &&
     JSON.parse(storage['lord_of_shadows_settings_v5']).music === 42);
 
-  // ============================ ЭТАП B: музыка по нотам ============================
-  // _trackEvents — чистая функция, без AudioContext
-  const B_IDS = ['basement_1985', 'dialup_seance', 'awakening', 'three_machines', 'quiet_drain',
-    'paranoia', 'av_guard', 'loss', 'prince_kernel', 'prince_theme'];
-  check('B: _trackEvents определён (без AudioContext)', typeof LOS.audio._trackEvents === 'function');
-
-  // v1.0.6: сцены-текстуры — pluck/sub/tick, без lead/chirp/барабанов B/B2/B3
-  const semiOf = (d) => {
-    const S = [0, 2, 3, 5, 7, 8, 10];
-    return S[(d - 1) % 7] + 12 * Math.floor((d - 1) / 7);
+  // ============================ SHADOWTRACKER: генеративная музыка ============================
+  // composer — чистая логика, без AudioContext
+  const B_IDS = DATA.audio.trackList.map((t) => t.id);
+  const KNOWN = ['kick', 'snare', 'clap', 'hat', 'ohat', 'tom', 'crash', 'bass', 'acid', 'pad',
+    'arp', 'lead', 'stab', 'bell', 'bleep', 'riser', 'impact', 'siren'];
+  const song = (id, seed, inten, bars) => {
+    let all = [];
+    for (let b = 0; b < bars; b += 1) all = all.concat(LOS.audio._trackEvents(id, b, inten, seed));
+    return all;
   };
-  const pluckSemis = (id) => LOS.audio._trackEvents(id, 1)
-    .filter((e) => e.kind === 'pluck')
-    .map((e) => Math.round(Math.log(e.freq / (DATA.audio.tracks[id].rootHz * 4)) / Math.log(2) * 12));
-  const awakeExp = [1, 3, 5, 3, 8, 7, 5, 3].map(semiOf);
-  check('v1.0.6: pluck awakening (меню) — разреженный мотив плаков',
-    JSON.stringify(pluckSemis('awakening')) === JSON.stringify(awakeExp),
-    JSON.stringify(pluckSemis('awakening')));
-
-  // pairwise: event-списки 1 такта всех 10 сцен попарно различны (45 сравнений)
-  const B_lists = B_IDS.map((id) => JSON.stringify(LOS.audio._trackEvents(id, 1)));
-  let bDiff = 0;
-  for (let bi = 0; bi < B_IDS.length; bi += 1) {
-    for (let bj = bi + 1; bj < B_IDS.length; bj += 1) {
-      if (B_lists[bi] !== B_lists[bj]) bDiff += 1;
-    }
-  }
-  check('B: pairwise-различие 10 треков (45 сравнений)', bDiff === 45,
-    bDiff + '/45 различий');
+  check('gen: детерминизм — одно зерно = одна песня',
+    B_IDS.every((id) => JSON.stringify(song(id, 7, 0.8, 16)) === JSON.stringify(song(id, 7, 0.8, 16))));
+  check('gen: новое зерно — новая композиция',
+    B_IDS.every((id) => JSON.stringify(song(id, 7, 0.8, 32)) !== JSON.stringify(song(id, 8, 0.8, 32))));
+  check('gen: все стили попарно различны',
+    new Set(B_IDS.map((id) => JSON.stringify(song(id, 7, 0.8, 16)))).size === B_IDS.length);
+  let genOk = true;
+  B_IDS.forEach((id) => {
+    [0, 0.05, 0.5, 1].forEach((inten) => {
+      song(id, 123, inten, 120).forEach((e) => {
+        const notes = e.midis || (e.midi === undefined ? [] : [e.midi]);
+        if (KNOWN.indexOf(e.type) < 0 || !(e.step >= 0 && e.step < 16) ||
+          !notes.every((n) => Number.isFinite(n) && n >= 20 && n <= 115)) genOk = false;
+      });
+    });
+  });
+  check('gen: 120 тактов каждого стиля — только известные инструменты и слышимые ноты', genOk);
+  const kinds = (id, inten) => new Set(song(id, 5, inten, 64).map((e) => e.type));
+  check('gen: накал добавляет слои (paranoia 0.1 → 1.0)', kinds('paranoia', 1).size > kinds('paranoia', 0.1).size);
+  check('gen: ТИШИНА (накал .05) — без барабанов в бою', !kinds('av_guard', -0).has('acid') && !kinds('paranoia', 0.05).has('kick'));
+  check('gen: сирена только у av_guard', B_IDS.every((id) => kinds(id, 0.8).has('siren') === (id === 'av_guard')));
+  check('gen: песня развивается (секции различаются)',
+    JSON.stringify(LOS.audio._trackEvents('awakening', 8, 0.8, 1)) !== JSON.stringify(LOS.audio._trackEvents('awakening', 40, 0.8, 1)));
+  const hackBar = LOS.composer.composeBar(DATA.audio.tracks.quiet_drain, 1, 8, 0.3, { hacking: true });
+  check('gen: захват узла добавляет «взломную» телеметрию', hackBar.events.filter((e) => e.type === 'bleep').length >= 2);
 
   // assert: ровно 1 активный трек не сломан
   LOS.audio._activeTracks = {};
@@ -1083,57 +1105,29 @@ function finish() {
   const active2 = Object.keys(LOS.audio._activeTracks).length;
   check('B: ровно 1 активный трек после смены', active1 === 1 && active2 === 1);
 
-  // v1.0.6 scenes: 02 шум без плаков, 07 сирена, 08 тишина без пульса, 10 плаки
-  const sc02 = LOS.audio._sceneFor('dialup_seance', 0.5);
-  check('v1.0.6: сцена 02 — шумная текстура без плаков и сирены',
-    sc02.siren === false && sc02.noiseGain > 0.7 &&
-    LOS.audio._trackEvents('dialup_seance', 1).every((e) => e.kind !== 'pluck'));
-  check('v1.0.6: сцена 07 av_guard — сирена включена',
-    LOS.audio._sceneFor('av_guard', 0.5).siren === true);
-  const e08 = LOS.audio._trackEvents('loss', 1);
-  check('v1.0.6: сцена 08 loss — без пульса, плаки на шагах 0/4/8/12',
-    e08.every((e) => e.kind === 'pluck') &&
-    JSON.stringify(e08.map((e) => e.step)) === JSON.stringify([0, 4, 8, 12]));
-  check('v1.0.6: сцена 10 prince_theme — 8 плаков за такт',
-    LOS.audio._trackEvents('prince_theme', 1).filter((e) => e.kind === 'pluck').length === 8);
-  check('v1.0.6: pluck paranoia (06) по таблице (2b=1)',
-    JSON.stringify(pluckSemis('paranoia')) === JSON.stringify([0, 1, 3, 1, 7]),
-    JSON.stringify(pluckSemis('paranoia')));
-  check('v1.0.6: pluck av_guard (07) по таблице',
-    JSON.stringify(pluckSemis('av_guard')) ===
-    JSON.stringify([1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 5, 8, 5, 3, 2].map(semiOf)),
-    JSON.stringify(pluckSemis('av_guard')));
-  check('v1.0.6: pluck loss (08) нисходящий по таблице',
-    JSON.stringify(pluckSemis('loss')) === JSON.stringify([8, 7, 6, 5].map(semiOf)),
-    JSON.stringify(pluckSemis('loss')));
-
-  // ============================ B2 (v1.0.6): генератор + контексты pc/server ============================
-  check('v1.0.6: события только pluck/sub/tick (нет lead/chirp/барабанов/pad)',
-    B_IDS.every((id) => LOS.audio._trackEvents(id, 1)
-      .every((e) => ['pluck', 'sub', 'tick'].includes(e.kind))));
-  const scList = B_IDS.map((id) => {
-    const sc = Object.assign({}, LOS.audio._sceneFor(id, 0.5));
-    delete sc.trackId;
-    return JSON.stringify(sc);
-  });
-  let scDiff = 0;
-  for (let si = 0; si < B_IDS.length; si += 1) {
-    for (let sj = si + 1; sj < B_IDS.length; sj += 1) {
-      if (scList[si] !== scList[sj]) scDiff += 1;
-    }
-  }
-  check('v1.0.6: _sceneFor попарно различны (45)', scDiff === 45, scDiff + '/45');
-  check('v1.0.6: сирена только у av_guard',
-    B_IDS.every((id) => LOS.audio._sceneFor(id, 0.5).siren === (id === 'av_guard')));
-  check('B2: trackFor pc→quiet_drain, server→prince_kernel',
-    LOS.audio.trackFor('pc') === 'quiet_drain' && LOS.audio.trackFor('server') === 'prince_kernel');
+  check('B2: trackFor pc→stealth, server→prince_kernel',
+    LOS.audio.trackFor('pc') === 'stealth' && LOS.audio.trackFor('server') === 'prince_kernel');
+  // «реквием» по потере — временный: gameContext умеет его игнорировать
+  LOS.state.avModalOpen = false; LOS.state.hidingOpen = false;
+  LOS.state.nodes['PC-01'].lost = true;
+  check('gen: gameContext loss / ignoreLoss', LOS.gameContext() === 'loss' && LOS.gameContext({ ignoreLoss: true }) !== 'loss');
+  LOS.state.nodes['PC-01'].lost = false;
+  // взлом: идёт захват — тревога, она важнее панели своего ПК
+  LOS.state.nodes['SW-LAN'].capturing = true;
+  check('gen: gameContext захват → hack', LOS.gameContext() === 'hack');
+  LOS.state.nodes['SW-LAN'].capturing = false;
+  // ТИШИНА остужает заметность
+  LOS.state.detection = 30; LOS.state.ghost = true;
+  LOS.tickWeek();
+  check('M1: ТИШИНА — заметность остывает', LOS.state.detection < 30, String(LOS.state.detection));
+  LOS.state.ghost = false; LOS.state.detection = 0;
   // intensity: монотонна по detection, ghost душит до <= .05
   LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
   LOS.state.ringRevealed = false; LOS.state.detection = 0; LOS.state.ghost = false;
   LOS.ui.selectedNodeId = null;
   if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
   Object.keys(LOS.state.nodes).forEach(function (id) {
-    LOS.state.nodes[id].drain = 0; LOS.state.nodes[id].lost = false;
+    LOS.state.nodes[id].drain = 0; LOS.state.nodes[id].lost = false; LOS.state.nodes[id].capturing = false;
   });
   const int0 = LOS.audio._intensity();
   LOS.state.detection = 40;
@@ -1158,14 +1152,17 @@ function finish() {
   LOS.ui.selectedNodeId = pcIdB2;
   LOS.ui.machinePanel.classList.add('is-open');
   check('B2: gameContext панель ПК → pc', LOS.gameContext() === 'pc');
-  LOS.state.detection = 40;
+  LOS.state.detection = 60;
   check('B2: paranoia перекрывает pc', LOS.gameContext() === 'paranoia');
   LOS.state.detection = 0;
   LOS.state.avModalOpen = true;
   check('B2: av перекрывает pc', LOS.gameContext() === 'av');
   LOS.state.avModalOpen = false;
   LOS.ui.selectedNodeId = 'ISP-1';
-  check('B2: gameContext панель сервера → server', LOS.gameContext() === 'server');
+  LOS.state.nodes['ISP-1'].owned = true;
+  check('B2: gameContext панель своего сервера → server', LOS.gameContext() === 'server');
+  LOS.state.nodes['ISP-1'].owned = false;
+  check('B2: чужой сервер без дозвона — не server', LOS.gameContext() !== 'server');
   LOS.ui.machinePanel.classList.remove('is-open');
   LOS.ui.selectedNodeId = null;
   const afterCloseCtx = LOS.gameContext();
@@ -1177,6 +1174,1026 @@ function finish() {
   const b2Active2 = Object.keys(LOS.audio._activeTracks).length;
   check('B2: ровно 1 активный трек при pc→av (без наложения)', b2Active1 === 1 && b2Active2 === 1);
   LOS.state.detection = 0; LOS.state.avModalOpen = false;
+
+  // ======================== v1.1.1: приёмочные проверки ========================
+  console.log('\n== v1.1.1: музыка, майнер, звук, интро, эволюция ==');
+  (function () {
+    const originalGameContext = LOS.gameContext;
+    const fresh = () => {
+      if (LOS.av && LOS.av.open) LOS.av.close(false);
+      if (LOS.terminal && LOS.terminal.modal) LOS.terminal.close();
+      LOS.newGame();
+      LOS.state.screen = 'game';
+      LOS.state.paused = false;
+      LOS.state.ghost = false;
+      LOS.state.markedId = null;
+      LOS.state.detection = 0;
+      LOS.state.cpu = 1000;
+      LOS.state.data = 0;
+      LOS.state.modules = {};
+      LOS.state.stealUsed = {};
+      LOS.state.nextCaptureInstant = false;
+      LOS.state.avModalOpen = false;
+      LOS.state.hidingOpen = false;
+      LOS.state.evolutionOpen = false;
+      LOS.state.avCooldown = 0;
+      LOS.state.ringRevealed = false;
+      LOS.ui.selectedNodeId = null;
+      LOS.ui._dialing = false;
+      LOS.ui._hidingWasPaused = null;
+      if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+      Object.keys(LOS.state.nodes).forEach((id) => {
+        const n = LOS.state.nodes[id];
+        n.drain = 0; n.quiet = 0; n.lost = false; n.capturing = false;
+        n.captureEnd = 0; n.captureDuration = 0;
+      });
+    };
+
+    // Блок 1: спокойные сцены не превышают cap даже при максимальной заметности.
+    const styleIds = DATA.audio.trackList.map((t) => t.id);
+    const calmStyles = ['awakening', 'quiet_drain', 'stealth'];
+    check('v1.1.1: темп спокойных стилей ≤110 BPM',
+      ['basement_1985', 'dialup_seance', 'awakening', 'quiet_drain', 'stealth', 'three_machines', 'prince_kernel', 'prince_theme']
+        .every((id) => DATA.audio.tracks[id].bpm <= 110));
+    check('v1.1.1: kick/snare спокойных стилей включаются не раньше 0.5',
+      calmStyles.every((id) => DATA.audio.tracks[id].layers.kick >= 0.5 && DATA.audio.tracks[id].layers.snare >= 0.5));
+    const oldPreview = LOS.audio._previewTimer, oldMoment = LOS.audio._moment, oldLoss = LOS.audio._lossUntil, oldHack = LOS.audio._hack;
+    LOS.audio._previewTimer = null; LOS.audio._moment = null; LOS.audio._lossUntil = 0; LOS.audio._hack = null;
+    ['menu', 'start', 'quiet', 'pc', 'isp'].forEach((context) => {
+      LOS.state.screen = context === 'menu' ? 'menu' : 'game';
+      LOS.state.detection = 100; LOS.state.ghost = false;
+      LOS.gameContext = () => context;
+      LOS.audio._lastContext = context;
+      check('v1.1.1: накал ' + context + ' ≤0.35', LOS.audio._intensity() <= 0.350001, String(LOS.audio._intensity()));
+    });
+    ['hack', 'paranoia', 'av'].forEach((context) => {
+      LOS.state.screen = 'game'; LOS.state.detection = 0; LOS.gameContext = () => context;
+      LOS.audio._lastContext = context;
+      check('v1.1.1: тревога ' + context + ' сохраняет накал', LOS.audio._intensity() > 0.35);
+    });
+    LOS.gameContext = originalGameContext;
+    LOS.audio._previewTimer = oldPreview; LOS.audio._moment = oldMoment; LOS.audio._lossUntil = oldLoss; LOS.audio._hack = oldHack;
+    check('v1.1.1: тональности стилей различаются не более чем на 4 полутона',
+      styleIds.every((a, i) => styleIds.slice(i + 1).every((b) => Math.abs(DATA.audio.tracks[a].root - DATA.audio.tracks[b].root) <= 4)));
+    [['awakening', 'hack_run'], ['stealth', 'av_guard'], ['quiet_drain', 'loss'], ['hack_run', 'three_machines']].forEach((pair) => {
+      const from = DATA.audio.tracks[pair[0]], to = DATA.audio.tracks[pair[1]];
+      const tuned = LOS.audio._transitionStyle(from, to);
+      check('v1.1.1: переход ' + pair[0] + '→' + pair[1] + ' выровнен',
+        Math.abs(tuned.root - from.root) <= 4 && tuned.bpm >= from.bpm * 0.85 - 0.001 && tuned.bpm <= from.bpm * 1.15 + 0.001);
+    });
+    check('v1.1.1: новая дека не начинает с drop', styleIds.every((id) =>
+      LOS.composer.composeBar(DATA.audio.tracks[id], 11, LOS.audio._firstSectionBar(id), 0.5).section !== 'drop'));
+    check('v1.1.1: задержки успокоения сохранены',
+      LOS.audio._contextDelay('pc') === 350 && LOS.audio._contextDelay('server') === 350 && LOS.audio._contextDelay('quiet') === 2000);
+
+    // Блок 2 (v1.1.5): майнер v2 платит по мощности/%, переживает сейв, снимается с машиной.
+    fresh();
+    LOS.setMiner('PC-01', 100);
+    const net100 = LOS.minerYield('PC-01', 100) - LOS.minerUpkeep(LOS.minerYield('PC-01', 100));
+    let cpuBefore = LOS.state.cpu;
+    LOS.tickWeek(); LOS.tickWeek();
+    check('v1.1.5: майнер v2 за 2 тика даёт ровно 2×(yield−обслуживание)', LOS.state.cpu - cpuBefore === 2 * net100, String(LOS.state.cpu - cpuBefore) + '/' + 2 * net100);
+    const minerLine = DATA.logMessages.minerTwo.replace('{node}', 'PC-01')
+      .replace('{n}', String(LOS.minerYield('PC-01', 100))).replace('{c}', String(LOS.minerUpkeep(LOS.minerYield('PC-01', 100))));
+    check('v1.1.5: каждое начисление майнера пишется в журнал (доход и обслуживание)',
+      LOS.log.filter((entry) => entry.text === minerLine).length >= 2);
+    LOS.save();
+    LOS.state.cpu = 0;
+    check('v1.1.5: сейв с майнером v2 загружается', LOS.load() === true && LOS.state.miners['PC-01'] === 100);
+    cpuBefore = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.5: загруженный майнер v2 продолжает платить', LOS.state.cpu - cpuBefore === net100);
+    LOS.hidingFail('PC-01');
+    check('v1.1.5: потеря машины снимает её майнер (markedId-зеркало пусто)', LOS.state.miners['PC-01'] === undefined && LOS.state.markedId === null);
+    cpuBefore = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.5: после потери майнер не начисляет CPU', LOS.state.cpu === cpuBefore);
+    fresh(); LOS.setMiner('PC-02', 100); LOS.state.nodes['PC-02'].hidden = true;
+    cpuBefore = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.5: скрытие машины снимает майнер без начисления', LOS.state.miners['PC-02'] === undefined && LOS.state.cpu === cpuBefore);
+    fresh();
+    Object.keys(LOS.state.nodes).forEach((id) => { if (LOS.state.nodes[id].owned) LOS.state.nodes[id].drain = 30; });
+    const fullIncome = Object.keys(LOS.state.nodes).reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0);
+    LOS.setMiner('PC-01', 100); LOS.state.ghost = true; cpuBefore = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.5: в ТИШИНЕ сначала ×0.5 по узлам, затем майнер v2 целиком',
+      LOS.state.cpu - cpuBefore === Math.floor(fullIncome * 0.5) + net100);
+
+    // Блок 3: все connect(...) работают на mock-AudioContext; server делает duck.
+    const oldEnsure = LOS.audio.ensure, oldCtx = LOS.audio.ctx, oldSfx = LOS.audio.sfxGain;
+    const oldRig = LOS.audio.rig, oldMuted = LOS.audio.muted, oldSfxCount = LOS.audio.sfxCount;
+    const oscillators = [], duckCalls = [];
+    function param(value) {
+      return { value: value || 0, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime(v) { this.value = v; },
+        exponentialRampToValueAtTime(v) { this.value = v; }, setTargetAtTime(v) { this.value = v; }, cancelScheduledValues() {} };
+    }
+    function audioNode() { return { connect() { return this; }, disconnect() {}, start() {}, stop() {} }; }
+    const fakeCtx = { currentTime: 2, sampleRate: 8000,
+      createGain() { const n = audioNode(); n.gain = param(1); return n; },
+      createOscillator() { const n = audioNode(); n.frequency = param(440); n.detune = param(0); oscillators.push(n); return n; },
+      createBufferSource() { return audioNode(); },
+      createBiquadFilter() { const n = audioNode(); n.frequency = param(1000); n.Q = param(1); return n; },
+      createBuffer(channels, length) { return { getChannelData() { return new Float32Array(length); } }; }
+    };
+    let connectOk = true; const signatures = [];
+    try {
+      LOS.audio.ensure = () => fakeCtx; LOS.audio.ctx = fakeCtx; LOS.audio.sfxGain = fakeCtx.createGain();
+      LOS.audio.rig = { duck(level, seconds) { duckCalls.push([level, seconds]); } };
+      LOS.audio.muted = false;
+      ['pc', 'terminal', 'server', 'disconnect'].forEach((kind) => {
+        const start = oscillators.length;
+        LOS.audio.connect(kind);
+        signatures.push(oscillators.slice(start).map((o) => o.type + ':' + o.frequency.value).join(','));
+      });
+    } catch (e) { connectOk = false; }
+    check('v1.1.1: connect pc/terminal/server/disconnect без исключений', connectOk);
+    check('v1.1.1: звуки подключения различимы', new Set(signatures).size === 4, signatures.join(' | '));
+    check('v1.1.1: server приглушает музыку через duck', duckCalls.length === 1 && duckCalls[0][0] < 1);
+    LOS.audio.ensure = oldEnsure; LOS.audio.ctx = oldCtx; LOS.audio.sfxGain = oldSfx;
+    LOS.audio.rig = oldRig; LOS.audio.muted = oldMuted; LOS.audio.sfxCount = oldSfxCount;
+
+    // Блок 4: финал и skip интро сразу вызывают onDone, без briefing-card.
+    const introHost = getEl('v111-intro'); introHost.innerHTML = '';
+    const oldAnims = LOS.settings.anims; LOS.settings.anims = true;
+    LOS.intro.mount(introHost);
+    let introDone = 0;
+    LOS.intro.start(() => { introDone += 1; }); LOS.intro.finish();
+    check('v1.1.1: обычный финал интро вызывает onDone', introDone === 1);
+    check('v1.1.1: после интро нет .briefing-card', !sandbox.document.querySelector('.briefing-card'));
+    let briefingCalls = 0; LOS.intro.showBriefing(() => { briefingCalls += 1; });
+    check('v1.1.1: showBriefing не создаёт промежуточную плашку', briefingCalls === 1 && !sandbox.document.querySelector('.briefing-card'));
+    LOS.intro.start(() => { introDone += 1; }); LOS.intro.skip();
+    check('v1.1.1: skip интро доходит до onDone', introDone === 2 && !LOS.intro.running);
+    LOS.intro.destroy(); LOS.settings.anims = oldAnims;
+
+    // Блок 5: все desc человеческие и реально попадают в панель эволюции.
+    fresh(); LOS.state.cpu = 10000; LOS.state.data = 3;
+    check('v1.1.1: у 12 модулей есть понятное desc', DATA.evolution.modules.length === 12 && DATA.evolution.modules.every((m) =>
+      typeof m.desc === 'string' && m.desc.length >= 25 && !/\/ур|detect/i.test(m.desc)));
+    check('v1.1.1: DATA ≥3 действительно требуется декодеру', LOS.moduleReqMet(LOS.moduleById('mod_decode_01')));
+    LOS.state.data = 0;
+    check('v1.1.1: декодер закрыт без DATA', !LOS.moduleReqMet(LOS.moduleById('mod_decode_01')));
+    LOS.state.data = 3;
+    const evoButton = LOS.ui.hudRefs.action_evolution;
+    if (evoButton) evoButton.dispatchEvent({ type: 'click' });
+    const evoHtml = LOS.ui.evolutionPanel ? LOS.ui.evolutionPanel.querySelector('#evo-body').innerHTML : '';
+    check('v1.1.1: панель эволюции показывает desc всех модулей',
+      DATA.evolution.modules.every((m) => evoHtml.indexOf(m.desc) >= 0));
+    check('v1.1.1: закрытые модули показывают «сначала: …»', evoHtml.indexOf('сначала:') >= 0);
+    if (LOS.ui.evolutionPanel) LOS.ui.evolutionPanel.classList.remove('is-open');
+    LOS.state.evolutionOpen = false;
+  })();
+
+  // ======================== v1.1.1: эффекты механик и анимации ========================
+  console.log('\n== v1.1.1: аудит механик и анимации ==');
+  (function () {
+    const fresh = () => {
+      if (LOS.av && LOS.av.open) LOS.av.close(false);
+      if (LOS.terminal && LOS.terminal.modal) LOS.terminal.close();
+      LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false; LOS.state.ghost = false;
+      LOS.state.markedId = null; LOS.state.detection = 0; LOS.state.cpu = 1000; LOS.state.data = 0;
+      LOS.state.modules = {}; LOS.state.stealUsed = {}; LOS.state.nextCaptureInstant = false;
+      LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
+      LOS.state.avCooldown = 0; LOS.state.ringRevealed = false; LOS.ui.selectedNodeId = null; LOS.ui._dialing = false;
+      if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+      Object.keys(LOS.state.nodes).forEach((id) => {
+        const n = LOS.state.nodes[id]; n.drain = 0; n.quiet = 0; n.lost = false; n.capturing = false;
+        n.captureEnd = 0; n.captureDuration = 0;
+      });
+    };
+    const exposeRing = (id) => {
+      const isp = LOS.state.nodes['ISP-1']; isp.owned = true; isp.hidden = false; isp.visible = true; isp.lost = false;
+      LOS.state.ringRevealed = true;
+      const n = LOS.state.nodes[id]; n.hidden = false; n.visible = true; n.owned = false; n.lost = false; n.capturing = false;
+      return n;
+    };
+
+    // Каждый модуль имеет измеримый эффект, а не только описание.
+    fresh();
+    LOS.state.modules.mod_thread_02 = true; // уровень взлома 2 для свитча
+    let target = LOS.state.nodes['SW-LAN']; target.owned = false; target.hidden = false; target.visible = true; target.defense = 1;
+    LOS.tryCaptureNode('SW-LAN'); const baseDuration = target.captureDuration;
+    target.capturing = false; target.captureEnd = 0; target.captureDuration = 0;
+    LOS.state.modules.mod_spread_01 = true; LOS.tryCaptureNode('SW-LAN');
+    check('audit: mod_spread_01 реально ускоряет захват на 15%', Math.abs(target.captureDuration - baseDuration * 0.85) < 0.001);
+
+    fresh(); LOS.state.modules.mod_thread_02 = true; LOS.state.modules.mod_spread_01 = true;
+    exposeRing('PC-04'); exposeRing('PC-07'); LOS.state.nodes['PC-07'].capturing = true;
+    check('audit: mod_thread_02 добавляет второй слот захвата', LOS.captureSlots() === 2 && LOS.canCapture('PC-04') === true);
+    LOS.state.modules.mod_thread_02 = false;
+    check('audit: без thread второй параллельный захват запрещён', LOS.captureSlots() === 1 && LOS.canCapture('PC-04') === false);
+
+    fresh(); target = LOS.state.nodes['SW-LAN']; target.owned = false; target.visible = true; target.hidden = false;
+    target.capturing = true; target.captureEnd = 0; target.captureDuration = 1000; LOS.state.detection = 10;
+    LOS.state.modules.mod_quiet_03 = true; LOS.tickCaptures();
+    check('audit: mod_quiet_03 снимает 1 заметности после захвата', target.owned === true && LOS.state.detection === 9);
+
+    fresh(); LOS.state.modules.mod_resist_04 = true; LOS.avFail(10, 0);
+    check('audit: mod_resist_04 уменьшает штраф заметности на 10%', LOS.state.detection === 9);
+
+    fresh(); LOS.state.modules.mod_decay_01 = true; LOS.state.detection = 10; LOS.tickWeek();
+    check('audit: mod_decay_01 даёт еженедельный спад 0.05', Math.abs(LOS.state.detection - 9.95) < 0.00001);
+
+    fresh(); target = LOS.state.nodes['PC-01']; target.drain = 50; LOS.state.modules.mod_false_02 = true;
+    const falseExpected = LOS.nodeNoticeChance(target) * 0.8; LOS.tickWeek();
+    check('audit: mod_false_02 уменьшает прирост заметности на 20%', Math.abs(LOS.state.detection - falseExpected) < 0.00001);
+
+    fresh(); target = LOS.state.nodes['PC-01']; target.drain = 50; LOS.state.modules.mod_crypt_03 = true;
+    const cryptExpected = LOS.nodeNoticeChance(target) * 0.9; LOS.tickWeek();
+    check('audit: mod_crypt_03 уменьшает прирост заметности на 10%', Math.abs(LOS.state.detection - cryptExpected) < 0.00001);
+
+    fresh(); target = LOS.state.nodes['PC-01']; target.drain = 50;
+    const baseNotice = LOS.nodeNoticeChance(target); LOS.state.modules.mod_sig_04 = true;
+    check('audit: mod_sig_04 уменьшает шанс заметности на 15%', Math.abs(LOS.nodeNoticeChance(target) - baseNotice * 0.85) < 0.00001);
+    target.drain = 0; LOS.state.detection = 10; LOS.tickWeek();
+    check('audit: mod_sig_04 добавляет спад 0.10 за неделю', Math.abs(LOS.state.detection - 9.9) < 0.00001);
+
+    fresh(); LOS.state.data = 3; LOS.state.modules.mod_decode_01 = true;
+    check('audit: mod_decode_01 открывает процедурное изображение', !!LOS.decodeImage(DATA.terminal.files['/pics/семья.bmp']));
+
+    fresh(); LOS.state.modules.mod_read_02 = true; LOS.state.stealUsed = { '/a': true, '/b': true };
+    LOS.av.chosen = ['poly', 'sig']; LOS.av.penalty = false;
+    check('audit: mod_read_02 добавляет +5% за файл к финальному броску',
+      LOS.avVectorChanceBonus() === 0.1 && Math.abs(LOS.avSuccessChance() - 0.725) < 0.00001);
+
+    fresh(); LOS.state.modules.mod_cheap_03 = true; LOS.av.openModal('ISP-1');
+    check('audit: mod_cheap_03 реально снижает цену вектора AV',
+      LOS.moduleMods().avCostMult === 0.9 && LOS.av.bodyEl.innerHTML.indexOf('36 CPU') >= 0);
+    LOS.av.close(false);
+
+    fresh(); LOS.state.modules.mod_window_04 = true;
+    check('audit: mod_window_04 добавляет 0.5 с окну ответа AV', LOS.avPatchWindow() === DATA.av.duel.markerSeconds * 1000 + 500);
+
+    // Длительности pc/switch/ring берутся из captureSec.
+    fresh(); target = LOS.state.nodes['PC-02']; target.owned = false; target.visible = true; target.hidden = false; target.defense = 1;
+    LOS.tryCaptureNode('PC-02');
+    check('audit: захват PC использует captureSec.pc', target.captureDuration === DATA.balance.captureSec.pc * 1000);
+    fresh(); LOS.state.modules.mod_thread_02 = true; target = LOS.state.nodes['SW-LAN']; target.owned = false; target.visible = true; target.hidden = false; target.defense = 1;
+    LOS.tryCaptureNode('SW-LAN');
+    check('audit: захват switch использует captureSec.switch', target.captureDuration === DATA.balance.captureSec.switch * 1000);
+    fresh(); LOS.state.modules.mod_thread_02 = true; target = exposeRing('PC-04'); target.defense = 1; LOS.tryCaptureNode('PC-04');
+    check('audit: захват ring использует captureSec.ring', target.captureDuration === DATA.balance.captureSec.ring * 1000);
+
+    // Прогресс захвата обновляется в DOM, а сцена получает волны/лучи и пакеты в buildView.
+    fresh(); LOS.state.modules.mod_spread_01 = true; target = exposeRing('PC-04'); LOS.bus.emit('network:change'); LOS.tryCaptureNode('PC-04');
+    const at = (sandbox.performance && sandbox.performance.now ? sandbox.performance.now() : Date.now());
+    target.captureStart = at - 100; target.captureDuration = 1000; target.captureEnd = at + 900;
+    LOS.ui._dialing = false; LOS.settings.anims = true; LOS.bus.emit('network:change');
+    LOS.ui.updateOperation(at + 10000);
+    const firstPercent = parseInt(LOS.ui.operationEl.querySelector('#operation-percent').textContent, 10);
+    target.captureStart = at - 900; target.captureEnd = at + 100;
+    LOS.ui.updateOperation(at + 10001);
+    const secondPercent = parseInt(LOS.ui.operationEl.querySelector('#operation-percent').textContent, 10);
+    check('v1.1.1: DOM-индикатор захвата виден и процент растёт',
+      !LOS.ui.operationEl.hidden && secondPercent > firstPercent, firstPercent + '→' + secondPercent);
+    const view = LOS.ui.scene.buildView(LOS.ui.camera, 1, true, null, { w: 1280, h: 720 }, null);
+    check('v1.1.1: во время capturing scene отдаёт узлы и пакеты в buildView',
+      view.nodesDrawn > 0 && view.pointCount > 0 && LOS.ui.scene.packets.length > 0);
+    check('v1.1.1: захват порождает видимые волны/лучи', LOS.ui.scene.waves.length + LOS.ui.scene.rays.length > 0);
+
+    // AV открывается на mock DOM, волна имеет анимацию, captureSec.isp задаёт deadline.
+    fresh(); const realST = sandbox.setTimeout; const delays = []; let avOk = true;
+    sandbox.setTimeout = (fn, ms) => { delays.push(ms); return 900000 + delays.length; };
+    try {
+      LOS.av.openModal('ISP-1'); LOS.av.chosen = ['poly', 'sig'];
+      LOS.av.bodyEl.querySelector('#av-start').dispatchEvent({ type: 'click' });
+    } catch (e) { avOk = false; }
+    check('v1.1.1: открытие и первая волна AV не падают на mock DOM', avOk && LOS.av.wave === 1);
+    check('v1.1.1: AV-волна имеет визуальный stage', !!LOS.av.bodyEl.querySelector('#av-stage'));
+    LOS.state.avHintShown = false;
+    check('v1.1.2: окно ответа дуэли = подлёт маркера и не короче 1.5 с', LOS.avPatchWindow() >= DATA.av.duel.minWindowMs && LOS.avPatchWindow() >= 1500);
+    sandbox.setTimeout = realST; LOS.av.close(false);
+
+    fresh(); LOS.state.avCooldown = 2;
+    check('audit: кулдаун AV реально закрывает сервер', LOS.tryCaptureNode('ISP-1') === false);
+
+    // Крестик hiding — провал, пауза снимается; успешный путь не ломается.
+    fresh(); LOS.hidingStart('PC-01');
+    check('audit: hiding открывается с авто-паузой', LOS.state.hidingOpen === true && LOS.state.paused === true);
+    LOS.ui.hidingAbort();
+    check('audit: выход из hiding без ответа считается провалом и снимает паузу',
+      LOS.state.nodes['PC-01'].lost === true && LOS.state.hidingOpen === false && LOS.state.paused === false);
+
+    // Положительный notice-ролл (не только запрет в ТИШИНЕ).
+    fresh(); let noticed = 0; const noticeHandler = () => { noticed += 1; };
+    const oldHidingStart = LOS.hidingStart, oldRandom = Math.random;
+    LOS.bus.on('node:noticed', noticeHandler); LOS.hidingStart = () => {}; Math.random = () => 0;
+    LOS.state.detection = 100; LOS.state.nodes['PC-01'].drain = 50; LOS.tickWeek();
+    check('audit: notice-ролл реально может заметить узел', noticed > 0);
+    Math.random = oldRandom; LOS.hidingStart = oldHidingStart; LOS.bus.off('node:noticed', noticeHandler);
+
+    // Реальный интервальный таймер недель: до срока тика нет, после срока — один тик.
+    fresh(); const realPerformance = sandbox.performance, realSI = sandbox.setInterval, realCI = sandbox.clearInterval;
+    let fakeNow = 100, tickCallback = null; const weekBefore = LOS.state.week;
+    sandbox.performance = { now: () => fakeNow };
+    sandbox.setInterval = (fn) => { tickCallback = fn; return 777; }; sandbox.clearInterval = () => {};
+    const weekMs = DATA.balance.tickMs / LOS.state.speed;
+    LOS.startTicks(); tickCallback(); fakeNow = 100 + weekMs / 2; tickCallback();
+    const noEarlyTick = LOS.state.week === weekBefore;
+    fakeNow = 100 + weekMs + 50; tickCallback();
+    check('audit: интервальный таймер не теряет недели и не тикует рано', noEarlyTick && LOS.state.week === weekBefore + 1);
+    LOS.stopTicks(); sandbox.performance = realPerformance; sandbox.setInterval = realSI; sandbox.clearInterval = realCI;
+
+    fresh(); const wasPaused = LOS.state.paused; const pauseResult = LOS.togglePause();
+    check('audit: пауза возвращает новое состояние', pauseResult === !wasPaused && LOS.state.paused === pauseResult);
+    LOS.togglePause(); LOS.setSpeed(4);
+    check('audit: скорости переключаются', LOS.state.speed === 4);
+    const f3Before = LOS.ui.overlayF3.classList.contains('is-on'); LOS.ui.toggleF3();
+    check('audit: F3-оверлей реально переключается', LOS.ui.overlayF3.classList.contains('is-on') !== f3Before);
+    LOS.ui.toggleF3();
+
+    // Ползунок дренажа меняет и доход, и живой риск в панели.
+    fresh(); LOS.ui.openMachinePanel('PC-01');
+    const slider = LOS.ui.machinePanel.querySelector('#machine-drain-slider');
+    const oldRisk = LOS.nodeNoticeChance(LOS.state.nodes['PC-01']); slider.value = '50'; slider.dispatchEvent({ type: 'input' });
+    check('audit: ползунок дренажа меняет риск в панели',
+      LOS.state.nodes['PC-01'].drain === 50 && LOS.nodeNoticeChance(LOS.state.nodes['PC-01']) > oldRisk &&
+      LOS.ui.machinePanel.querySelector('#machine-risk-val').textContent.indexOf('%') >= 0);
+
+    // Muffle ТИШИНЫ/паузы и превью/reroll остаются рабочими путями.
+    const oldRig = LOS.audio.rig; let muffleFreq = 0;
+    LOS.audio.rig = { setMuffle(freq) { muffleFreq = freq; } }; LOS.audio._muffle = 0;
+    LOS.state.screen = 'game'; LOS.state.ghost = true; LOS.state.paused = false; LOS.audio.updateMuffle();
+    const ghostMuffle = muffleFreq; LOS.state.ghost = false; LOS.state.paused = true; LOS.state.avModalOpen = false; LOS.state.hidingOpen = false;
+    LOS.audio._muffle = 0; LOS.audio.updateMuffle();
+    check('audit: ТИШИНА и пауза реально приглушают музыку', ghostMuffle === 750 && muffleFreq === 1100);
+    LOS.audio.rig = oldRig; LOS.state.paused = false;
+
+    const oldEnsure = LOS.audio.ensure, oldStarted = LOS.audio.started, oldTrack = LOS.audio.track;
+    LOS.audio.ensure = () => ({}); LOS.audio.started = false; LOS.audio.track = null; LOS.audio._previewTimer = null;
+    LOS.audio.preview('paranoia');
+    const previewOk = LOS.audio.track === 'paranoia' && !!LOS.audio._previewTimer;
+    if (LOS.audio._previewTimer) clearTimeout(LOS.audio._previewTimer);
+    LOS.audio._previewTimer = null; const oldVariant = (LOS.audio._songs.paranoia || { variant: 0 }).variant;
+    LOS.audio.reroll();
+    check('audit: превью и reroll музыки выполняются', previewOk && (LOS.audio._songs.paranoia.variant === oldVariant + 1));
+    check('audit: панель «Музыка» получает nowPlaying', typeof LOS.audio.nowPlaying().title === 'string');
+    LOS.audio.ensure = oldEnsure; LOS.audio.started = oldStarted; LOS.audio.track = oldTrack;
+  })();
+
+  // ======================== v1.1.2: экономика, защита устройств, самопатч ========================
+  console.log('\n== v1.1.2: экономика, защита устройств, самопатч ==');
+  (function () {
+    const fresh = () => {
+      if (LOS.av.open) LOS.av.close(false);
+      if (LOS.terminal.modal) LOS.terminal.close();
+      LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false; LOS.state.ghost = false;
+      LOS.state.markedId = null; LOS.state.detection = 0; LOS.state.cpu = 1000; LOS.state.data = 3;
+      LOS.state.modules = {}; LOS.state.stealUsed = {}; LOS.state.nextCaptureInstant = false;
+      LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
+      LOS.state.avCooldown = 0; LOS.state.ringRevealed = false; LOS.state.patchLoad = 0; LOS.state.avHintShown = false;
+      LOS.ui.selectedNodeId = null; LOS.ui._dialing = false; LOS.settings.anims = true;
+      if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+      Object.keys(LOS.state.nodes).forEach((id) => {
+        const n = LOS.state.nodes[id];
+        n.drain = DATA.balance.drain.default; n.quiet = 0; n.lost = false; n.capturing = false; n.captureEnd = 0; n.captureDuration = 0;
+      });
+    };
+    const MINER = DATA.balance.minerCpu;
+    const ringIds = ['PC-04', 'PC-05', 'PC-06', 'PC-07', 'PC-08', 'PC-09'];
+    const REQ = {}; DATA.topology.nodes.forEach((n) => { REQ[n.id] = n.hackReq; });
+
+    // --- Блок 1: экономика ------------------------------------------------------
+    const totalCost = DATA.evolution.modules.reduce((sum, m) => sum + m.cost, 0);
+    const drainAvg = DATA.balance.economy.drainAverage;
+    fresh();
+    const midIds = ['PC-01', 'PC-02', 'PC-03', 'SW-LAN', 'ISP-1', 'PC-04', 'PC-05', 'PC-06'];
+    Object.keys(LOS.state.nodes).forEach((id) => {
+      const n = LOS.state.nodes[id]; n.owned = midIds.indexOf(id) >= 0; n.hidden = false; n.lost = false; n.drain = drainAvg;
+    });
+    const midIncome = midIds.reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0) + MINER;
+    check('v1.1.2: сумма цен модулей / доход середины игры ≥ 30 недель', totalCost / midIncome >= 30,
+      totalCost + ' / ' + midIncome + ' = ' + (totalCost / midIncome).toFixed(1));
+    const incomeOf = (ids) => ids.reduce((sum, id) => sum + Math.round(LOS.state.nodes[id].power * drainAvg / 100), 0) + MINER;
+    const startIncome = incomeOf(['PC-01', 'PC-02', 'PC-03', 'SW-LAN']);
+    const endIncome = incomeOf(['PC-01', 'PC-02', 'PC-03', 'SW-LAN', 'ISP-1'].concat(ringIds));
+    const cheapest = Math.min.apply(null, DATA.evolution.modules.map((m) => m.cost));
+    const ispIncome = Math.round(LOS.state.nodes['ISP-1'].power * drainAvg / 100);
+    check('v1.1.2: ни один источник не окупает следующий модуль быстрее ~3 недель',
+      cheapest / MINER >= 3 && cheapest / ispIncome >= 3 && cheapest / startIncome >= 3,
+      [cheapest / MINER, cheapest / ispIncome, cheapest / startIncome].map((v) => v.toFixed(1)).join('/'));
+    // поэтапная симуляция: покупаем самый дешёвый доступный модуль, узлы открываются по уровню взлома
+    const branches = {};
+    DATA.evolution.modules.forEach((m) => { (branches[m.branch] = branches[m.branch] || []).push(m); });
+    Object.keys(branches).forEach((b) => branches[b].sort((x, y) => x.cost - y.cost));
+    const bought = { infect: 0, stealth: 0, manip: 0 };
+    let hasIsp = false, ring = 0, weeks = 0, minWeeks = Infinity;
+    for (let k = 0; k < 12; k += 1) {
+      const level = 1 + bought.infect;
+      if (level >= REQ['ISP-1']) hasIsp = true;
+      while (ring < 6 && hasIsp && level >= REQ[ringIds[ring]]) ring += 1;
+      const income = incomeOf(['PC-01', 'PC-02', 'PC-03', 'SW-LAN'].concat(hasIsp ? ['ISP-1'] : [], ringIds.slice(0, ring)));
+      const next = Object.keys(bought).map((b) => branches[b][bought[b]]).filter(Boolean).sort((x, y) => x.cost - y.cost)[0];
+      const w = next.cost / income;
+      minWeeks = Math.min(minWeeks, w); weeks += w; bought[next.branch] += 1;
+    }
+    check('v1.1.2: полная прокачка ≥30 недель, каждый модуль ≥3 недель на своей стадии',
+      weeks >= 30 && minWeeks >= 3, weeks.toFixed(0) + ' недель, минимум ' + minWeeks.toFixed(1));
+    check('v1.1.5: desc майнера описывает формулу v2, журнал — доход и обслуживание',
+      DATA.ui.machine.minerHint.indexOf('%') >= 0 && DATA.ui.machine.minerHint.indexOf('мощности') >= 0 &&
+      DATA.logMessages.minerTwo.indexOf('{n}') >= 0 && DATA.logMessages.minerTwo.indexOf('{c}') >= 0 &&
+      DATA.balance.miner.rate > 0 && DATA.balance.miner.upkeepK > 0);
+    console.log('  экономика: старт ' + startIncome + ' CPU/нед, середина ' + midIncome + ', конец ' + endIncome +
+      ', полная прокачка ≈' + weeks.toFixed(0) + ' недель (дренаж ' + drainAvg + '%)');
+
+    // --- Блок 2: понятная дуэль ------------------------------------------------
+    fresh(); LOS.state.cpu = 1000;
+    LOS.av.openModal('ISP-1');
+    const chooseHtml = LOS.av.bodyEl.innerHTML;
+    const v0 = DATA.av.vectors[0];
+    check('v1.1.2: вектора показывают цену, шанс и авто-помощь до нажатия',
+      chooseHtml.indexOf('цена ' + LOS.avVectorCost(v0) + ' CPU') >= 0 && chooseHtml.indexOf('шанс финального броска ' + Math.round(v0.chance * 100) + '%') >= 0 &&
+      DATA.av.vectors.every((v) => chooseHtml.indexOf(v.name) >= 0));
+    check('v1.1.2: кнопки «начать» и «отступить» с подсказками',
+      chooseHtml.indexOf(DATA.av.duel.start.replace('{waves}', String(DATA.av.waves))) >= 0 &&
+      chooseHtml.indexOf(DATA.av.duel.retreat.replace('{d}', String(DATA.av.retreat.detection)).replace('{cd}', String(DATA.av.retreat.cooldown))) >= 0);
+    check('v1.1.2: темп маркеров и окно ответа — в данных и не ниже порогов',
+      DATA.av.duel.markerSeconds >= 4 && DATA.av.duel.minWindowMs >= 1500 && LOS.avPatchWindow() >= DATA.av.duel.minWindowMs);
+    const pickVector = (id) => LOS.av.bodyEl.querySelectorAll('[data-vector]').find((b) => b.getAttribute('data-vector') === id);
+    pickVector('poly').dispatchEvent({ type: 'click' });
+    pickVector('sig').dispatchEvent({ type: 'click' });
+    LOS.av.bodyEl.querySelector('#av-start').dispatchEvent({ type: 'click' });
+    const waveHtml = LOS.av.bodyEl.innerHTML;
+    check('v1.1.2: маркеры дуэли подписаны «ЧЕРВЬ» и «AV-GUARD»',
+      waveHtml.indexOf('>ЧЕРВЬ<') >= 0 && waveHtml.indexOf('>AV-GUARD<') >= 0);
+    check('v1.1.2: подсказка новичка перед первой атакой', waveHtml.indexOf(DATA.av.duel.noviceHint.replace('{cpu}', String(DATA.av.patch.cpuPerSec))) >= 0);
+    check('v1.1.2: кнопки патча с пояснениями',
+      waveHtml.indexOf(DATA.av.duel.patchLeft) >= 0 && waveHtml.indexOf(DATA.av.duel.patchRight) >= 0 &&
+      waveHtml.indexOf(DATA.av.duel.retreat.replace('{d}', String(DATA.av.retreat.detection)).replace('{cd}', String(DATA.av.retreat.cooldown))) >= 0);
+
+    // --- Блок 6: самопатч -------------------------------------------------------
+    const P = LOS.av.patch;
+    check('v1.1.2: атака AV открывает фазу самопатча', P.active === true && P.endAt - P.startedAt === LOS.avPatchWindow());
+    check('v1.1.2: глитч-слой присутствует во время патча', LOS.ui.glitchCount('patch') > 0);
+    const step = 100 / DATA.av.patch.presses;
+    const p0 = P.progress;
+    const firstOk = LOS.avPatchPress('left');
+    const repeatOk = LOS.avPatchPress('left');
+    check('v1.1.2: повтор одной кнопки не даёт прогресса', firstOk === true && repeatOk === false && Math.abs(P.progress - (p0 + step)) < 1e-9);
+    LOS.avPatchPress('right');
+    check('v1.1.2: чередование A/D двигает полосу самопатча', Math.abs(P.progress - (p0 + 2 * step)) < 1e-9);
+    const keyHandlers = (listeners.keydown || []).slice();
+    let prevented = 0;
+    keyHandlers.forEach((fn) => fn({ key: 'ArrowLeft', preventDefault() { prevented += 1; } }));
+    check('v1.1.2: клавиши ←/→ управляют патчем', Math.abs(P.progress - (p0 + 3 * step)) < 1e-9 && prevented >= 1);
+    const nowT = sandbox.performance.now();
+    P.paidAt = nowT - 2000; P.accrued = 0;
+    const cpu0 = LOS.state.cpu;
+    LOS.avPatchUpdate(nowT);
+    check('v1.1.2: CPU списывается по секундам во время патча', cpu0 - LOS.state.cpu === 2 * DATA.av.patch.cpuPerSec, String(cpu0 - LOS.state.cpu));
+    const pcNode = LOS.state.nodes['PC-01']; pcNode.drain = 10;
+    const riskActive = LOS.nodeNoticeChance(pcNode);
+    P.active = false; LOS.state.patchLoad = 0; const riskBase = LOS.nodeNoticeChance(pcNode); P.active = true; LOS.state.patchLoad = 1;
+    check('v1.1.2: риск захваченных ПК выше, пока патч активен', riskActive > riskBase && riskActive / riskBase > 1);
+    check('v1.1.2: строки консоли патча появляются по ступеням',
+      P.lines.length >= 2 && P.lines.indexOf(DATA.av.patch.lines[0].text) >= 0 && P.lines.indexOf(DATA.av.patch.lines[1].text) >= 0 &&
+      DATA.av.patch.lines.length >= 5, JSON.stringify(P.lines));
+    let fails = 0; LOS.bus.on('av:fail', () => { fails += 1; });
+    while (P.active && P.progress < 75 && LOS.av.wave === 1) LOS.avPatchPress(P.last === 'left' ? 'right' : 'left');
+    check('v1.1.2: консоль патча получила ступени 0/25/50/75%',
+      [0, 1, 2, 3].every((i) => P.lines.indexOf(DATA.av.patch.lines[i].text) >= 0), JSON.stringify(P.lines));
+    while (P.active && P.progress < 100 && LOS.av.wave === 1) LOS.avPatchPress(P.last === 'left' ? 'right' : 'left');
+    check('v1.1.2: 100% до конца окна отражает атаку без штрафа волны',
+      LOS.av.wave === 2 && LOS.av.penalty === false && fails === 0 &&
+      LOS.log.some((e) => e.text.indexOf('Самопатч готов') >= 0 && e.text.indexOf('отражена') >= 0),
+      JSON.stringify({ wave: LOS.av.wave, penalty: LOS.av.penalty, fails, log: LOS.log.slice(0, 3).map((e) => e.text) }));
+    check('v1.1.2: нагрузка держится 1 тик после патча', LOS.state.patchLoad >= 1 && LOS.patchLoadActive() === true);
+    // провал по таймеру: штраф волны не отменён, усиленный глитч
+    LOS.av.action = 'rewrite'; // эффект penalty — deterministic
+    LOS.avPatchUpdate(P.endAt + 1);
+    check('v1.1.2: истёкшее окно — штраф волны не отменён', LOS.av.penalty === true && LOS.log.some((e) => e.text === DATA.av.patch.failTimeout),
+      JSON.stringify({ penalty: LOS.av.penalty, log: LOS.log.slice(0, 3).map((e) => e.text) }));
+    check('v1.1.2: при провале — усиленный глитч', LOS.ui.glitchCount('burst') > 0, String(LOS.ui.glitchCount('burst')));
+    LOS.av.close(false);
+    check('v1.1.2: глитч-фон снят после завершения дуэли', LOS.ui.glitchCount('patch') === 0);
+    LOS.state.detection = 0; LOS.tickWeek();
+    check('v1.1.2: после одного тика нагрузка спадает', LOS.state.patchLoad === 0 && LOS.patchLoadActive() === false);
+    // провал по CPU
+    fresh(); LOS.state.cpu = 1; LOS.av.openModal('ISP-1'); LOS.av.chosen = ['poly', 'sig']; LOS.av.phase = 1;
+    LOS.av.wave = 1; LOS.av.action = 'quarantine';
+    const P2 = LOS.av.patch; const t2 = sandbox.performance.now();
+    LOS.avPatchStart(0);
+    P2.paidAt = t2 - 1000; P2.accrued = 0;
+    LOS.avPatchUpdate(t2);
+    check('v1.1.2: нехватка CPU прерывает патч провалом', P2.active === false && LOS.log.some((e) => e.text === DATA.av.patch.failCpu));
+    LOS.av.close(false);
+
+    // --- Блок 3: потерянный ПК возвращается ------------------------------------
+    fresh(); LOS.hidingFail('PC-01');
+    check('v1.1.2: потерянный узел снова доступен для захвата', LOS.state.nodes['PC-01'].lost === true && LOS.canCapture('PC-01') === true);
+    LOS.tryCaptureNode('PC-01'); LOS.state.nodes['PC-01'].captureEnd = 0; LOS.tickCaptures();
+    check('v1.1.2: после таймера захвата узел снова наш и виден',
+      LOS.state.nodes['PC-01'].owned === true && LOS.state.nodes['PC-01'].lost === false && LOS.state.nodes['PC-01'].visible === true);
+    fresh(); LOS.hidingFail('PC-02'); LOS.bus.emit('network:change');
+    LOS.ui.scene.nodes.forEach((sn) => { if (sn.id === 'PC-02') { sn.owned = false; sn.lost = true; } });
+    LOS.ui.camera.fitTo(LOS.ui.scene.visibleNodeList(), 0.15); LOS.ui.camera.update(1280 / 720);
+    const nd2 = LOS.ui.scene.getNode('PC-02'); const pr2 = LOS.projectToScreen2D(nd2.x, nd2.y, nd2.z, LOS.ui.camera, 1280, 720);
+    let clickOk = false;
+    try {
+      LOS.ui._dragMoved = false;
+      LOS.ui.canvas.dispatchEvent({ type: 'pointerdown', clientX: pr2[0], clientY: pr2[1], pointerId: 1 });
+      LOS.ui.canvas.dispatchEvent({ type: 'pointerup', clientX: pr2[0], clientY: pr2[1], pointerId: 1 });
+      LOS.ui.canvas.parentNode.dispatchEvent({ type: 'click', clientX: pr2[0], clientY: pr2[1] });
+      clickOk = LOS.state.nodes['PC-02'].capturing === true;
+    } catch (e) { clickOk = false; }
+    check('v1.1.2: клик по потерянному ПК запускает захват без ошибок', clickOk);
+
+    // --- Блок 4: уровни защиты и взлома ----------------------------------------
+    check('v1.1.5: hackReq по типам (домашние PC=1, UNI=1, OFF/CAFE=2, BC=3, ISP-1=3, ISP-2=4)',
+      DATA.topology.nodes.every((n) => typeof n.hackReq === 'number') &&
+      ['PC-01', 'PC-02', 'PC-03', 'UNI-1'].every((id) => DATA.topology.nodes.find((n) => n.id === id).hackReq === 1) &&
+      ['OFF-1', 'CAFE-1'].every((id) => DATA.topology.nodes.find((n) => n.id === id).hackReq === 2) &&
+      DATA.topology.nodes.find((n) => n.id === 'BC-1').hackReq === 3 &&
+      DATA.topology.nodes.find((n) => n.id === 'ISP-2').hackReq === 4 &&
+      DATA.topology.nodes.find((n) => n.kind === 'switch').hackReq === 2 &&
+      DATA.topology.nodes.find((n) => n.id === 'ISP-1').hackReq === 3 &&
+      ringIds.every((id, i) => REQ[id] >= 2 && REQ[id] <= 5 && (i === 0 || REQ[id] >= REQ[ringIds[i - 1]])));
+    fresh();
+    check('v1.1.2: уровень взлома 1 без модулей, 5 при полной ветке Заражение',
+      LOS.hackLevel() === 1 && (Object.keys(LOS.state.modules).length === 0) &&
+      (DATA.evolution.modules.filter((m) => m.branch === 'infect').forEach((m) => { LOS.state.modules[m.id] = true; }), LOS.hackLevel() === 5));
+    fresh(); let blockedEvents = 0; let avOpens = 0;
+    LOS.bus.on('capture:blocked', () => { blockedEvents += 1; });
+    LOS.bus.on('av:open', () => { avOpens += 1; });
+    const cpuBeforeBlock = LOS.state.cpu;
+    check('v1.1.2: canCapture false при нехватке уровня', LOS.canCapture('ISP-1') === false);
+    LOS.tryCaptureNode('ISP-1');
+    const lockText = DATA.logMessages.hackLocked.replace('{req}', '3').replace('{level}', '1');
+    check('v1.1.2: блокировка сообщает в журнал и не тратит CPU',
+      blockedEvents === 1 && LOS.log.some((e) => e.text === lockText) && LOS.state.cpu === cpuBeforeBlock && avOpens === 0 && LOS.state.avModalOpen === false);
+    LOS.state.cpu = 5000; LOS.buyModule('mod_spread_01'); LOS.buyModule('mod_thread_02');
+    check('v1.1.2: после модулей Заражения сервер доступен', LOS.hackLevel() === 3 && LOS.canCapture('ISP-1') === true);
+    LOS.tryCaptureNode('ISP-1');
+    check('v1.1.2: с уровнем 3 дозвон открывает дуэль', avOpens === 1 && LOS.state.avModalOpen === true);
+    LOS.av.close(false);
+    fresh(); LOS.ui.openMachinePanel('PC-01');
+    check('v1.1.2: панель машины показывает «Защита: ур. N»',
+      LOS.ui.machinePanel.querySelector('#machine-body').innerHTML.indexOf('ур. ' + REQ['PC-01']) >= 0);
+    check('v1.1.2: описания модулей Заражения честно говорят про уровень взлома',
+      DATA.evolution.modules.filter((m) => m.branch === 'infect').every((m) => m.desc.indexOf('уровень взлома') >= 0));
+
+    // --- Блок 5: майнер привязан к узлу ----------------------------------------
+    fresh(); LOS.setMiner('PC-01', 40);
+    LOS.ui.openMachinePanel('PC-01'); LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.terminal.open('PC-01'); LOS.terminal.close(); LOS.bus.emit('ui:context');
+    LOS.save(); LOS.load();
+    check('v1.1.2: панель, терминал и загрузка сейва не сбрасывают майнер', LOS.state.markedId === 'PC-01');
+    LOS.hidingFail('PC-01');
+    const lostText = DATA.logMessages.minerLost.replace('{node}', 'PC-01');
+    check('v1.1.2: потеря машины с майнером — сброс, журнал и новость',
+      LOS.state.markedId === null && LOS.log.some((e) => e.text === lostText) && LOS.ui.newsEl.textContent === lostText);
+    fresh(); LOS.setMiner('PC-01', 50); LOS.ui.openMachinePanel('PC-02');
+    LOS.ui.machinePanel.querySelector('#machine-mark').dispatchEvent({ type: 'click' });
+    check('v1.1.5: второй майнер кнопкой не снимает первый, установка — с сообщением',
+      LOS.state.miners['PC-01'] === 50 && LOS.state.miners['PC-02'] === DATA.balance.miner.defaultPct &&
+      LOS.log.some((e) => e.text.indexOf('Майнер установлен на PC-02') >= 0));
+    LOS.ui.machinePanel.classList.remove('is-open');
+  })();
+
+  // ======================== v1.1.3: меню, минуты, offline, бэкапы, троттлинг ========================
+  console.log('\n== v1.1.3: экономика в минутах и новые механики ==');
+  (function () {
+    const M = DATA.ui.machine;
+    const realRandom = Math.random;
+    const noRandom = () => { Math.random = () => 1; };
+    const restoreRandom = () => { Math.random = realRandom; };
+    const fresh = () => {
+      if (LOS.av.open) LOS.av.close(false);
+      if (LOS.terminal.modal) LOS.terminal.close();
+      LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false; LOS.state.ghost = false;
+      LOS.state.markedId = null; LOS.state.detection = 0; LOS.state.cpu = 1000; LOS.state.data = 3;
+      LOS.state.modules = {}; LOS.state.backups = {}; LOS.state.weekIndex = 0; LOS.state.throttleWarnWeek = -99;
+      LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
+      LOS.state.avCooldown = 0; LOS.state.ringRevealed = false; LOS.state.patchLoad = 0; LOS.state.avHintShown = false;
+      LOS.ui.selectedNodeId = null; LOS.ui._dialing = false; LOS.settings.anims = true;
+      if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+      Object.keys(LOS.state.nodes).forEach((id) => {
+        const n = LOS.state.nodes[id];
+        n.drain = DATA.balance.drain.default; n.quiet = 0; n.lost = false; n.capturing = false;
+        n.offline = false; n.offlineReason = ''; n.offlineWeeks = 0;
+      });
+    };
+    const startIds = ['PC-01', 'PC-02', 'PC-03', 'SW-LAN'];
+    const ringIds = ['PC-04', 'PC-05', 'PC-06', 'PC-07', 'PC-08', 'PC-09'];
+    const REQ = {}; DATA.topology.nodes.forEach((n) => { REQ[n.id] = n.hackReq; });
+    const setStage = (ids, drain) => {
+      LOS.buildWorld();
+      Object.keys(LOS.state.nodes).forEach((id) => {
+        const n = LOS.state.nodes[id];
+        n.owned = ids.indexOf(id) >= 0; n.hidden = false; n.visible = true; n.lost = false;
+        n.offline = false; n.drain = drain;
+      });
+      LOS.state.markedId = 'PC-01';
+    };
+    const incomeFor = (ids) => ids.reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0) + DATA.balance.minerCpu;
+    const br = {};
+    DATA.evolution.modules.forEach((m) => { (br[m.branch] = br[m.branch] || []).push(m); });
+    Object.values(br).forEach((a) => a.sort((x, y) => x.cost - y.cost));
+    const totalCost = DATA.evolution.modules.reduce((sum, m) => sum + m.cost, 0);
+
+    // --- Блок 2: экономика в реальных минутах ----------------------------------
+    const minute1 = DATA.balance.tickMs / 60000;
+    const minute4 = minute1 / 4;
+    function economy(drain) {
+      const bought = { infect: 0, stealth: 0, manip: 0 };
+      let hasIsp = false, ring = 0, weeks = 0, firstWeeks = 0, ispWeeks = 0, minWeeks = Infinity;
+      for (let k = 0; k < 12; k += 1) {
+        const level = 1 + bought.infect;
+        if (!hasIsp && level >= REQ['ISP-1']) { hasIsp = true; ispWeeks = weeks; }
+        while (ring < 6 && hasIsp && level >= REQ[ringIds[ring]]) ring += 1;
+        setStage(startIds.concat(hasIsp ? ['ISP-1'] : [], ringIds.slice(0, ring)), drain);
+        const income = incomeFor(startIds.concat(hasIsp ? ['ISP-1'] : [], ringIds.slice(0, ring)));
+        const next = Object.keys(bought).map((b) => br[b][bought[b]]).filter(Boolean).sort((x, y) => x.cost - y.cost)[0];
+        const w = next.cost / income;
+        if (k === 0) firstWeeks = w;
+        minWeeks = Math.min(minWeeks, w); weeks += w; bought[next.branch] += 1;
+      }
+      return { weeks, firstWeeks, ispWeeks, minWeeks, m1: weeks * minute1, m4: weeks * minute4,
+        ispM1: ispWeeks * minute1, firstM1: firstWeeks * minute1 };
+    }
+    const e30 = economy(DATA.balance.economy.drainAverage);
+    const e35 = economy(35);
+    check('v1.1.3: полная прокачка ≥25 мин на 1× и ≥12 мин на 4× (средний дренаж)',
+      e30.m1 >= 25 && e30.m4 >= 12, [e30.m1.toFixed(1), e30.m4.toFixed(1)].join('/'));
+    check('v1.1.3: пороги сохраняются при дренаже 35%',
+      e35.m1 >= 25 && e35.m4 >= 12, [e35.m1.toFixed(1), e35.m4.toFixed(1)].join('/'));
+    check('v1.1.3: сервер провайдера не раньше 8 минут на 1×', e30.ispM1 >= 8 && e35.ispM1 >= 8,
+      [e30.ispM1.toFixed(1), e35.ispM1.toFixed(1)].join('/'));
+    check('v1.1.3: первый модуль не раньше ~2 минут игры', e30.firstM1 >= 2 && e35.firstM1 >= 1.8,
+      [e30.firstM1.toFixed(2), e35.firstM1.toFixed(2)].join('/'));
+    check('v1.1.3: минуты считаются через tickMs и скорости',
+      Math.abs(e30.m4 * 4 - e30.m1) < 1e-9 && minute1 === DATA.balance.tickMs / 60000);
+    check('v1.1.3: снежный ком прибит убывающей отдачей поздних узлов',
+      DATA.balance.lateIncomeScale > 0 && DATA.balance.lateIncomeScale < 1 &&
+      LOS.nodeIncome(LOS.state.nodes['ISP-1']) < LOS.state.nodes['ISP-1'].power * 0.5);
+    check('v1.1.3: цены модулей сохраняют экспоненту',
+      Object.values(br).every((a) => a.every((m, i) => i === 0 || m.cost > a[i - 1].cost * 1.5)));
+    console.log('  минуты: 1× ' + e30.m1.toFixed(1) + ' мин, 4× ' + e30.m4.toFixed(1) +
+      ' мин; сервер ' + e30.ispM1.toFixed(1) + ' мин; первый модуль ' + e30.firstM1.toFixed(2) + ' мин');
+
+    // --- Блок 1: стартовый экран ------------------------------------------------
+    const menu = LOS.ui.screens.menu;
+    const texts = [];
+    (function walk(el) {
+      if (el._text) texts.push(el._text);
+      if (el._html) texts.push(el._html);
+      (el.children || []).forEach(walk);
+    })(menu);
+    const menuText = texts.join(' ');
+    check('v1.1.3: стартовый экран без changelog, плейсхолдеров и служебной плашки',
+      !/changelog|lorem|\{\.\.\.|ПРОТОТИП|Пародия|ГЛУБИНА ОПОРЫ/i.test(menuText) && !menu.querySelector('.menu-disclaimer'));
+    check('v1.1.3: стартовый экран = заголовок, кнопки и штамп сборки',
+      menuText.indexOf('LORD OF SHADOWS.EXE') >= 0 && menuText.indexOf('build: ' + LOS.BUILD) >= 0 &&
+      menu.querySelectorAll('.menu-btn').length === DATA.ui.menu.buttons.length);
+    LOS.settings.showIntro = false;
+    let menuClicksOk = true;
+    try {
+      menu.querySelectorAll('.menu-btn').forEach((btn) => btn.dispatchEvent({ type: 'click' }));
+    } catch (e) { menuClicksOk = false; }
+    check('v1.1.3: клики по всем кнопкам меню не падают', menuClicksOk && LOS.state.screen === 'game');
+    check('v1.1.3: панели «Музыка» и «Настройки» открываются',
+      !!LOS.ui.musicPanel && !!sandbox.document.querySelector('.modal.settings-modal'));
+    if (LOS.ui.musicPanel) LOS.ui.musicPanel.classList.remove('is-open');
+    const settingsModal = sandbox.document.querySelector('.modal.settings-modal');
+    if (settingsModal) settingsModal.classList.remove('is-open');
+    delete storage['lord_of_shadows_save_v6'];
+    check('v1.1.3: «Продолжить» без сейва не ведёт в игру', LOS.hasSave() === false);
+
+    // --- Блок 3: OFFLINE --------------------------------------------------------
+    fresh(); noRandom();
+    LOS.setMiner('PC-01', 100);
+    Object.keys(LOS.state.nodes).forEach((id) => { if (LOS.state.nodes[id].owned) LOS.state.nodes[id].drain = 30; });
+    const beforeOffline = incomeFor(startIds);
+    check('v1.1.3: принудительный offline по причине «нет электричества»',
+      LOS.setOffline('PC-01', 'power') === true && LOS.state.nodes['PC-01'].offline === true &&
+      LOS.state.nodes['PC-01'].offlineReason === 'нет электричества' &&
+      LOS.state.nodes['PC-01'].offlineWeeks === 3);
+    const cpu0 = LOS.state.cpu;
+    LOS.tickWeek();
+    const offlineDelta = LOS.state.cpu - cpu0;
+    check('v1.1.5: тик без offline-узла и без выплаты майнера (пауза)',
+      offlineDelta === beforeOffline - LOS.nodeIncome(Object.assign({}, LOS.state.nodes['PC-01'], { offline: false })) - DATA.balance.minerCpu,
+      String(offlineDelta));
+    check('v1.1.5: майнер не сбрасывается при offline, но платит только после возврата',
+      LOS.state.miners['PC-01'] === 100 && !LOS.log.some((e) => e.text.indexOf('Майнинг PC-01') >= 0));
+    LOS.ui.openMachinePanel('PC-01');
+    const offlineHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.3: в панели OFFLINE + причина + срок',
+      offlineHtml.indexOf('OFFLINE') >= 0 && offlineHtml.indexOf('нет электричества') >= 0 &&
+      offlineHtml.indexOf('вернётся через') >= 0);
+    LOS.bus.emit('network:change'); LOS.ui.updateLabels();
+    check('v1.1.3: подпись узла содержит OFFLINE и причину',
+      LOS.ui.labels['PC-01'].textContent.indexOf('OFFLINE') >= 0 &&
+      LOS.ui.labels['PC-01'].textContent.indexOf('нет света') >= 0 &&
+      LOS.ui.scene.getNode('PC-01').offline === true);
+    check('v1.1.3: шанс offline при дренаже ≥40 заметно выше',
+      DATA.balance.offline.highDrain === 40 && DATA.balance.offline.highDrainMult >= 3 &&
+      DATA.balance.offline.baseChance > 0 && DATA.balance.offline.maxOffline <= 2);
+    LOS.state.nodes['PC-01'].owned = false; LOS.state.nodes['PC-01'].lost = false;
+    check('v1.1.3: offline-узел нельзя захватить и его риск нулевой',
+      LOS.canCapture('PC-01') === false && LOS.nodeNoticeChance(LOS.state.nodes['PC-01']) === 0);
+    LOS.state.nodes['PC-01'].owned = true;
+    check('v1.1.3: потолок одновременных отключений из данных',
+      LOS.setOffline('PC-02', 'owner') === true && LOS.setOffline('PC-03', 'hardware') === false &&
+      LOS.offlineCount() === DATA.balance.offline.maxOffline);
+    LOS.tickWeek(); LOS.tickWeek();
+    check('v1.1.5: через N недель узел снова в сети, майнер платит по yield',
+      LOS.state.nodes['PC-01'].offline === false && LOS.state.nodes['PC-01'].offlineWeeks === 0 &&
+      LOS.log.some((e) => e.text === DATA.logMessages.offlineBackMiner.replace('{node}', 'PC-01').replace('{n}', String(LOS.minerYield('PC-01', 100)))));
+    restoreRandom();
+
+    // --- Блок 4: резервная копия ------------------------------------------------
+    fresh(); noRandom();
+    const cpuBackup = LOS.state.cpu;
+    check('v1.1.3: покупка бэкапа списывает CPU и видна в панели',
+      LOS.buyBackup('PC-01') === true && LOS.state.cpu === cpuBackup - DATA.balance.backup.cost &&
+      !!LOS.state.backups['PC-01']);
+    LOS.ui.openMachinePanel('PC-01');
+    let htmlBackup = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.3: панель показывает «Копия червя: есть»', htmlBackup.indexOf('Копия червя') >= 0 &&
+      htmlBackup.indexOf(M.backupYes || 'есть') >= 0 && htmlBackup.indexOf('machine-backup') < 0);
+    LOS.hidingFail('PC-01');
+    check('v1.1.3: после потери узел восстанавливаем из копии', LOS.canRestore('PC-01') === true);
+    LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.ui.openMachinePanel('PC-01');
+    htmlBackup = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.3: в панели lost-узла есть «Восстановить из копии»', htmlBackup.indexOf('Восстановить из копии') >= 0);
+    const cpuBeforeRestore = LOS.state.cpu;
+    LOS.ui.machinePanel.querySelector('#machine-restore').dispatchEvent({ type: 'click' });
+    check('v1.1.3: восстановление мгновенное, бэкап потрачен, без обычного захвата',
+      LOS.state.nodes['PC-01'].owned === true && LOS.state.nodes['PC-01'].lost === false &&
+      LOS.state.nodes['PC-01'].capturing === false && !LOS.state.backups['PC-01'] &&
+      LOS.state.cpu === cpuBeforeRestore - DATA.balance.backup.restoreCost &&
+      LOS.log.some((e) => e.text.indexOf('восстановлен из резервной копии') >= 0));
+    check('v1.1.3: бэкап сохраняется в сейве v6',
+      (LOS.buyBackup('PC-02'), LOS.state.backups['PC-02'] = true, LOS.save(), LOS.load(), !!LOS.state.backups['PC-02']));
+    LOS.hidingFail('PC-03');
+    check('v1.1.3: без бэкапа восстановление недоступно', LOS.canRestore('PC-03') === false && LOS.restoreBackup('PC-03') === false);
+    LOS.state.backups['PC-02'] = true; LOS.setOffline('PC-02', 'owner');
+    check('v1.1.3: offline не трогает бэкап', !!LOS.state.backups['PC-02'] && LOS.state.nodes['PC-02'].offline === true);
+    restoreRandom();
+
+    // --- Блок 5: троттлинг ------------------------------------------------------
+    fresh(); noRandom();
+    startIds.forEach((id) => { LOS.state.nodes[id].drain = 50; });
+    check('v1.1.3: Σdrain выше порога = «Провайдер режет канал»', LOS.totalDrain() === 200 && LOS.throttleActive() === true);
+    const baseIncome = startIds.reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0);
+    const cpuThrottle = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.3: доход сети ×0.7 при перегрузке',
+      LOS.state.cpu - cpuThrottle === Math.floor(baseIncome * DATA.balance.throttle.incomeMult),
+      String(LOS.state.cpu - cpuThrottle));
+    const warnText = DATA.logMessages.throttleWarn.replace('{n}', '200');
+    check('v1.1.3: предупреждение в журнале и HUD',
+      LOS.log.filter((e) => e.text === warnText).length === 1 && LOS.ui.newsEl.textContent === warnText);
+    let warns = 0; LOS.bus.on('throttle:warn', () => { warns += 1; });
+    LOS.tickWeek(); LOS.tickWeek(); LOS.tickWeek();
+    check('v1.1.3: предупреждение не чаще раза в 4 недели', warns <= 1, String(warns));
+    const detectionThrottled = LOS.nodeNoticeChance(LOS.state.nodes['PC-01']) * DATA.balance.throttle.detectionMult;
+    check('v1.1.3: множитель прироста заметности из данных',
+      DATA.balance.throttle.detectionMult > 1 && detectionThrottled > LOS.nodeNoticeChance(LOS.state.nodes['PC-01']));
+    // ТИШИНА сверху: сначала ×0.5, затем ×0.7
+    LOS.state.ghost = true; const cpuGhost = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.3: в ТИШИНЕ порядок множителей сохранён',
+      LOS.state.cpu - cpuGhost === Math.floor(Math.floor(baseIncome * 0.5) * DATA.balance.throttle.incomeMult));
+    LOS.state.ghost = false;
+    startIds.forEach((id) => { LOS.state.nodes[id].drain = 10; });
+    check('v1.1.3: эффект снимается сразу при падении Σdrain', LOS.throttleActive() === false);
+    const cpuNormal = LOS.state.cpu; LOS.tickWeek();
+    const normalIncome = startIds.reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0);
+    check('v1.1.3: ниже порога доход обычный', LOS.state.cpu - cpuNormal === normalIncome);
+    restoreRandom();
+    fresh();
+  })();
+
+  // ======================== v1.1.4: статус в подписи и файлы владельцев ========================
+  console.log('\n== v1.1.4: статусы узлов и личные файлы ==');
+  (function () {
+    const pcs = ['PC-01', 'PC-02', 'PC-03', 'PC-04', 'PC-05', 'PC-06', 'PC-07', 'PC-08', 'PC-09'];
+    const P = DATA.terminal.personas;
+    if (LOS.av.open) LOS.av.close(false);
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    check('v1.1.4: штамп сборки', LOS.BUILD === 'v1.1.4');
+
+    // статусы
+    const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
+    const status = () => LOS.ui.machinePanel.querySelector('#machine-status').textContent;
+    DATA.balance.offline.reasons.forEach((reason) => {
+      LOS.newGame(); LOS.state.screen = 'game';
+      LOS.setOffline('PC-01', reason.id);
+      check('v1.1.4: подпись «OFFLINE · ' + reason.short + '»',
+        label('PC-01') === 'PC-01 · OFFLINE · ' + reason.short && LOS.ui.labels['PC-01'].style.color === '#9aa3ab', label('PC-01'));
+    });
+    check('v1.1.4: короткие причины — выключен / нет света / поломка',
+      DATA.balance.offline.reasons.map((r) => r.short).join('/') === 'выключен/нет света/поломка');
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.setOffline('PC-01', 'power');
+    LOS.ui.selectedNodeId = 'PC-01'; LOS.ui.openMachinePanel('PC-01');
+    const bodyHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.4: панель — статус, причина и срок', bodyHtml.indexOf('>OFFLINE · нет света · вернётся через 3 нед.</b>') >= 0);
+    LOS.tickWeek();
+    check('v1.1.4: срок в открытой панели обновляется', status() === 'OFFLINE · нет света · вернётся через 2 нед.', status());
+    LOS.tickWeek(); LOS.tickWeek();
+    check('v1.1.4: после возврата статус ONLINE и подпись без пометки',
+      LOS.ui.machinePanel.querySelector('#machine-body').innerHTML.indexOf('>ONLINE</b>') >= 0 && label('PC-01') === 'PC-01');
+    LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.setOffline('PC-02', 'owner'); LOS.hidingFail('PC-02');
+    check('v1.1.4: подпись «LOST», offline снят', label('PC-02') === 'PC-02 · LOST' && LOS.state.nodes['PC-02'].offline === false, label('PC-02'));
+
+    // профили и файлы
+    const TYPES = ['text', 'image', 'program', 'archive'];
+    check('v1.1.4: профиль у каждого PC-01…PC-09', pcs.every((id) => P[id] && P[id].owner && P[id].bio) &&
+      new Set(pcs.map((id) => P[id].owner)).size === pcs.length);
+    check('v1.1.4: ≥6 файлов у каждого, поля name/type/valuable/content',
+      pcs.every((id) => P[id].files.length >= 6 && P[id].files.every((f) =>
+        f.name && TYPES.indexOf(f.type) >= 0 && typeof f.valuable === 'boolean' && f.content.length > 0)));
+    check('v1.1.4: у каждого ПК 1–2 ценных файла',
+      pcs.every((id) => { const n = P[id].files.filter((f) => f.valuable).length; return n >= 1 && n <= 2; }));
+    const names = [].concat(...pcs.map((id) => P[id].files.map((f) => f.name)));
+    const bodies = [].concat(...pcs.map((id) => P[id].files.map((f) => f.content.join('|'))));
+    check('v1.1.4: личные файлы разных ПК не повторяются (имена и тексты)',
+      new Set(names).size === names.length && new Set(bodies).size === bodies.length);
+    check('v1.1.4: общие файлы — только служебные',
+      Object.keys(DATA.terminal.files).filter((p) => !DATA.terminal.files[p].owner).sort().join() ===
+      ['/docs/passwd.txt', '/sys/av.log', '/sys/net_map.cfg', '/sys/os.info'].sort().join());
+
+    // терминал
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.modules = {};
+    const shown = () => (LOS.terminal.treeEl.innerHTML.match(/data-path="[^"]+"/g) || []).map((m) => m.slice(11, -1));
+    const click = (path) => {
+      const t = { getAttribute: (k) => (k === 'data-path' ? path : null) };
+      LOS.terminal.treeEl._listeners.click.forEach((h) => h.fn({ target: t }));
+    };
+    let treesOk = true, contentOk = true;
+    pcs.forEach((id) => {
+      LOS.terminal.open(id);
+      const own = shown().filter((p) => DATA.terminal.files[p].owner);
+      if (own.length !== P[id].files.length || !own.every((p) => DATA.terminal.files[p].owner === id)) treesOk = false;
+      if (LOS.terminal.treeEl.innerHTML.indexOf(P[id].owner) < 0) treesOk = false;
+      P[id].files.forEach((f) => { if (!LOS.terminal.renderFileContent(f)) contentOk = false; });
+      LOS.terminal.close();
+    });
+    check('v1.1.4: терминал показывает файлы только своего владельца', treesOk);
+    check('v1.1.4: все личные файлы всех типов рендерятся', contentOk);
+    LOS.terminal.open('SW-LAN');
+    check('v1.1.4: у свитча только служебные файлы', shown().every((p) => !DATA.terminal.files[p].owner) && shown().length === 4);
+    LOS.terminal.open('PC-01'); click(P['PC-01'].files[0].path);
+    check('v1.1.4: файл своего узла открывается', LOS.terminal.paneEl.innerHTML.indexOf('Запас прочности') >= 0);
+    LOS.terminal.open('PC-02');
+    check('v1.1.4: при смене узла панель очищается', LOS.terminal.paneEl.innerHTML === '');
+    click(P['PC-01'].files[0].path);
+    check('v1.1.4: чужой файл с этого узла не открыть', LOS.terminal.paneEl.innerHTML === '');
+
+    const valuable = P['PC-07'].files.find((f) => f.valuable);
+    const d0 = LOS.state.data, cpu0 = LOS.state.cpu;
+    LOS.terminal.open('PC-07'); click(valuable.path);
+    LOS.terminal.paneEl.children.find((c) => c.id === 'term-steal').dispatchEvent({ type: 'click' });
+    const gained = LOS.state.data - d0;
+    check('v1.1.4: кража ценного файла даёт data, CPU не тратит',
+      gained >= DATA.balance.steal.dataMin && gained <= DATA.balance.steal.dataMax && LOS.state.cpu === cpu0);
+    check('v1.1.4: кража разовая', LOS.stealFile(valuable.path) === false && LOS.state.data === d0 + gained);
+    LOS.save(); LOS.load();
+    check('v1.1.4: украденное помнится в сейве v6', LOS.state.stealUsed[valuable.path] === true);
+
+    LOS.state.modules.mod_decode_01 = true; LOS.state.data = 3;
+    const photo = P['PC-07'].files.find((f) => f.type === 'image');
+    LOS.terminal.open('PC-07'); click(photo.path);
+    check('v1.1.4: личное фото после декодера — только текстовое описание',
+      LOS.terminal.paneEl.innerHTML.indexOf(photo.content[0]) >= 0 && LOS.terminal.paneEl.innerHTML.indexOf('<svg') < 0);
+    LOS.terminal.open('PC-01'); click('/pics/семья.bmp');
+    check('v1.1.4: декодер старых картинок работает как раньше', LOS.terminal.paneEl.innerHTML.indexOf('<svg') >= 0);
+    LOS.terminal.close();
+  })();
+
+
+  // ============================ v1.1.5 Этап 2: календарь сети, offline-терминал, музыка, майнер v2, сканер ============================
+  console.log('\n== v1.1.5 Этап 2 ==');
+  (function () {
+    const realRnd = Math.random;
+    Math.random = () => 0.999999; // детерминированные тики внутри блока
+    const byId = (id) => DATA.topology.nodes.find((n) => n.id === id);
+    const linkHas = (a, b) => DATA.topology.links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+
+    // --- Блок 1: растущая сеть 1995→2000 ---
+    check('v1.1.5: узлы по годам (UNI-1 1996, OFF-1/CAFE-1 1997, BC-1 1998, ISP-2 1999)',
+      byId('UNI-1').appearsYear === 1996 && byId('OFF-1').appearsYear === 1997 && byId('CAFE-1').appearsYear === 1997 &&
+      byId('BC-1').appearsYear === 1998 && byId('ISP-2').appearsYear === 1999);
+    check('v1.1.5: связи растущей сети (9 новых именованных)',
+      linkHas('PC-03', 'UNI-1') && linkHas('UNI-1', 'SW-LAN') && linkHas('PC-01', 'OFF-1') && linkHas('OFF-1', 'ISP-1') &&
+      linkHas('PC-02', 'CAFE-1') && linkHas('CAFE-1', 'ISP-1') && linkHas('OFF-1', 'BC-1') && linkHas('BC-1', 'ISP-2') && linkHas('ISP-1', 'ISP-2'));
+    const adj = {};
+    DATA.topology.links.forEach((l) => { (adj[l.a] = adj[l.a] || []).push(l.b); (adj[l.b] = adj[l.b] || []).push(l.a); });
+    const seen = new Set(['SW-LAN']); const queue = ['SW-LAN'];
+    while (queue.length) { const cur = queue.shift(); (adj[cur] || []).forEach((nx) => { if (!seen.has(nx)) { seen.add(nx); queue.push(nx); } }); }
+    check('v1.1.5: BFS от SW-LAN достигает каждого не-hidden узла (вкл. ISP-2)',
+      DATA.topology.nodes.filter((n) => !n.hidden).every((n) => seen.has(n.id)));
+    ['UNI-1', 'OFF-1', 'CAFE-1', 'BC-1'].forEach((id) => {
+      const p = DATA.terminal.personas[id];
+      check('v1.1.5: персона ' + id + ' — ≥4 файлов и ≥1 ценный', !!p && p.files.length >= 4 && p.files.some((f) => f.valuable));
+    });
+    check('v1.1.5: кольцо Князя не тронуто (6 hidden)',
+      DATA.topology.nodes.filter((n) => n.kind === 'ring').length === 6 &&
+      DATA.topology.nodes.filter((n) => n.kind === 'ring').every((n) => n.hidden));
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    check('v1.1.5: будущие узлы не видны в 1995 и не захватываются',
+      !LOS.state.nodes['UNI-1'].visible && !LOS.state.nodes['ISP-2'].visible && LOS.canCapture('UNI-1') === false);
+    LOS.state.year = 1995; LOS.state.week = 52;
+    LOS.tickWeek();
+    check('v1.1.5: на стыке 1995→1996 появляется UNI-1 (виден, журнал с годом)',
+      LOS.state.year === 1996 && LOS.state.nodes['UNI-1'].appeared && LOS.state.nodes['UNI-1'].visible &&
+      LOS.log.some((e) => e.text.indexOf('UNI-1') >= 0 && e.text.indexOf('1996') >= 0));
+    check('v1.1.5: ISP-2 ещё скрыт до своего 1999', !LOS.state.nodes['ISP-2'].visible);
+
+    // --- Блок 2: терминал на OFFLINE закрыт, кража невозможна ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.setOffline('PC-02', 'power');
+    const prevOpen = LOS.terminal.openNodeId;
+    LOS.terminal.open('PC-02');
+    check('v1.1.5: терминал не открывается на OFFLINE-машине', LOS.terminal.openNodeId !== 'PC-02' && LOS.terminal.openNodeId === prevOpen);
+    LOS.terminal.openNodeId = 'PC-02';
+    const pc02File = Object.keys(DATA.terminal.files).find((k) => DATA.terminal.files[k].owner === 'PC-02' && !LOS.state.stealUsed[k]);
+    check('v1.1.5: кража файла с OFFLINE-машины запрещена', !!pc02File && LOS.stealFile(pc02File) === false && !LOS.state.stealUsed[pc02File]);
+    LOS.terminal.openNodeId = null; LOS.terminal.close();
+
+    // --- Блок 3: музыка — paranoia от detection с гистерезисом, накал монотонный ---
+    LOS.state.detection = 10;
+    Object.keys(LOS.state.nodes).forEach((id) => { LOS.state.nodes[id].drain = 50; });
+    check('v1.1.5: дренаж ≥25% стиль не переключает (paranoia только от detection)',
+      LOS.gameContext({ ignoreLoss: true }) !== 'paranoia');
+    LOS.state.detection = DATA.audio.detectionParanoia;
+    check('v1.1.5: detection ≥55 → paranoia', LOS.gameContext({ ignoreLoss: true }) === 'paranoia');
+    LOS.state.detection = DATA.audio.detectionParanoia - 3;
+    check('v1.1.5: гистерезис: detection 52 держит paranoia', LOS.gameContext({ ignoreLoss: true }) === 'paranoia');
+    LOS.state.detection = DATA.audio.detectionParanoia - 6;
+    check('v1.1.5: гистерезис: detection 49 сбрасывает paranoia', LOS.gameContext({ ignoreLoss: true }) !== 'paranoia');
+    LOS.audio._previewTimer = null;
+    LOS.state.ghost = false; LOS.state.avModalOpen = false; LOS.state.hidingOpen = false;
+    LOS.state.detection = 5; const iLow = LOS.audio._intensity();
+    LOS.state.detection = 85; const iHigh = LOS.audio._intensity();
+    check('v1.1.5: накал монотонно растёт с detection', iHigh > iLow);
+    LOS.state.detection = 0;
+    check('v1.1.5: дирижёр отдаёт ровно один трек на контекст', !!LOS.audio.trackFor(LOS.gameContext({ ignoreLoss: true })));
+
+    // --- Блок 4: майнер v2 ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    Object.keys(LOS.state.nodes).forEach((id) => { LOS.state.nodes[id].drain = 0; });
+    check('v1.1.5: minerYield по формуле power×pct/100×rate',
+      LOS.minerYield('PC-01', 100) === Math.round(10 * DATA.balance.miner.rate) &&
+      LOS.minerYield('SW-LAN', 50) === Math.round(50 * 0.5 * DATA.balance.miner.rate));
+    check('v1.1.5: обслуживание = ceil(yield × upkeepK)',
+      LOS.minerUpkeep(10) === Math.ceil(10 * DATA.balance.miner.upkeepK));
+    check('v1.1.5: риск майнера растёт с % загрузки',
+      LOS.minerRisk('PC-01', 100) > LOS.minerRisk('PC-01', 50) && LOS.minerRisk('PC-01', 50) > LOS.minerRisk('PC-01', 10));
+    LOS.setMiner('PC-01', 100); LOS.setMiner('SW-LAN', 100);
+    const cpuB = LOS.state.cpu;
+    LOS.tickWeek();
+    const expMiner = (LOS.minerYield('PC-01', 100) - LOS.minerUpkeep(LOS.minerYield('PC-01', 100))) +
+      (LOS.minerYield('SW-LAN', 100) - LOS.minerUpkeep(LOS.minerYield('SW-LAN', 100)));
+    check('v1.1.5: два майнера платят за тик; markedId — зеркало первого',
+      LOS.state.cpu - cpuB === expMiner && !!LOS.state.markedId && LOS.state.miners[LOS.state.markedId] > 0);
+    LOS.setMiner('PC-01', 0);
+    check('v1.1.5: снятие одного майнера не трогает другой', LOS.state.miners['PC-01'] === undefined && LOS.state.miners['SW-LAN'] === 100);
+    check('v1.1.5: setMiner на незахваченный узел запрещён', LOS.setMiner('ISP-1', 50) === false);
+
+    // --- Блок 5: сканер активности и расписание майнера ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.ui.openMachinePanel('PC-01');
+    const noModHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.5: без модуля Стелса в панели подсказка про «Спад следа», кнопки скана нет',
+      noModHtml.indexOf('Спад следа') >= 0 && noModHtml.indexOf('machine-scan-start') < 0);
+    LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.state.cpu = 5000;
+    check('v1.1.5: без модуля скан запрещён', LOS.startActivityScan('PC-01') === false && !LOS.state.scans['PC-01']);
+    LOS.state.modules[DATA.balance.activityScan.hasModule] = true;
+    check('v1.1.5: скан стартует за CPU ровно на 1 тик',
+      LOS.startActivityScan('PC-01') === true && LOS.state.scans['PC-01'] === 1 &&
+      LOS.state.cpu === 5000 - DATA.balance.activityScan.cost);
+    LOS.tickWeek();
+    const prof = LOS.state.activity['PC-01'];
+    check('v1.1.5: после тика профиль активности — 24 значения в [0..1]',
+      Array.isArray(prof) && prof.length === 24 && prof.every((v) => v >= 0 && v <= 1));
+    check('v1.1.5: профиль детерминирован (seeded, одинаков между вызовами)',
+      JSON.stringify(LOS.activityProfile('PC-01')) === JSON.stringify(LOS.activityProfile('PC-01')));
+    LOS.setOffline('PC-02', 'power');
+    check('v1.1.5: скан на OFFLINE-машине запрещён', LOS.startActivityScan('PC-02') === false);
+    const flatRisk = LOS.weekMinerRisk('PC-01', [100, 100, 100, 100]);
+    const nightRisk = LOS.weekMinerRisk('PC-01', [100, 0, 0, 0]);
+    check('v1.1.5: weekMinerYield по расписанию — среднее % по периодам',
+      LOS.weekMinerYield('PC-01', [0, 0, 0, 100]) === Math.round(10 * 0.25 * DATA.balance.miner.rate));
+    check('v1.1.5: weekMinerRisk конечен; ночной-only ≤ плоского 100%',
+      Number.isFinite(flatRisk) && flatRisk >= 0 && nightRisk <= flatRisk);
+    LOS.setMinerSchedule('PC-01', [0, 0, 0, 100]);
+    check('v1.1.5: расписание ставит базовый % майнера равным среднему',
+      LOS.state.miners['PC-01'] === 25 && LOS.getMinerSchedule('PC-01')[3] === 100);
+    LOS.ui.openMachinePanel('PC-01');
+    const panelHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.5: панель показывает график 24 ч, ползунки периодов и майнера',
+      panelHtml.indexOf('machine-activity-chart') >= 0 && panelHtml.indexOf('machine-scan-slider') >= 0 && panelHtml.indexOf('machine-miner-slider') >= 0);
+    LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.setMiner('PC-03', 100);
+    LOS.setOffline('PC-03', 'owner');
+    LOS.tickWeek();
+    check('v1.1.5: OFFLINE ставит майнер на паузу без сброса записи', LOS.state.miners['PC-03'] === 100);
+
+    Math.random = realRnd;
+  })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
   process.exit(failures === 0 ? 0 : 1);

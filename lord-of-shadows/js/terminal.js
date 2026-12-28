@@ -1,8 +1,8 @@
 /*
  * terminal.js — терминал узла: файлы как код (Этап 2 «Глубина опоры»).
  * Клик по захваченному узлу → панель «МАШИНА» (ui.js); терминал открывается
- * из машинной панели. Дерево файлов /docs, /pics, /sys.
- * Кнопка «Украсть» (разово): data +=1–3, CPU −10, лог.
+ * из машинной панели. Личные файлы владельца узла (DATA.terminal.personas) + служебные.
+ * Кнопка «Украсть» (разово): data +=1–3, лог.
  * Подсказки по одному типу на узел в данных: av.log → defense + эксплойт,
  * passwd.txt → мгновенный захват соседнего home, net_map.cfg → мощность ISP.
  * Изображения: без модуля decode — hex+замок; с mod_decode_01 и data≥3 —
@@ -69,6 +69,10 @@
     if (entry.type === 'text' || entry.type === 'avlog' || entry.type === 'passwd' || entry.type === 'netmap') {
       return entry.content.join('\n');
     }
+    if (entry.type === 'program' || entry.type === 'archive') {
+      return [(entry.type === 'program' ? 'ПРОГРАММА: ' : 'АРХИВ: ') + entry.name,
+        '----------------------------------------'].concat(entry.content).join('\n');
+    }
     if (entry.type === 'image') {
       if (LOS.canDecode()) {
         return null; // special: рендерится как SVG через renderPixelImage
@@ -87,6 +91,14 @@
 
   LOS.terminal.open = function (nodeId) {
     var doc = global.document;
+    // OFFLINE/LOST-машина: терминал не открывается (до возвращения в сеть)
+    var guardNode = LOS.state.nodes[nodeId];
+    if (guardNode && (guardNode.offline || guardNode.lost)) {
+      if (LOS.addLog) LOS.addLog(guardNode.lost
+        ? 'Узел потерян: терминал недоступен.'
+        : 'Машина отключена (' + LOS.offlineShort(guardNode) + '): терминал недоступен.');
+      return;
+    }
     if (!LOS.terminal.modal) {
       var modal = doc.createElement('div');
       modal.className = 'modal terminal-modal';
@@ -113,38 +125,73 @@
         if (modal.parentNode) modal.parentNode.removeChild(modal);
       });
 
-      // дерево файлов
-      var tree = DATA.terminal;
-      var html = '<div class="term-path">/</div>';
-      tree.roots.forEach(function (r) {
-        html += '<div class="term-dir" data-dir="' + r.path + '">' + r.name + '/</div>';
-      });
-      Object.keys(DATA.terminal.files).forEach(function (path) {
-        html += '<div class="term-file" data-path="' + path + '">' + path + '</div>';
-      });
-      LOS.terminal.treeEl.innerHTML = html;
-
       LOS.terminal.treeEl.addEventListener('click', function (e) {
         var target = e.target;
         if (!target || !target.getAttribute) return;
         var path = target.getAttribute('data-path');
         if (!path) return;
         var entry = DATA.terminal.files[path];
-        if (!entry) return;
+        // чужие личные файлы с этого узла недоступны
+        if (!entry || (entry.owner && entry.owner !== LOS.terminal.openNodeId)) return;
         if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.2);
         renderEntry(entry, path);
       });
     }
     var node = LOS.state.nodes[nodeId];
     LOS.terminal.openNodeId = nodeId;
+    renderTree(nodeId);
+    LOS.terminal.paneEl.innerHTML = ''; // не оставлять файл предыдущего узла
     LOS.terminal.modal.querySelector('#term-title').textContent =
       DATA.ui.terminal.title + ' · ' + (node ? node.name : '');
+    if (LOS.audio && !LOS.terminal.modal.classList.contains('is-open')) LOS.audio.connect('terminal');
     LOS.terminal.modal.classList.add('is-open');
+    LOS.bus.emit('ui:context');
     LOS.bus.emit('terminal:open', nodeId);
   };
 
+  // Пути файлов, видимых на узле: личные файлы владельца + общие служебные.
+  LOS.terminal.filesFor = function (nodeId) {
+    return Object.keys(DATA.terminal.files).filter(function (path) {
+      var owner = DATA.terminal.files[path].owner;
+      return !owner || owner === nodeId;
+    });
+  };
+
+  function renderTree(nodeId) {
+    var persona = DATA.terminal.personas[nodeId];
+    var esc = LOS.util.escapeHtml;
+    function row(path, label) {
+      var file = DATA.terminal.files[path];
+      return '<div class="term-file' + (file.valuable ? ' is-valuable' : '') + '" data-path="' + esc(path) + '">' +
+        esc(label) + '</div>';
+    }
+    var paths = LOS.terminal.filesFor(nodeId);
+    var html = '';
+    if (persona) {
+      html += '<div class="term-head">' + esc(persona.owner) + '</div>';
+      html += '<div class="term-owner">' + esc(persona.bio) + '<br>★ — ценный файл</div>';
+      html += '<div class="term-dir">личное/</div>';
+      paths.forEach(function (path) {
+        var file = DATA.terminal.files[path];
+        if (file.owner) html += row(path, file.name);
+      });
+    }
+    html += '<div class="term-dir">служебное/</div>';
+    paths.forEach(function (path) {
+      if (!DATA.terminal.files[path].owner) html += row(path, path);
+    });
+    LOS.terminal.treeEl.innerHTML = html;
+  }
+
   function renderEntry(entry, path) {
-    // изображение с декодером
+    // декодер: старые картинки рисуются, личные фото раскрываются только текстом
+    if (entry.type === 'image' && LOS.canDecode() && !entry.pixel) {
+      LOS.terminal.paneEl.innerHTML = '<pre class="term-content">' +
+        LOS.util.escapeHtml(entry.name + '\n----------------------------------------\n' + entry.content.join('\n')) + '</pre>';
+      if (LOS.audio) LOS.audio.sfx('decode', 0.5);
+      addStealButton(path);
+      return;
+    }
     if (entry.type === 'image' && LOS.canDecode()) {
       LOS.terminal.paneEl.innerHTML = LOS.terminal.renderPixelImage(entry);
       if (LOS.audio) LOS.audio.sfx('decode', 0.5);
@@ -199,7 +246,7 @@
     if (LOS.terminal.modal) {
       LOS.terminal.modal.classList.remove('is-open');
       LOS.terminal.openNodeId = null;
-      LOS.bus.emit('terminal:close');
+      LOS.bus.emit('ui:context');
     }
   };
 

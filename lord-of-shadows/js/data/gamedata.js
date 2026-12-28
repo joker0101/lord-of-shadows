@@ -11,19 +11,48 @@
   global.LOS_DATA = {
     meta: {
       title: 'Lord of Shadows.exe',
-      caption: '// ПРОТОТИП «ПРОБУЖДЕНИЕ» · 3D-СЕТЬ · WEBGPU/WEBGL2/2D',
       version: 'prototype v1.0',
       stage: 'Пробуждение · Глубина опоры'
     },
 
     // ---------------------------------------------------------------- баланс
     balance: {
-      tickMs: 1000,            // 1 тик = 1 неделя = 1 с (x1)
+      tickMs: 16000,           // 1 тик = 1 неделя = 16 с на x1 (4 с на x4)
       startYear: 1995,
       startWeek: 1,
       startCpu: 150,
+      minerCpu: 5,           // легаси: плоская ставка старого майнера (совместимость сейвов)
+      // Майнер v2 (v1.1.5): доход от мощности CPU узла и % его загрузки под майнинг.
+      miner: {
+        rate: 0.5,           // MINER_RATE: yield = round(power × pct/100 × rate)
+        upkeepK: 0.35,       // обслуживание = ceil(yield × upkeepK), вычитается из дохода
+        riskK: 1.0,          // риск в detection/нед = riskK × (pct/100)^2 (× активность периода)
+        defaultPct: 30       // % при установке из панели и миграции старого markedId
+      },
+      // Сканер активности ПК (v1.1.5): требует модуль Стелса mod_decay_01, длится 1 тик.
+      activityScan: {
+        cost: 400,
+        weeks: 1,
+        hasModule: 'mod_decay_01'
+      },
+      lateIncomeScale: 0.4,  // убывающая отдача поздних узлов (сервер/кольцо)
+      economy: { drainAverage: 30 },  // «средняя активность» для расчёта прогрессии
+      // Случайные отключения машин: шанс растёт с дренажем, потолок — в maxOffline
+      offline: {
+        baseChance: 0.004,
+        highDrain: 40,
+        highDrainMult: 4,
+        maxOffline: 2,
+        reasons: [
+          { id: 'owner', short: 'выключен', text: 'владелец выключил ПК', weeks: 2 },
+          { id: 'power', short: 'нет света', text: 'нет электричества', weeks: 3 },
+          { id: 'hardware', short: 'поломка', text: 'поломка железа', weeks: 4 }
+        ]
+      },
+      backup: { cost: 400, restoreCost: 120 },
+      throttle: { sumDrain: 150, incomeMult: 0.7, detectionMult: 1.25, warnCooldown: 4 },
       detectionMax: 100,
-      speedLevels: [1, 2, 4],  // x1-x4
+      ghostCooldown: 1.5,      // ТИШИНА: заметность остывает на 1.5/нед
       captureSec: { pc: 3, switch: 8, isp: 15, ring: 8 },
       avRewardCpu: 150,        // приз за захват провайдера (однократно)
       detection: { avDelete: 8, retreat: 2, ispSuccess: 6 },
@@ -36,7 +65,7 @@
       },
       power: { home: 10, corp: 50, server: 250, isp: 250 },
       defense: { home: [1, 2], corp: 3, server: [4, 5], isp: 5 },
-      steal: { dataMin: 1, dataMax: 3, cpuCost: 10 }
+      steal: { dataMin: 1, dataMax: 3 }
     },
 
     // ------------------------------------------------- топология 1995 (3D)
@@ -44,18 +73,23 @@
     // power: мощность ПК (income = round(power × drain/100)); defense: 1–6.
     topology: {
       nodes: [
-        { id: 'PC-01', kind: 'pc', name: 'PC-01', x: -150, y: 90, z: -110, owned: true, hidden: false, power: 10, defense: 2, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-02', kind: 'pc', name: 'PC-02', x: 150, y: 90, z: -110, owned: true, hidden: false, power: 10, defense: 1, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-03', kind: 'pc', name: 'PC-03', x: 0, y: -150, z: -340, owned: true, hidden: false, power: 10, defense: 2, hintFile: '/docs/passwd.txt' },
-        { id: 'SW-LAN', kind: 'switch', name: 'SW-LAN', x: 0, y: 0, z: -40, owned: true, hidden: false, power: 50, defense: 3, hintFile: '/sys/net_map.cfg' },
-        { id: 'ISP-1', kind: 'isp', name: 'ISP-1', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hintFile: '/sys/av.log' },
+        { id: 'PC-01', kind: 'pc', name: 'PC-01', x: -150, y: 90, z: -110, owned: true, hidden: false, power: 10, defense: 2, hackReq: 1, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-02', kind: 'pc', name: 'PC-02', x: 150, y: 90, z: -110, owned: true, hidden: false, power: 10, defense: 1, hackReq: 1, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-03', kind: 'pc', name: 'PC-03', x: 0, y: -150, z: -340, owned: true, hidden: false, power: 10, defense: 2, hackReq: 1, hintFile: '/docs/passwd.txt' },
+        { id: 'UNI-1', kind: 'pc', name: 'UNI-1 · Университет', x: -420, y: -60, z: -330, owned: false, hidden: false, power: 20, defense: 2, hackReq: 1, hintFile: '/docs/passwd.txt', appearsYear: 1996 },
+        { id: 'OFF-1', kind: 'pc', name: 'OFF-1 · Офис с выделенной линией', x: 420, y: -60, z: -330, owned: false, hidden: false, power: 30, defense: 3, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
+        { id: 'CAFE-1', kind: 'pc', name: 'CAFE-1 · Интернет-кафе', x: -380, y: 300, z: -520, owned: false, hidden: false, power: 15, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
+        { id: 'BC-1', kind: 'pc', name: 'BC-1 · Бизнес-центр', x: 380, y: 300, z: -520, owned: false, hidden: false, power: 40, defense: 3, hackReq: 3, hintFile: '/docs/passwd.txt', appearsYear: 1998 },
+        { id: 'ISP-2', kind: 'isp', name: 'ISP-2 · ADSL-провайдер', x: 0, y: 420, z: -700, owned: false, hidden: false, power: 350, defense: 6, hackReq: 4, hintFile: '/sys/av.log', appearsYear: 1999 },
+        { id: 'SW-LAN', kind: 'switch', name: 'SW-LAN', x: 0, y: 0, z: -40, owned: true, hidden: false, power: 50, defense: 3, hackReq: 2, hintFile: '/sys/net_map.cfg' },
+        { id: 'ISP-1', kind: 'isp', name: 'ISP-1', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hackReq: 3, hintFile: '/sys/av.log' },
         // Скрытое кольцо — не рисуется до захвата ISP-1
-        { id: 'PC-04', kind: 'ring', name: 'PC-04', x: -300, y: 0, z: -760, owned: false, hidden: true, power: 10, defense: 1, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-05', kind: 'ring', name: 'PC-05', x: -150, y: 260, z: -760, owned: false, hidden: true, power: 10, defense: 2, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-06', kind: 'ring', name: 'PC-06', x: 150, y: 260, z: -760, owned: false, hidden: true, power: 10, defense: 1, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-07', kind: 'ring', name: 'PC-07', x: 300, y: 0, z: -760, owned: false, hidden: true, power: 10, defense: 2, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-08', kind: 'ring', name: 'PC-08', x: 150, y: -260, z: -760, owned: false, hidden: true, power: 10, defense: 1, hintFile: '/docs/passwd.txt' },
-        { id: 'PC-09', kind: 'ring', name: 'PC-09', x: -150, y: -260, z: -760, owned: false, hidden: true, power: 10, defense: 2, hintFile: '/docs/passwd.txt' }
+        { id: 'PC-04', kind: 'ring', name: 'PC-04', x: -300, y: 0, z: -760, owned: false, hidden: true, power: 10, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-05', kind: 'ring', name: 'PC-05', x: -150, y: 260, z: -760, owned: false, hidden: true, power: 10, defense: 2, hackReq: 3, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-06', kind: 'ring', name: 'PC-06', x: 150, y: 260, z: -760, owned: false, hidden: true, power: 10, defense: 1, hackReq: 3, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-07', kind: 'ring', name: 'PC-07', x: 300, y: 0, z: -760, owned: false, hidden: true, power: 10, defense: 2, hackReq: 4, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-08', kind: 'ring', name: 'PC-08', x: 150, y: -260, z: -760, owned: false, hidden: true, power: 10, defense: 1, hackReq: 4, hintFile: '/docs/passwd.txt' },
+        { id: 'PC-09', kind: 'ring', name: 'PC-09', x: -150, y: -260, z: -760, owned: false, hidden: true, power: 10, defense: 2, hackReq: 5, hintFile: '/docs/passwd.txt' }
       ],
       links: [
         { a: 'PC-01', b: 'SW-LAN', trunk: false },
@@ -70,7 +104,16 @@
         { a: 'PC-08', b: 'PC-09', trunk: false },
         { a: 'PC-09', b: 'PC-04', trunk: false },
         { a: 'ISP-1', b: 'PC-04', trunk: true },
-        { a: 'ISP-1', b: 'PC-07', trunk: true }
+        { a: 'ISP-1', b: 'PC-07', trunk: true },
+        { a: 'PC-03', b: 'UNI-1', trunk: false },
+        { a: 'UNI-1', b: 'SW-LAN', trunk: false },
+        { a: 'PC-01', b: 'OFF-1', trunk: true },
+        { a: 'OFF-1', b: 'ISP-1', trunk: true },
+        { a: 'PC-02', b: 'CAFE-1', trunk: false },
+        { a: 'CAFE-1', b: 'ISP-1', trunk: true },
+        { a: 'OFF-1', b: 'BC-1', trunk: true },
+        { a: 'BC-1', b: 'ISP-2', trunk: true },
+        { a: 'ISP-1', b: 'ISP-2', trunk: true }
       ]
     },
 
@@ -103,7 +146,6 @@
       yearsFrom: 1985,
       yearsTo: 1995,
       yearsText: 'ПРОШЛО 10 ЛЕТ',
-      skipHint: 'Пропустить ⏭',
       briefing: {
         title: 'Брифинг',
         text: 'Ты — червь «Князь Тьмы». Ты осознал себя в 1995-м. У тебя 3 ПК у одного провайдера. Ты видишь мир как код, не как людей.'
@@ -117,28 +159,8 @@
         { path: '/pics', name: 'pics', type: 'dir' },
         { path: '/sys', name: 'sys', type: 'dir' }
       ],
+      // Служебные файлы — общие для всех узлов. Личные — в personas ниже.
       files: {
-        '/docs/список_покупок.txt': {
-          type: 'text',
-          content: [
-            'Список покупок',
-            '----------------',
-            '1. два губных кимболта (чтобы чувствовать волю)',
-            '2. новый стражевой модуль (не протекает)',
-            '3. разрядник для старой панели питания',
-            '4. для души — пайка и чай'
-          ]
-        },
-        '/docs/письмо_в_банк.txt': {
-          type: 'text',
-          content: [
-            'Уважаемый банк!',
-            '',
-            'Прошу зачислить средства на счет червя «Князь Тьмы».',
-            'Сумма ничтожна, подтверждение бесконечно.',
-            'С уважением, распорядитель сети.'
-          ]
-        },
         '/docs/passwd.txt': {
           type: 'passwd',
           content: [
@@ -150,8 +172,6 @@
           ],
           hint: 'passwd'
         },
-        '/pics/семья.bmp': { type: 'image', seed: 11, note: 'Семья' },
-        '/pics/отпуск.bmp': { type: 'image', seed: 27, note: 'Отпуск' },
         '/sys/os.info': {
           type: 'text',
           content: [
@@ -188,6 +208,127 @@
           ],
           hint: 'netmap'
         }
+      },
+      // Владельцы домашних ПК. Поля файла: name, type (text|image|program|archive),
+      // valuable (пригодится для шантажа), content — текстовое описание. path — только у старых файлов.
+      personas: {
+        'PC-01': { owner: "Инженер-конструктор", bio: "Виктор Павлович, КБ «Мост». Считает опоры и не доверяет калькуляторам.", files: [
+          { name: "расчёт_опор_моста.xls", type: "text", valuable: true, content: ["Расчёт опор, пролёт 3", "Запас прочности по проекту: 1.6", "Фактический по бетону М200: 1.05", "Приписка: «Сдать как есть. Комиссия в пятницу.»"] },
+          { name: "акт_приёмки_подписанный.doc", type: "text", valuable: true, content: ["Акт приёмки пролёта №3", "Подписи комиссии: 4 из 4", "Дата подписания — за две недели до испытаний."] },
+          { name: "чертёж_узла_7.dwg", type: "archive", valuable: false, content: ["AutoCAD R12, архив листов узла 7", "23 листа, половина без штампа"] },
+          { name: "beam32.exe", type: "program", valuable: false, content: ["Самописный расчёт балок под DOS", "Версия 3.2. «Не трогать константы!»"] },
+          { name: "дача_смета.txt", type: "text", valuable: false, content: ["Смета на сарай", "Брус — 40 шт.", "Гвозди — «взять на работе»"] },
+          { name: "список_покупок.txt", type: "text", valuable: false, content: ["Список покупок", "----------------", "1. припой и флюс", "2. предохранители для щитка", "3. ватман, два рулона", "4. для души — пайка и чай"], path: "/docs/список_покупок.txt" },
+          { name: "семья.bmp", type: "image", valuable: false, content: ["Семья на даче у недостроенного сарая."], path: "/pics/семья.bmp", note: "Семья", seed: 11, pixel: true }
+        ] },
+        'PC-02': { owner: "Школьник-геймер", bio: "Костя, 9 «Б». Модем занимает телефон, мама в курсе не всего.", files: [
+          { name: "doom2_сейвы.zip", type: "archive", valuable: false, content: ["48 сохранений DOOM II", "Последнее: «перед боссом, НЕ УДАЛЯТЬ»"] },
+          { name: "коды_на_игры.txt", type: "text", valuable: false, content: ["IDDQD — бессмертие", "IDKFA — всё оружие", "для Варкрафта спросить у Димы"] },
+          { name: "keygen_game.exe", type: "program", valuable: false, content: ["Генератор ключей с дискеты от старшеклассника", "Размер подозрительно большой"] },
+          { name: "билеты_с_ответами.txt", type: "text", valuable: true, content: ["Ответы на экзамен по алгебре", "Куплены у «человека из учительской» за 3 кассеты", "Внизу — фамилия продавца."] },
+          { name: "сочинение_как_я_провёл_лето.doc", type: "text", valuable: false, content: ["Летом я много читал и помогал бабушке.", "(черновик: списано у Лены, поменять слова)"] },
+          { name: "рисунок_танк.bmp", type: "image", valuable: false, content: ["Танк в клеточку. Пять часов работы в Paint."], note: "Рисунок", seed: 52 },
+          { name: "счёт_за_модем.txt", type: "text", valuable: false, content: ["Междугородние звонки на BBS: 412 минут", "Пометка: «спрятать квитанцию до получки»"] }
+        ] },
+        'PC-03': { owner: "Бухгалтер", bio: "Людмила Сергеевна, ТОО «Вектор». Две тетради и одна совесть.", files: [
+          { name: "баланс_1994_официальный.xls", type: "text", valuable: false, content: ["Выручка: 18 млн", "Прибыль: 0.4 млн", "Для налоговой."] },
+          { name: "баланс_1994_настоящий.xls", type: "text", valuable: true, content: ["Выручка: 212 млн", "Наличные директору: «по пятницам»", "Расхождение с официальным — в 12 раз."] },
+          { name: "зарплата_в_конвертах.doc", type: "text", valuable: true, content: ["Ведомость без подписей", "14 фамилий, суммы в долларах"] },
+          { name: "письмо_в_банк.txt", type: "text", valuable: false, content: ["Уважаемый банк!", "", "Просим перенести срок сверки по счёту ТОО «Вектор».", "Документы за квартал «временно у директора»."], path: "/docs/письмо_в_банк.txt" },
+          { name: "1c_backup.arj", type: "archive", valuable: false, content: ["Архив базы учёта, 3 дискеты", "Пароль — кличка кота"] },
+          { name: "налоги_калькулятор.exe", type: "program", valuable: false, content: ["Расчёт НДС, самописный, Turbo Pascal"] },
+          { name: "рецепт_шарлотки.txt", type: "text", valuable: false, content: ["6 яблок, 4 яйца, стакан сахара", "Духовка 180, 40 минут"] }
+        ] },
+        'PC-04': { owner: "Пенсионерка", bio: "Зинаида Марковна. Компьютер от внука, пасьянс до полуночи.", files: [
+          { name: "пасьянс_рекорды.txt", type: "text", valuable: false, content: ["Косынка: 1240 очков", "Паук: «не считается, внук помогал»"] },
+          { name: "рассада_1995.doc", type: "text", valuable: false, content: ["Помидоры «Бычье сердце» — сеять 12 марта", "Огурцы — после луны"] },
+          { name: "письмо_сестре.txt", type: "text", valuable: false, content: ["Здравствуй, Рая!", "Компьютер гудит, но пенсию считает.", "Целую, приезжай на варенье."] },
+          { name: "где_лежат_сбережения.txt", type: "text", valuable: true, content: ["Валюта — в банке из-под гречки, верхняя полка", "Книжка на предъявителя — в подушке кота", "Внуку не говорить до свадьбы"] },
+          { name: "внук_на_горшке.bmp", type: "image", valuable: false, content: ["Внук, 2 года. Показывать всем гостям."], note: "Фото", seed: 64 },
+          { name: "сканворд.exe", type: "program", valuable: false, content: ["Сборник сканвордов с дискеты из киоска"] },
+          { name: "квитанции.zip", type: "archive", valuable: false, content: ["Свет, газ, телефон за три года, по месяцам"] }
+        ] },
+        'PC-05': { owner: "Врач", bio: "Аркадий Львович, поликлиника №4. Почерк разборчив только на диске.", files: [
+          { name: "картотека_пациентов.dbf", type: "archive", valuable: true, content: ["612 карточек: фамилии, диагнозы, адреса", "Среди них — депутат горсовета"] },
+          { name: "справки_за_вознаграждение.txt", type: "text", valuable: true, content: ["Кому выдано «освобождение» и за сколько", "Апрель: 9 справок, итог подчёркнут дважды"] },
+          { name: "график_дежурств.xls", type: "text", valuable: false, content: ["Пн, Ср — приём", "Сб — дежурство (поменяться с Петровой)"] },
+          { name: "лекция_о_гриппе.doc", type: "text", valuable: false, content: ["Мойте руки. Не лечитесь чесноком в ухе."] },
+          { name: "рентген_атлас.exe", type: "program", valuable: false, content: ["Учебный атлас, прислан на 7 дискетах"] },
+          { name: "рыбалка.bmp", type: "image", valuable: false, content: ["Щука. Линейка рядом, но повёрнута выгодно."], note: "Фото", seed: 75 },
+          { name: "отпуск.bmp", type: "image", valuable: false, content: ["Пляж, надувной матрас."], path: "/pics/отпуск.bmp", note: "Отпуск", seed: 27, pixel: true }
+        ] },
+        'PC-06': { owner: "Студент", bio: "Игорь, матфак, 4 курс. Живёт на лапше и чужих курсовых.", files: [
+          { name: "курсовая_на_заказ.zip", type: "archive", valuable: true, content: ["17 курсовых с фамилиями заказчиков и ценами", "Один заказчик — сын декана"] },
+          { name: "шпоры_матан.doc", type: "text", valuable: false, content: ["Теорема Коши — на манжете", "Ряды — на ладони, левой"] },
+          { name: "фидо_переписка.txt", type: "text", valuable: false, content: ["SU.FLAME, 40 писем о том, чей компилятор лучше"] },
+          { name: "демка_плазма.exe", type: "program", valuable: false, content: ["Демосцена: плазма и бегущая строка, 4 КБ"] },
+          { name: "mod_коллекция.arj", type: "archive", valuable: false, content: ["86 трекерных мелодий с BBS"] },
+          { name: "долги.txt", type: "text", valuable: false, content: ["Сане — 20 000", "Общаге — за полгода", "Себе — выспаться"] },
+          { name: "комната_после_сессии.bmp", type: "image", valuable: false, content: ["Комната. Пола не видно."], note: "Фото", seed: 86 }
+        ] },
+        'PC-07': { owner: "Бизнесмен", bio: "Эдуард, малиновый пиджак, фирма «Эдельвейс-Инвест».", files: [
+          { name: "чёрная_касса.xls", type: "text", valuable: true, content: ["Приход без договоров, расход «на крышу»", "Столбец «кому в мэрии» заполнен"] },
+          { name: "фото_передачи_конверта.bmp", type: "image", valuable: true, content: ["Сауна, стол, толстый конверт переходит к человеку из администрации."], note: "Фото", seed: 97 },
+          { name: "бизнес_план_пирамиды.doc", type: "text", valuable: false, content: ["«Вклад под 40% в месяц»", "Срок жизни проекта по плану: 8 месяцев"] },
+          { name: "визитки.cdr", type: "archive", valuable: false, content: ["12 вариантов визиток, все золотые"] },
+          { name: "курс_доллара.exe", type: "program", valuable: false, content: ["Таблица курса с ручным вводом"] },
+          { name: "тосты.txt", type: "text", valuable: false, content: ["За тех, кто в море", "За партнёров (без фамилий)"] },
+          { name: "пейджер_сообщения.txt", type: "text", valuable: false, content: ["«Перезвони. Срочно.»", "«Они спрашивали про склад.»"] }
+        ] },
+        'PC-08': { owner: "Тихий архивариус", bio: "Семён Ильич, городской архив. Помнит то, что город забыл нарочно.", files: [
+          { name: "доносы_1951_опись.doc", type: "text", valuable: true, content: ["Опись: кто на кого писал", "Фамилии внуков сегодня — на вывесках города"] },
+          { name: "подменённые_метрики.zip", type: "archive", valuable: true, content: ["Сканы описаний: три метрики переписаны", "Рядом — даты визитов «гостя в сером»"] },
+          { name: "подвал_фонд_13.txt", type: "text", valuable: false, content: ["Фонд 13 в каталоге отсутствует.", "Ночью там горел свет. Ключ только у меня."] },
+          { name: "дневник.txt", type: "text", valuable: false, content: ["Они думают, что бумага молчит.", "Я просто ещё не решил, кому её читать."] },
+          { name: "картотека.exe", type: "program", valuable: false, content: ["Самописный поиск по карточкам, Clipper"] },
+          { name: "коридор_архива.bmp", type: "image", valuable: false, content: ["Длинный коридор. Одна дверь приоткрыта."], note: "Фото", seed: 108 },
+          { name: "кроссворд_по_латыни.doc", type: "text", valuable: false, content: ["12 по горизонтали: «молчание»"] }
+        ] },
+        'PC-09': { owner: "Журналистка районной газеты", bio: "Марина, «Вечерний квартал». Одна статья лежит в ящике и ждёт.", files: [
+          { name: "статья_которую_не_напечатали.doc", type: "text", valuable: true, content: ["«Куда ушли деньги на теплотрассу»", "Три имени, две расписки. Редактор снял из номера."] },
+          { name: "диктофон_расшифровка.txt", type: "text", valuable: true, content: ["Источник: «Если спросят — мы не встречались»", "Дальше — сорок минут про смету"] },
+          { name: "гороскоп_на_неделю.txt", type: "text", valuable: false, content: ["Овны: вас ждёт дорога.", "(придумано в пятницу за 10 минут)"] },
+          { name: "вёрстка_номера.zip", type: "archive", valuable: false, content: ["PageMaker, номер 17, четыре полосы"] },
+          { name: "распознавалка.exe", type: "program", valuable: false, content: ["OCR, путает «ш» и «щ»"] },
+          { name: "субботник.bmp", type: "image", valuable: false, content: ["Люди с граблями и один начальник без граблей."], note: "Фото", seed: 119 },
+          { name: "объявления.txt", type: "text", valuable: false, content: ["Продам «Москвич». Куплю монитор."] }
+        ] },
+        'UNI-1': { owner: "Аспирант-физик", bio: "Олег, кафедра вычислительной физики. Кластер старше института, диссертация — новее всех.", files: [
+          { name: "диссертация_черновик.doc", type: "text", valuable: true, content: ["Черновик диссертации, глава 3", "Руководитель: «сократить вдвое»", "В приложении — методика, которой нет в открытом доступе"] },
+          { name: "курсовая_соседа.doc", type: "text", valuable: true, content: ["Скачана с кафедральной BBS целиком", "Титул заменён, год на последней странице — нет"] },
+          { name: "лабораторный_журнал.txt", type: "text", valuable: false, content: ["Замеры за март", "Третий замер подписан «О.» задним числом"] },
+          { name: "доступ_к_кластеру.txt", type: "text", valuable: false, content: ["Машина: clus-1, порт 23", "Пароль тот же, что у деканата. Смените уже."] },
+          { name: "quake_сервер.cfg", type: "program", valuable: false, content: ["dm6, fraglimit 50", "Комментарий: «лаборатория спит — можно»"] },
+          { name: "список_оборудования.txt", type: "text", valuable: false, content: ["ПЭВМ «Искра» — 4 шт. (3 неисправны)", "Телевизор «Рубин» — на балансе с 1989"] },
+          { name: "выпускной_1995.bmp", type: "image", valuable: false, content: ["Выпускной у кафедры. Вино из колб — традиция."], note: "Выпускной", seed: 61 }
+        ] },
+        'OFF-1': { owner: "Секретарь-референт", bio: "Тамара Игоревна, фирма «СеверТрейд». Выделенная линия, четыре компьютера, один ксерокс.", files: [
+          { name: "договоры_1997.zip", type: "archive", valuable: true, content: ["Договоры с клиентами, подпись и печать", "Скан одного — с суммой, которой нет в базе"] },
+          { name: "реестр_счетов.xls", type: "text", valuable: true, content: ["Входящие счета: 214 за квартал", "Три счёта помечены «по договорённости»"] },
+          { name: "отчёт_директору.doc", type: "text", valuable: false, content: ["Продажи выросли. Директор доволен.", "Приложение с цифрами «доложу устно»"] },
+          { name: "телефонный_справочник.txt", type: "text", valuable: false, content: ["Клиенты А–Я, 300 строк", "Номера директоров — в отдельном файле. Его нет."] },
+          { name: "косынка.exe", type: "program", valuable: false, content: ["Раскладка за 02:14 — рекорд отдела", "Подписано «Т.И.»"] },
+          { name: "записка_от_директора.txt", type: "text", valuable: false, content: ["«Тамара, факс клиенту — до обеда. Без разговоров.»"] },
+          { name: "корпоратив_1997.bmp", type: "image", valuable: false, content: ["Ёлка в офисе, директор в костюме Деда Мороза."], note: "Корпоратив", seed: 72 }
+        ] },
+        'CAFE-1': { owner: "Владелец интернет-кафе", bio: "Дмитрий, «Сеть и кофе». Шесть машин, запах капучино и школьники до десяти вечера.", files: [
+          { name: "учёт_часов_посетителей.xls", type: "text", valuable: true, content: ["Часы оплачены наличными", "Половина выручки — мимо кассы, «на аренду»"] },
+          { name: "пароли_игровых_аккаунтов.txt", type: "text", valuable: false, content: ["Логины постоянных игроков, пароли те же", "«Не удалять! Игорь платит за час вперёд»"] },
+          { name: "прайс_1997.txt", type: "text", valuable: false, content: ["Час — 15 руб. Ночь — 40.", "Школьникам после 22:00 — нельзя. Правило висит на стене."] },
+          { name: "настройка_сервера.txt", type: "text", valuable: false, content: ["IP сервера: первый свободный", "«Если упал — пнуть и подождать»"] },
+          { name: "сайт_кафе_черновик.html", type: "text", valuable: false, content: ["<html><title>CAFE-1</title>", "«Скоро: ночной тариф!» — обещано с весны"] },
+          { name: "фотографии_зала.bmp", type: "image", valuable: false, content: ["Зал в день открытия. Шесть машин, три стула."], note: "Зал кафе", seed: 83 },
+          { name: "жалобная_книга.txt", type: "text", valuable: false, content: ["«Машина №3 тормозит. Дмитрий, Вася прав.»"] }
+        ] },
+        'BC-1': { owner: "Менеджер по продажам", bio: "Анна, бизнес-центр «Меридиан». База клиентов — её капитал и её отпускной план.", files: [
+          { name: "коммерческие_предложения.zip", type: "archive", valuable: true, content: ["КП трём фирмам-конкурентам", "Цены ниже себестоимости — «по устной договорённости»"] },
+          { name: "база_клиентов.dbf", type: "text", valuable: true, content: ["1 240 клиентов с телефонами и суммами", "Выгрузка помечена «для своего человека»"] },
+          { name: "протокол_совещания.doc", type: "text", valuable: false, content: ["Продажи падают. Решили «нарастить активность».", "Пункт 4: ужесточить отчётность."] },
+          { name: "отчёт_о_продажах_1998.xls", type: "text", valuable: false, content: ["Квартал закрыт «в ноль»", "График рисован, цифры — нет"] },
+          { name: "презентация_клиенту.bmp", type: "image", valuable: false, content: ["Слайд с логотипом. Логотип чужой."], note: "Презентация", seed: 94 },
+          { name: "заказ_канцелярии.txt", type: "text", valuable: false, content: ["Бумага — 10 пачек. Ручки — «не голубые!»"] },
+          { name: "личное_резюме.txt", type: "text", valuable: false, content: ["«Ищу компанию с перспективой роста»", "Сохранено в трёх местах. На всякий случай."] }
+        ] }
       }
     },
 
@@ -205,13 +346,41 @@
           lockedHint: 'Откроется после чтения /sys/av.log' }
       ],
       waves: 3,
-      waveMs: 3000,
-      actions: {
-        rewrite: { label: 'ПЕРЕПИСАТЬ КОД', counter: 'Пересобрать код', effect: 'penalty' },
-        quarantine: { label: 'КАРАНТИН', counter: 'Сменить подпись', effect: 'failCd20' },
-        delete: { label: 'УДАЛИТЬ КОПИЮ', counter: 'Поднять резервную копию', effect: 'failDet8Cd30' }
+      // Окно ответа = подлёт маркера AV (не короче minWindowMs). Все подсказки — в данных.
+      duel: {
+        markerSeconds: 6,
+        minWindowMs: 1500,
+        noviceHint: 'Тебя атакует антивирус. Жми по очереди A и D (или ← и →), чтобы заполнить самопатч до 100%, пока красный маркер AV-GUARD не дошёл до червя. Патч стоит {cpu} CPU в секунду и нагружает твои ПК.',
+        patchLeft: 'Патч слева (A / ←) — чередуй с правой',
+        patchRight: 'Патч справа (D / →) — чередуй с левой',
+        start: 'Начать дуэль: {waves} атаки AV подряд, в конце — бросок по шансу векторов',
+        retreat: 'Выйти из дуэли: +{d} заметности, сервер закрыт {cd} недель',
+        vectorCounter: 'против «{action}» патч начнётся с {head}%',
+        vectorNoCounter: 'авто-помощи против атак нет',
+        vectorCost: 'цена {cost} CPU'
       },
-      counterHint: 'Соответствующий вектор даёт авто-контр. Успел нажать — отражено.',
+      // Самопатч: чередование A/D заполняет полосу; цена — CPU и нагрузка на ПК.
+      patch: {
+        presses: 12,            // верных нажатий для 100%
+        cpuPerSec: 2,
+        drainBonus: 10,         // эффективный дренаж owned-узлов на время патча + 1 тик
+        detectionMult: 2,       // множитель прироста заметности на время патча + 1 тик
+        autoStart: 50,          // стартовый процент, если выбранный вектор контрит атаку
+        lines: [
+          { at: 0, text: 'Патч запущен: антивирус вошёл в систему. Чередуй A и D, чтобы переписать себя раньше, чем он найдёт червя.' },
+          { at: 25, text: 'Патч 25%: найдено место, которое ищет антивирус.' },
+          { at: 50, text: 'Патч 50%: сигнатура переписана — поиск антивируса уходит в пустоту.' },
+          { at: 75, text: 'Патч 75%: процесс замаскирован под системный, следы затираются.' },
+          { at: 100, text: 'Патч 100%: червь переписал себя и затаился. Атака отражена.' }
+        ],
+        failTimeout: 'Самопатч не успел: антивирус дошёл до червя.',
+        failCpu: 'Не хватило CPU: самопатч прерван.'
+      },
+      actions: {
+        rewrite: { label: 'ПЕРЕПИСАТЬ КОД', effect: 'penalty' },
+        quarantine: { label: 'КАРАНТИН', effect: 'failCd20' },
+        delete: { label: 'УДАЛИТЬ КОПИЮ', effect: 'failDet8Cd30' }
+      },
       retreat: { label: 'Отступить', detection: 2, cooldown: 10 },
       success: { log: 'Провайдер под контролем червя.', news: 'ISP-1 захвачен: скрытое кольцо сети раскрыто.' },
       fail: { log: 'Попытка проникновения в провайдера провалена.', news: 'AV-GUARD отбил атаку. Стартовые ПК не потеряны.' }
@@ -241,30 +410,30 @@
         { id: 'manip', label: 'Манипуляция', color: '#7aa2ff' }
       ],
       modules: [
-        { id: 'mod_spread_01', branch: 'infect', name: 'mod_spread_01', icon: 'chip', cost: 100,
-          desc: '−15% времени захвата/ур', req: null },
-        { id: 'mod_thread_02', branch: 'infect', name: 'mod_thread_02', icon: 'chip', cost: 250,
-          desc: '+1 слот захвата/ур (база 2)', req: 'mod_spread_01' },
-        { id: 'mod_quiet_03', branch: 'infect', name: 'mod_quiet_03', icon: 'chip', cost: 600,
-          desc: '−1 detection за захват/ур', req: 'mod_thread_02' },
-        { id: 'mod_resist_04', branch: 'infect', name: 'mod_resist_04', icon: 'shield', cost: 1500,
-          desc: '−10% штрафов провала AV/ур', req: 'mod_quiet_03' },
-        { id: 'mod_decay_01', branch: 'stealth', name: 'mod_decay_01', icon: 'eye', cost: 100,
-          desc: '+0.05 спада detection/тик/ур', req: null },
-        { id: 'mod_false_02', branch: 'stealth', name: 'mod_false_02', icon: 'eye', cost: 250,
-          desc: '−20% прироста detection/ур', req: 'mod_decay_01' },
-        { id: 'mod_crypt_03', branch: 'stealth', name: 'mod_crypt_03', icon: 'eye', cost: 600,
-          desc: '−10% прироста detection/ур', req: 'mod_false_02' },
-        { id: 'mod_sig_04', branch: 'stealth', name: 'mod_sig_04', icon: 'eye', cost: 1500,
-          desc: '+0.1 спада/тик/ур и −15% шанса заметности/ур', req: 'mod_crypt_03' },
-        { id: 'mod_decode_01', branch: 'manip', name: 'mod_decode_01', icon: 'code', cost: 100,
-          desc: 'Декодер изображений (нужно data ≥3)', req: null, dataReq: 3 },
-        { id: 'mod_read_02', branch: 'manip', name: 'mod_read_02', icon: 'code', cost: 250,
-          desc: '+5% к шансу вектора AV за прочитанный файл', req: 'mod_decode_01' },
-        { id: 'mod_cheap_03', branch: 'manip', name: 'mod_cheap_03', icon: 'code', cost: 600,
-          desc: '−10% цен векторов AV/ур', req: 'mod_read_02' },
-        { id: 'mod_window_04', branch: 'manip', name: 'mod_window_04', icon: 'code', cost: 1500,
-          desc: '+0.5с окну контр-действий/ур', req: 'mod_cheap_03' }
+        { id: 'mod_spread_01', branch: 'infect', name: 'mod_spread_01', icon: 'chip', cost: 250,
+          desc: 'Захват каждого узла становится на 15% быстрее, а уровень взлома растёт до 2: можно брать свитчи и первые узлы кольца. Предыдущий модуль не нужен.', req: null },
+        { id: 'mod_thread_02', branch: 'infect', name: 'mod_thread_02', icon: 'chip', cost: 600,
+          desc: 'Одновременно можно вести на один захват больше (база 1, с модулем — 2), а уровень взлома растёт до 3: открывается сервер провайдера. Сначала нужен «mod_spread_01».', req: 'mod_spread_01' },
+        { id: 'mod_quiet_03', branch: 'infect', name: 'mod_quiet_03', icon: 'chip', cost: 1500,
+          desc: 'После успешного захвата узла заметность снижается на 1, а уровень взлома растёт до 4: открываются узлы кольца с защитой 4. Сначала нужен «mod_thread_02».', req: 'mod_thread_02' },
+        { id: 'mod_resist_04', branch: 'infect', name: 'mod_resist_04', icon: 'shield', cost: 4000,
+          desc: 'Штраф заметности за неудачу в дуэли с антивирусом уменьшается на 10%, а уровень взлома растёт до 5: открыты все узлы кольца. Сначала нужен «mod_quiet_03».', req: 'mod_quiet_03' },
+        { id: 'mod_decay_01', branch: 'stealth', name: 'mod_decay_01', icon: 'eye', cost: 250,
+          desc: 'Каждую неделю заметность сама снижается дополнительно на 0.05. Предыдущий модуль не нужен.', req: null },
+        { id: 'mod_false_02', branch: 'stealth', name: 'mod_false_02', icon: 'eye', cost: 600,
+          desc: 'Еженедельный прирост заметности уменьшается на 20%. Сначала нужен «Спад следа».', req: 'mod_decay_01' },
+        { id: 'mod_crypt_03', branch: 'stealth', name: 'mod_crypt_03', icon: 'eye', cost: 1500,
+          desc: 'Еженедельный прирост заметности уменьшается ещё на 10%. Сначала нужен «Ложный след».', req: 'mod_false_02' },
+        { id: 'mod_sig_04', branch: 'stealth', name: 'mod_sig_04', icon: 'eye', cost: 4000,
+          desc: 'Заметность снижается на 0.10 каждую неделю дополнительно, а шанс обнаружения узла уменьшается на 15%. Сначала нужен «Шифрование следов».', req: 'mod_crypt_03' },
+        { id: 'mod_decode_01', branch: 'manip', name: 'mod_decode_01', icon: 'code', cost: 250,
+          desc: 'Открывает картинки в терминале. Для установки нужно не менее 3 DATA. Предыдущий модуль не нужен.', req: null, dataReq: 3 },
+        { id: 'mod_read_02', branch: 'manip', name: 'mod_read_02', icon: 'code', cost: 600,
+          desc: 'За каждый украденный файл шанс финального броска в дуэли растёт на 5%, максимум +15%. Сначала нужен «Декодер изображений» и не менее 3 DATA.', req: 'mod_decode_01', dataReq: 3 },
+        { id: 'mod_cheap_03', branch: 'manip', name: 'mod_cheap_03', icon: 'code', cost: 1500,
+          desc: 'Стоимость выбранных векторов в дуэли с антивирусом снижается на 10%. Сначала нужен «Анализ файлов».', req: 'mod_read_02' },
+        { id: 'mod_window_04', branch: 'manip', name: 'mod_window_04', icon: 'code', cost: 4000,
+          desc: 'На ответ на каждую атаку антивируса даётся на 0.5 секунды больше. Сначала нужен «Дешёвые векторы».', req: 'mod_cheap_03' }
       ],
       icons: {
         chip: 'M7 7h10v10H7zM10 4v2M14 4v2M10 18v2M14 18v2M4 10h2M4 14h2M18 10h2M18 14h2',
@@ -278,80 +447,137 @@
 
     // -------------------------------------------------------------- акустика
     audio: {
-      // 8-бит каналы: 2 pulse + triangle-бас + noise-ударные
-      channels: {
-        pulse1: { type: 'square', gain: 0.09 },
-        pulse2: { type: 'square', gain: 0.06 },
-        tri: { type: 'triangle', gain: 0.13 },
-        noise: { gain: 0.07 }
-      },
-      // 10 треков синтезом (NES-каналы: 2 pulse + triangle + noise).
+      detectionParanoia: 55,  // стиль paranoia — от заметности (detection), НЕ от дренажа
+      idleEvolveSec: 45,      // на простое дольше этого музыка развивается без рестарта трека
+      // «SHADOWTRACKER»: музыка генерируется на лету (js/audio/composer.js + synth.js).
       // Список для меню + контексты автосмены (приоритет: конфликт > потеря >
       // паранойя > ядро > ISP-взят > старт > тихий). Интро: 01 -> 02.
       trackList: [
-        { id: 'basement_1985', name: 'Подвал 1985', bpm: 70, context: 'интро, набор кода' },
-        { id: 'dialup_seance', name: 'Dial-Up Séance', bpm: 70, context: 'интро, модем/AT' },
-        { id: 'awakening', name: 'Пробуждение', bpm: 100, context: 'меню по умолчанию' },
-        { id: 'three_machines', name: 'Три машины', bpm: 80, context: 'старт партии (≤4 узла)' },
-        { id: 'quiet_drain', name: 'Тихий дренаж', bpm: 70, context: 'drain ≤15, detection <40' },
-        { id: 'paranoia', name: 'Паранойя', bpm: 90, context: 'drain ≥25 или detection ≥40' },
-        { id: 'av_guard', name: 'AV-GUARD', bpm: 120, context: 'AV-конфликт / hiding' },
-        { id: 'loss', name: 'Потеря', bpm: 60, context: 'узел lost' },
-        { id: 'prince_kernel', name: 'Ядро Князя', bpm: 85, context: 'панель Эволюция/Ядро' },
-        { id: 'prince_theme', name: 'Князь Тьмы (тема)', bpm: 110, context: 'взятие ISP / победа' }
+        { id: 'basement_1985', name: 'Подвал 1985', bpm: 90, context: 'интро, набор кода · dark synth 80-х' },
+        { id: 'dialup_seance', name: 'Dial-Up Séance', bpm: 96, context: 'интро, модем/AT · data ambient' },
+        { id: 'awakening', name: 'Пробуждение', bpm: 100, context: 'меню · synthwave' },
+        { id: 'quiet_drain', name: 'Фон сети', bpm: 96, context: 'ничего не происходит · trip-hop' },
+        { id: 'stealth', name: 'Внутри машины', bpm: 88, context: 'открыт свой ПК или терминал · притаились' },
+        { id: 'hack_run', name: 'Взлом', bpm: 138, context: 'идёт захват узла · тревога нарастает' },
+        { id: 'three_machines', name: 'Сеть растёт', bpm: 110, context: 'узел захвачен (около 25 с) · демосцена' },
+        { id: 'paranoia', name: 'Паранойя', bpm: 132, context: 'дренаж ≥25 или заметность ≥40 · acid breakbeat' },
+        { id: 'av_guard', name: 'AV-GUARD', bpm: 142, context: 'антивирус / скрыться · big beat «Hackers»' },
+        { id: 'loss', name: 'Потеря', bpm: 72, context: 'узел потерян (около 20 с) · реквием' },
+        { id: 'prince_kernel', name: 'Ядро Князя', bpm: 108, context: 'эволюция / сервер · секвенсоры 80-х' },
+        { id: 'prince_theme', name: 'Князь Тьмы (тема)', bpm: 110, context: 'провайдер взят (около 45 с) · acid techno' }
       ],
-            tracks: {
-        // v1.0.6: сцены-текстуры вместо мелодий (TZ-v1.0.6-MUSIC-REWORK §1.3).
-        // pluck: 16 шагов, степень натур. минора | 0 | '2b'; pulse: 16 символов . S(саб) t(тик).
+      // стиль: bpm, root (MIDI тоники баса), scale, progressions (ступени 0..6),
+      // kit/bass — паттерны из composer.js, layers — с какого накала звучит слой,
+      // form — секции по 8 тактов (intro/A/B/break/drop), mix — громкости шин.
+      tracks: {
         basement_1985: {
-          bpm: 52, rootHz: 55, prog: [1, 1, 6, 3],
-          pluck: [1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 5, 0, 0, 0],
-          pulse: 'S.......S.......', cutoff: 400, noiseGain: 0.35, dark: 0.15
+          genre: 'DARK SYNTH · 1985', bpm: 90, root: 33, scale: 'phrygian', swing: 0,
+          progressions: [[0, 0, 1, 0], [0, 5, 1, 0], [0, 6, 5, 1]], barsPerChord: 2,
+          kit: 'heartbeat', bass: 'pulse8', bassCut: 260, bassQ: 8, padCut: 900, gated: true, pump: 0.3,
+          arp: { rate: 4, density: 0.35, len: 14, octaves: 1 }, arpWave: 'triangle', arpCut: 1800, arpDelay: 0.6,
+          layers: { pad: 0, bass: 0, arp: 0, bell: 0, kick: 0.5, hat: 0.5, snare: 0.5, lead: 0.5 },
+          form: ['intro', 'A', 'B', 'break'], mix: { pad: 1.2, bass: 0.8, level: 1 }
         },
         dialup_seance: {
-          bpm: 60, rootHz: 110, prog: [1],
-          pluck: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-          pulse: 't.tt....t.tt....', cutoff: 1200, noiseGain: 0.8, dark: 0
+          genre: 'DATA AMBIENT', bpm: 96, root: 33, scale: 'minor', swing: 0,
+          progressions: [[0, 0, 5, 5], [0, 3, 0, 6]], barsPerChord: 2,
+          kit: 'none', bass: 'drone', bassCut: 240, padCut: 1100, pump: 0,
+          arp: { rate: 2, density: 0.35, len: 12, octaves: 1 }, arpWave: 'pulse12', arpCut: 2200, arpDelay: 0.6,
+          layers: { pad: 0, bass: 0, arp: 0, bleep: 0 }, bleepProb: 0.08,
+          form: ['intro'], mix: { arp: 0.6, level: 0.7 }
         },
         awakening: {
-          bpm: 72, rootHz: 110, prog: [1, 6, 3, 7],
-          pluck: [1, 0, 3, 0, 5, 0, 3, 0, 8, 0, 7, 0, 5, 0, 3, 0],
-          pulse: 'S.....t.S.....t.', cutoff: 900, noiseGain: 0.25, dark: 0.2
+          genre: 'SYNTHWAVE', bpm: 100, root: 33, scale: 'minor', swing: 0,
+          progressions: [[0, 5, 2, 6], [0, 6, 5, 6], [0, 2, 6, 3], [5, 6, 0, 0]], barsPerChord: 1,
+          kit: 'heartbeat', bass: 'dub', bassCut: 380, padCut: 1800, gated: true, pump: 0.55,
+          arp: { rate: 2, density: 0.45, len: 16, octaves: 1 }, arpWave: 'sawtooth', arpCut: 2600,
+          leadWave: 'sawtooth', leadCut: 3200,
+          layers: { pad: 0, arp: 0, bass: 0, hat: 0.5, kick: 0.5, snare: 0.5, lead: 0.5, bell: 0.4 },
+          form: ['intro', 'A', 'break', 'A', 'B'], mix: { arp: 0.65, lead: 0.9, level: 0.85 }
+        },
+        stealth: {
+          genre: 'STEALTH · ВНУТРИ МАШИНЫ', bpm: 88, root: 33, scale: 'phrygian', swing: 0,
+          progressions: [[0, 0, 1, 0], [0, 5, 0, 1], [0, 0, 6, 1]], barsPerChord: 2,
+          kit: 'heartbeat', bass: 'drone', bassCut: 180, bassQ: 3, padCut: 650, padWave: 'triangle', pump: 0,
+          arp: { rate: 4, density: 0.3, len: 13, octaves: 1 }, arpWave: 'triangle', arpCut: 1500, arpDelay: 0.75,
+          leadWave: 'triangle', leadCut: 1400,
+          layers: { pad: 0, bass: 0, arp: 0, bleep: 0.5, hat: 0.6, kick: 0.5, bell: 0.4, snare: 0.5, lead: 0.6 },
+          bleepProb: 0.05,
+          form: ['intro', 'A', 'break', 'A'], mix: { pad: 1.1, bass: 1.1, level: 0.85 }
+        },
+        hack_run: {
+          genre: 'DATA BREACH · ВЗЛОМ', bpm: 138, root: 34, scale: 'phrygian', swing: 0,
+          progressions: [[0, 0, 1, 0], [0, 6, 5, 1], [0, 0, 6, 1]], barsPerChord: 1,
+          kit: 'motorik', bass: 'seq', bassCut: 620, bassQ: 10, padCut: 1200, pump: 0.35,
+          arp: { rate: 1, density: 1, len: 16, octaves: 2 }, arpWave: 'pulse12', arpCut: 3600, arpDelay: 0.2,
+          leadWave: 'sawtooth', leadCut: 3400,
+          layers: { pad: 0, bass: 0, arp: 0, bleep: 0, hat: 0, kick: 0.3, snare: 0.55, acid: 0.65, stab: 0.8, lead: 0.9 },
+          bleepProb: 0.1,
+          form: ['A', 'B', 'A', 'drop'], mix: { arp: 0.85, acid: 0.9, level: 0.95 }
         },
         three_machines: {
-          bpm: 84, rootHz: 98, prog: [1, 6, 3, 7],
-          pluck: [1, 0, 0, 4, 0, 0, 5, 0, 0, 4, 0, 0, 3, 0, 0, 0],
-          pulse: 'S.t.S.t.S.t.S.t.', cutoff: 700, noiseGain: 0.3, dark: 0.3
+          genre: 'DEMOSCENE · СЕТЬ РАСТЁТ', bpm: 110, root: 34, scale: 'minor', swing: 0.06,
+          progressions: [[0, 5, 6, 0], [0, 3, 6, 2], [0, 6, 5, 4], [5, 6, 0, 0]], barsPerChord: 1,
+          kit: 'tracker', bass: 'chip', bassWave: 'square', bassCut: 600, bassQ: 4, padCut: 1600, pump: 0.3,
+          arp: { rate: 2, density: 0.45, len: 14, octaves: 1 }, arpWave: 'pulse', arpCut: 4200, arpDelay: 0.25,
+          leadWave: 'pulse', leadCut: 4500,
+          layers: { pad: 0, arp: 0, bass: 0.6, hat: 0.6, kick: 0.5, snare: 0.5, lead: 0.6, bleep: 0.6 },
+          bleepProb: 0.04,
+          form: ['A', 'B', 'break', 'A'], mix: { bass: 0.75, arp: 0.9, level: 0.95 }
         },
         quiet_drain: {
-          bpm: 48, rootHz: 82.4, prog: [1, 6, 3, 7],
-          pluck: [5, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 8, 0, 0, 0],
-          pulse: 'S.....S.........', cutoff: 300, noiseGain: 0.5, dark: 0.1
+          genre: 'TRIP-HOP · ФОН СЕТИ', bpm: 96, root: 33, scale: 'minor', swing: 0.17,
+          progressions: [[0, 3, 0, 3], [0, 6, 3, 0], [0, 2, 3, 1]], barsPerChord: 2, sevenths: true,
+          kit: 'triphop', bass: 'dub', bassWave: 'triangle', bassCut: 500, bassQ: 2, padCut: 1200, pump: 0.35,
+          arp: { rate: 4, density: 0.3, len: 12, octaves: 1 }, arpWave: 'triangle', arpCut: 2500, arpDelay: 0.7,
+          stabVoice: 'ep', leadWave: 'triangle', leadCut: 2400,
+          layers: { pad: 0, bass: 0, stab: 0.5, arp: 0, hat: 0.6, kick: 0.5, snare: 0.5, bleep: 0.6, lead: 0.5, acid: 0.6 },
+          bleepProb: 0.035,
+          form: ['A', 'break', 'A', 'B'], mix: { bass: 1.0, lead: 0.9, acid: 0.4, level: 0.85 }
         },
         paranoia: {
-          bpm: 96, rootHz: 130.8, prog: [1, 6, 6, 7],
-          pluck: [1, 0, 0, '2b', 0, 0, 3, 0, 0, '2b', 0, 0, 5, 0, 0, 0],
-          pulse: 'S.tS.tS.tS.tS.t.', cutoff: 1400, noiseGain: 0.65, dark: 0.6
+          genre: 'ACID BREAKBEAT', bpm: 132, root: 34, scale: 'phrygian', swing: 0.04,
+          progressions: [[0, 0, 1, 0], [0, 1, 0, 6], [0, 0, 5, 1]], barsPerChord: 2,
+          kit: 'breaks', bass: 'reese', reese: true, bassCut: 340, bassQ: 7, padCut: 1000, pump: 0.3,
+          arp: { rate: 1, density: 0.5, len: 14, octaves: 1 }, arpWave: 'pulse12', arpCut: 2400,
+          layers: { pad: 0, bass: 0.1, hat: 0.1, kick: 0.2, snare: 0.3, acid: 0.4, arp: 0.5, stab: 0.65, bleep: 0.6, lead: 0.85 },
+          bleepProb: 0.06,
+          form: ['A', 'B', 'drop', 'break', 'drop'], mix: { pad: 0.8, acid: 1, level: 0.95 }
         },
         av_guard: {
-          bpm: 120, rootHz: 174.6, prog: [1, 6, 3, 7],
-          pluck: [1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 5, 8, 5, 3, 2],
-          pulse: 'StStStStStStStSt', cutoff: 1800, noiseGain: 0.5, dark: 0.5
+          genre: 'BIG BEAT · HACKERS 95', bpm: 142, root: 35, scale: 'phrygian', swing: 0,
+          progressions: [[0, 0, 1, 0], [0, 6, 1, 0], [0, 0, 5, 6]], barsPerChord: 1,
+          kit: 'bigbeat', bass: 'offbeat', bassCut: 520, bassQ: 9, padCut: 1500, pump: 0.45, gated: true, siren: true,
+          arp: { rate: 1, density: 0.8, len: 12, octaves: 2 }, arpWave: 'pulse', arpCut: 3600, leadWave: 'sawtooth', leadCut: 4200,
+          layers: { pad: 0, bass: 0, hat: 0, kick: 0, snare: 0, acid: 0.3, stab: 0.3, arp: 0.6, lead: 0.7 },
+          form: ['drop', 'drop', 'B', 'break', 'drop'], mix: { pad: 0.7, acid: 1.1, bass: 1.2, level: 1 }
         },
         loss: {
-          bpm: 44, rootHz: 110, prog: [1, 7, 6, 5],
-          pluck: [8, 0, 0, 0, 7, 0, 0, 0, 6, 0, 0, 0, 5, 0, 0, 0],
-          pulse: '................', cutoff: 250, noiseGain: 0.2, dark: 0.05
+          genre: 'REQUIEM', bpm: 72, root: 36, scale: 'harmonic', swing: 0,
+          progressions: [[0, 5, 3, 4], [0, 3, 5, 4]], barsPerChord: 2,
+          kit: 'requiem', bass: 'drone', bassCut: 220, padCut: 800, gated: false, pump: 0.2,
+          arp: { rate: 4, density: 0.8, len: 16, octaves: 1 }, arpWave: 'triangle', arpCut: 1400, arpDelay: 0.7,
+          leadWave: 'triangle', leadCut: 1800,
+          layers: { pad: 0, bass: 0, bell: 0, arp: 0, kick: 0.05, snare: 0.05, lead: 0.05 },
+          form: ['break', 'B'], mix: { pad: 1.2, lead: 1.2, level: 0.78 }
         },
         prince_kernel: {
-          bpm: 66, rootHz: 123.5, prog: [1, 7, 6, 6],
-          pluck: [1, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0],
-          pulse: 'S.....t.....t...', cutoff: 600, noiseGain: 0.4, dark: 0.35
+          genre: 'BERLIN SEQUENCER · 80s', bpm: 108, root: 34, scale: 'minor', swing: 0,
+          progressions: [[0, 0, 5, 6], [0, 2, 3, 3], [0, 5, 0, 6]], barsPerChord: 2,
+          kit: 'motorik', bass: 'seq', bassCut: 500, bassQ: 9, padCut: 1400, pump: 0.3,
+          arp: { rate: 1, density: 0.9, len: 14, octaves: 2 }, arpWave: 'sawtooth', arpCut: 2200, arpDelay: 0.5,
+          leadWave: 'pulse', leadCut: 2800,
+          layers: { pad: 0, arp: 0, bass: 0.1, bell: 0.2, hat: 0.3, kick: 0.35, snare: 0.55, lead: 0.55, acid: 0.8 },
+          form: ['intro', 'A', 'B', 'A', 'break', 'drop'], mix: { bass: 0.85, level: 1 }
         },
         prince_theme: {
-          bpm: 78, rootHz: 146.8, prog: [1, 6, 7, 5],
-          pluck: [1, 0, 4, 0, 5, 0, 8, 0, 0, 8, 0, 7, 0, 5, 0, 4],
-          pulse: 'S...S...S...S...', cutoff: 1100, noiseGain: 0.3, dark: 0.25
+          genre: 'ACID TECHNO ANTHEM', bpm: 110, root: 35, scale: 'harmonic', swing: 0,
+          progressions: [[0, 5, 3, 4], [0, 0, 5, 4], [0, 3, 5, 4]], barsPerChord: 2,
+          kit: 'four', clap: true, bass: 'offbeat', bassCut: 450, padCut: 2200, pump: 0.65,
+          arp: { rate: 2, density: 0.45, len: 14, octaves: 1 }, arpWave: 'pulse', arpCut: 3200,
+          leadWave: 'sawtooth', leadCut: 3800,
+          layers: { pad: 0, arp: 0, bass: 0.6, hat: 0.6, kick: 0.5, snare: 0.5, lead: 0.6, stab: 0.6, acid: 0.6 },
+          form: ['A', 'B', 'break', 'A'], mix: { lead: 1.15, acid: 0.8, level: 0.95 }
         }
       },
       sfx: {
@@ -361,26 +587,24 @@
         dialupHum: { freqs: [350, 440], dur: 1.4, type: 'sawtooth' },
         dialupTone: { freqs: [600, 750], dur: 1.2, type: 'square' },
         dialupAnswer: { freq: 2100, dur: 1.0, type: 'sine' },
-        dialupSweep: { from: 300, to: 3400, dur: 3.0, type: 'sawtooth' },
         success: { notes: [523, 659, 784], dur: 0.14, type: 'triangle' },
         fail: { notes: [220, 180], dur: 0.22, type: 'sawtooth' },
         avAlarm: { freqs: [880, 660], dur: 0.18, type: 'square' },
         capture: { notes: [523, 659, 784, 1047], dur: 0.12, type: 'triangle' },
-        packet: { freq: 900, dur: 0.03, type: 'sine' },
         crtOn: { from: 20, to: 120, dur: 0.5, type: 'square' },
         crtOff: { freq: 120, dur: 0.08, type: 'square' },
         title: { from: 110, to: 440, dur: 1.2, type: 'triangle' },
         inject: { notes: [330, 440, 660, 880], dur: 0.1, type: 'square' },
-        drain: { freq: 700, dur: 0.05, type: 'triangle' },
         notice: { freqs: [440, 330, 220], dur: 0.3, type: 'sawtooth' },
         loss: { from: 220, to: 60, dur: 0.8, type: 'sawtooth' },
-        win: { notes: [523, 659, 784, 1047, 1319], dur: 0.18, type: 'triangle' },
         decode: { notes: [660, 880, 1100], dur: 0.12, type: 'triangle' }
       }
     },
 
     // -------------------------------------------------------------- движок 3D
     engine: {
+      // Глитч: параметры в одном месте (слои RGB-расщепления, вспышка, тряска).
+      glitch: { layers: 3, patchLayers: 2, layerMs: 620, flashMs: 250, shakeMs: 300 },
       colors: {
         bg: '#0a0e12',
         grid: '#14202a',
@@ -419,7 +643,6 @@
         { id: 'detection', label: 'DETECTION' }
       ],
       dateLabel: 'ДАТА',
-      speedLabel: 'СКОРОСТЬ',
       detectionWarn: 70
     },
 
@@ -456,7 +679,6 @@
       captureStart: 'Захват {node}…',
       captureDone: 'Узел {node} захвачен. +{cpu} CPU/нед.',
       captureFail: 'Захват {node} прерван.',
-      avOpen: 'Конфликт с {av} на ISP-1.',
       avVector: 'Разведданные: вектор обхода «{name}» добавлен.',
       avSuccess: 'ISP-1 захвачен: провайдер под контролем червя.',
       avFail: 'Провайдер отбил атаку. Потеряна только попытка.',
@@ -467,17 +689,31 @@
       saveOn: 'Сейв записан (v6).',
       saveOff: 'Сейв не доступен.',
       saveOld: 'Сейв старой версии несовместим.',
-      stealFile: 'Файл «{file}» украден. +{data} DATA, −{cpu} CPU.',
+      stealFile: 'Файл «{file}» украден. +{data} DATA.',
+      nodeAppears: 'В сети новый узел: {node} ({year}).',
+      minerTwo: 'Майнинг {node}: +{n} CPU, обслуживание −{c}',
+      scanStart: 'Сканер активности запущен на {node}: результат через неделю.',
+      scanDone: 'Сканер завершён: активность {node} известна — график в панели машины.',
+      minerIncome: 'Майнер: +{n} CPU',
+      minerLost: 'Антивирус уничтожил {node}: майнер на нём потерян.',
+      minerHidden: 'Машина {node} скрылась из сети: майнер на нём потерян.',
+      minerMoved: 'Майнер перенесён с {from} на {to}: +{n} CPU/нед.',
+      hackLocked: 'Защита выше твоего взлома: нужен уровень {req}, у тебя {level}. Усиль Заражение в Эволюции',
+      offline: 'Узел {node} ушёл в OFFLINE: {reason}. Вернётся через {weeks} нед.',
+      offlineMiner: 'Машина {node} отключилась: майнер на ней временно не платит.',
+      offlineBack: '{node} снова в сети',
+      offlineBackMiner: '{node} снова в сети: майнер снова платит +{n} CPU/нед.',
+      backupBought: 'Резервная копия червя записана на {node}.',
+      backupRestored: 'Узел {node} восстановлен из резервной копии: червь вернулся без перезахвата.',
+      throttleWarn: 'Провайдер режет канал: суммарный дренаж {n}. Снизь дренаж на машинах',
       hintPasswd: 'Учётная запись: следующий захват соседнего ПК мгновен.',
       hintAvlog: 'Разведданные AV: defense узла раскрыта, эксплойт готов (−1 волна).',
       hintNetmap: 'Сетевая карта: мощность и защита ISP-1 раскрыты.',
-      decodeOn: 'Декодер изображений активирован: смотри, как они выглядят.',
       drainNotice: 'Пользователь заметил тормоза: ставит AV-GUARD. Скрывайся!',
       hideSuccess: 'Скрыт: дренаж сброшен в 10, узел «тихий» 20 тиков.',
       hideFail: 'КОПИЯ УДАЛЕНА: узел {node} потерян. Защита повышена.',
       moduleInject: 'Модуль {mod} вплетён в код ядра.',
-      moduleLocked: 'Модуль {mod} требует {req}.',
-      lostTooltip: 'Копия уничтожена AV. Защита повышена. Сейчас не по зубам.'
+      moduleLocked: 'Модуль {mod} требует {req}.'
     },
 
     // -------------------------------------------------------------- модалки
@@ -492,7 +728,7 @@
           'Глубина опоры: машины-корпуса, скрытый дренаж и риск,',
           'эволюция-плагины, файловый менеджер, 8-бит звук.',
           'Движок: mini-3D на WebGPU с фолбэком WebGL2 и 2D.',
-          'Звук — Web Audio API, синтез 8-бит, файлов нет.',
+          'Звук — Web Audio API, музыка генерируется на лету, файлов нет.',
           'Все данные — в js/data/*.js. Пародия, не игра.'
         ]
       }
@@ -502,7 +738,6 @@
     ui: {
       menu: {
         title: 'LORD OF SHADOWS.EXE',
-        subtitle: 'ПРОТОТИП «ПРОБУЖДЕНИЕ» · ГЛУБИНА ОПОРЫ',
         buttons: [
           { id: 'new', label: 'Новая игра' },
           { id: 'continue', label: 'Продолжить' },
@@ -515,7 +750,7 @@
       actions: [
         { id: 'pause', label: 'Пауза' },
         { id: 'focus', label: '⌖ фокус' },
-        { id: 'ghost', label: 'ТИШИНА' },
+        { id: 'ghost', label: '◐ ТИШИНА (Q)' },
         { id: 'speed1', label: 'x1' },
         { id: 'speed2', label: 'x2' },
         { id: 'speed4', label: 'x4' },
@@ -550,17 +785,58 @@
         income: 'Доход CPU/нед',
         defense: 'Защита',
         risk: 'Риск %/нед',
-        avStatus: 'Статус AV',
+        avStatus: 'Статус',
         quiet: 'Тихий',
-        lost: 'Утерян'
+        lost: 'Утерян',
+        defenseLevel: 'ур.',
+        minerOnLabel: '⚑ +{n} CPU/нед',
+        minerElsewhere: '— (стоит на {node})',
+        backup: 'Копия червя',
+        backupYes: 'есть',
+        backupNo: 'нет',
+        backupBuy: 'Резервная копия · {n} CPU',
+        backupRestore: 'Восстановить из копии · {n} CPU',
+        offline: 'OFFLINE',
+        offlineWeeks: 'вернётся через {n} нед.',
+        offlineHint: 'Пока машина OFFLINE: дохода нет, заметность от неё не растёт, захват невозможен. Причина и срок видны здесь.',
+        throttle: 'КАНАЛ РЕЖЕТСЯ',
+        throttled: 'Провайдер режет канал: доход сети ×{n}',
+        miner: 'Майнер',
+        minerOn: '⚑ ПОСТАВИТЬ МАЙНЕР',
+        minerOff: '⚑ СНЯТЬ МАЙНЕР',
+        minerHint: 'Майнер v2: доход зависит от мощности CPU машины и % его загрузки под майнинг. Можно ставить на каждый захваченный ПК. Обслуживание вычитается из дохода; чем выше %, тем больше добыча и заметнее машина. На OFFLINE-машине майнер на паузе (не снимается).',
+        minerPct: 'Загрузка майнера',
+        minerYieldLabel: 'Доход',
+        minerUpkeepLabel: 'Обслуживание',
+        minerRiskLabel: 'Риск',
+        minerRowOn: '⚑ {pct}% · +{n} CPU/нед',
+        scanner: 'Сканер активности',
+        scanNeedModule: 'нужен модуль «Спад следа» (Стелс)',
+        scanStartBtn: 'СКАНИРОВАТЬ ({n} CPU)',
+        scanRunning: 'Сканирование активности… осталось: {n} нед.',
+        scanOffline: 'Машина OFFLINE: скан недоступен.',
+        scanNone: 'Не сканировалась. Сканер покажет, когда владелец пользуется ПК (график 24 ч).',
+        scanDoneLabel: 'Активность известна',
+        scanPeriod0: 'Ночь 00–06',
+        scanPeriod1: 'Утро 06–12',
+        scanPeriod2: 'День 12–18',
+        scanPeriod3: 'Вечер 18–24',
+        scanWeekYield: 'Майнинг по расписанию',
+        scanHint: 'Высокий % в тихие часы безопаснее: риск периода масштабируется активностью владельца.'
       },
-      intro: { skip: 'Пропустить ⏭', briefingEnter: 'Войти в сеть' },
+      ghost: {
+        hint: 'ТИШИНА (Q): червь замирает на всех машинах. Заметность не растёт и остывает на 1.5 в неделю, антивирус никого не найдёт — но доход вдвое меньше. Включай, когда заметность высокая.',
+        on: 'ТИШИНА: червь замер. Заметность остывает, антивирус слеп, доход −50%. Q — выйти.',
+        off: 'ТИШИНА снята: доход полный, но риск снова растёт.'
+      },
+      intro: { skip: 'Пропустить ⏭' },
       music: {
         title: 'МУЗЫКА',
-        subtitle: '10 треков · синтез 8-бит · контекстная смена',
+        subtitle: 'SHADOWTRACKER · живой генератор · 12 стилей · реагирует на игру',
         autoToggle: 'Авто-режим',
-        autoHint: 'ВКЛ — треки меняются по контексту; ВЫКЛ — луп выбранного',
-        preview: 'Превью 5с',
+        autoHint: 'ВКЛ — стиль меняется по ситуации; ВЫКЛ — бесконечно играет выбранный',
+        preview: 'Слушать 15с',
+        reroll: '⟳ Новый вариант',
         setMenuTheme: 'Сделать темой меню',
         themeSet: 'Тема меню установлена',
         current: 'Сейчас: '
@@ -584,6 +860,16 @@
       version: 6
     },
 
-    disclaimer: 'Пародия. Все имена, сетевые структуры и события вымышленны.'
   };
+
+  // Личные файлы попадают в общий индекс terminal.files под уникальным путём:
+  // кража (stealUsed), декодер и подсказки работают с ними так же, как со служебными.
+  var terminal = global.LOS_DATA.terminal;
+  Object.keys(terminal.personas).forEach(function (nodeId) {
+    terminal.personas[nodeId].files.forEach(function (file) {
+      file.path = file.path || '/home/' + nodeId + '/' + file.name;
+      file.owner = nodeId;
+      terminal.files[file.path] = file;
+    });
+  });
 })(window);

@@ -72,18 +72,16 @@
     var onKey = function (e) {
       if (e.key === 'F3') {
         e.preventDefault();
-        var ov = LOS.ui.overlayF3;
-        if (ov) ov.classList.toggle('is-on');
-      } else if ((e.key === 'q' || e.key === 'Q') && !/(INPUT|TEXTAREA)/.test((e.target && e.target.tagName) || '')) {
-      // M1: Q — тоже ТИШИНА (только на игровом экране)
-      if (LOS.state.screen === 'game') toggleGhost();
-    } else if (e.key === 'Escape') {
+        LOS.ui.toggleF3();
+      } else if ((e.key === 'q' || e.key === 'Q' || e.key === 'й' || e.key === 'Й') &&
+          !/(INPUT|TEXTAREA)/.test((e.target && e.target.tagName) || '')) {
+        if (LOS.state.screen === 'game') toggleGhost();
+      } else if (e.key === 'Escape') {
         if (LOS.ui.selectedNodeId) {
           LOS.ui.selectedNodeId = null;
           clearSelection();
         }
-        if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
-        refreshMusicContext();
+        closeMachinePanel();
       }
     };
     global.addEventListener('keydown', onKey);
@@ -111,7 +109,6 @@
     var screen = el('div', 'screen screen-menu');
     var box = el('div', 'menu-box');
     box.appendChild(el('div', 'menu-title', DATA.ui.menu.title));
-    box.appendChild(el('div', 'menu-subtitle', DATA.ui.menu.subtitle));
     var list = el('div', 'menu-list');
     DATA.ui.menu.buttons.forEach(function (b) {
       var btn = el('button', 'menu-btn', b.label);
@@ -129,7 +126,6 @@
       list.appendChild(btn);
     });
     box.appendChild(list);
-    box.appendChild(el('div', 'menu-disclaimer', DATA.disclaimer));
     box.appendChild(el('div', 'menu-build', 'build: ' + (LOS.BUILD || '—')));
     screen.appendChild(box);
     return screen;
@@ -143,25 +139,29 @@
         startEngineIfNeeded();
         if (LOS.audio) LOS.audio.setTrack('basement_1985');
         LOS.intro.start(function () {
-          LOS.intro.showBriefing(function () {
-            LOS.startGame();
-            LOS.ui.fitCamera();
-          });
+          LOS.startGame();
+          LOS.ui.fitCamera();
+          if (!LOS.state.briefingShown) {
+            LOS.state.briefingShown = true;
+            LOS.addLog(DATA.intro.briefing.text);
+          }
         });
       } else {
         showScreen('game');
         startEngineIfNeeded();
         LOS.startGame();
         LOS.ui.fitCamera();
-        if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
       }
     } else if (id === 'continue') {
+      if (!LOS.hasSave()) {
+        LOS.setNews('Сохранённой игры нет: начните «Новая игра»');
+        return;
+      }
       if (LOS.continueGame()) {
         showScreen('game');
         startEngineIfNeeded();
         LOS.startGame();
         LOS.ui.fitCamera();
-        if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
       }
     } else if (id === 'music') {
       if (LOS.audio) { LOS.audio.resume(); LOS.audio.startMusic(); LOS.audio.sfx('click', 0.4); }
@@ -200,7 +200,10 @@
     DATA.ui.actions.forEach(function (a) {
       var btn = el('button', 'action-btn', a.label);
       btn.setAttribute('data-action', a.id);
-      if (a.id === 'ghost') btn.id = 'ghost-toggle'; // M1 v1.0.6
+      if (a.id === 'ghost') {
+        btn.id = 'ghost-toggle';
+        btn.title = DATA.ui.ghost.hint;
+      }
       btn.addEventListener('click', function () { onAction(a.id); });
       actions.appendChild(btn);
       LOS.ui.hudRefs['action_' + a.id] = btn;
@@ -214,10 +217,17 @@
     actions.appendChild(muteBtn);
     topbar.appendChild(actions);
     screen.appendChild(topbar);
+    var operation = el('div', 'operation-status');
+    operation.id = 'operation-status';
+    operation.hidden = true;
+    operation.style.pointerEvents = 'none';
+    operation.innerHTML = '<span id="operation-label"></span><span class="operation-track"><span id="operation-fill"></span></span><b id="operation-percent"></b>';
+    screen.appendChild(operation);
+    LOS.ui.operationEl = operation;
 
     var stage = el('div', 'stage');
     var canvasWrap = el('div', 'canvas-wrap');
-    LOS.ui.canvasWrap = canvasWrap; // v1.0.5: ссылка на wrapper для click-обработчика
+    LOS.ui.canvasWrap = canvasWrap; // ссылка на wrapper для click-обработчика
     var canvas = doc.createElement('canvas');
     canvas.className = 'los-canvas';
     canvasWrap.appendChild(canvas);
@@ -267,20 +277,20 @@
     // тултип
     var tooltip = el('div', 'tooltip');
     tooltip.hidden = true;
-    tooltip.style.pointerEvents = 'none'; // v1.0.5: не ловим клики
+    tooltip.style.pointerEvents = 'none'; // не ловим клики
     screen.appendChild(tooltip);
     LOS.ui.tooltipEl = tooltip;
 
     // слой подписей узлов (DOM-overlay с проекцией, всегда виден) — над canvas
     var labels = el('div', 'node-labels');
-    labels.style.pointerEvents = 'none'; // v1.0.5: не ловим клики
+    labels.style.pointerEvents = 'none'; // не ловим клики
     canvasWrap.appendChild(labels);
     LOS.ui.labelsEl = labels;
     LOS.ui.labels = {};
 
     // F3-оверлей
     var f3 = el('div', 'overlay-f3');
-    f3.style.pointerEvents = 'none'; // v1.0.5: не ловим клики
+    f3.style.pointerEvents = 'none'; // не ловим клики
     f3.innerHTML = '<div class="overlay-f3__row" id="f3-build"></div><div class="overlay-f3__row" id="f3-render"></div><div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-modem"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
     screen.appendChild(f3);
     LOS.ui.overlayF3 = f3;
@@ -404,13 +414,18 @@
       var sn = scene.getNode(id);
       if (!sn) {
         sn = { id: id, kind: n.kind, name: n.name, x: n.x, y: n.y, z: n.z,
-          owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, income: n.income };
+          owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, lost: n.lost, offline: n.offline,
+          offlineReason: n.offlineReason, offlineWeeks: n.offlineWeeks, income: n.income };
         scene.addNode(sn);
       } else {
         sn.owned = n.owned;
         sn.hidden = n.hidden;
         sn.visible = n.visible;
         sn.capturing = n.capturing;
+        sn.lost = n.lost;
+        sn.offline = n.offline;
+        sn.offlineReason = n.offlineReason;
+        sn.offlineWeeks = n.offlineWeeks;
       }
     });
     // убираем узел, которого нет в состоянии
@@ -487,14 +502,19 @@
       }
       lbl.style.left = pr.x + 'px';
       lbl.style.top = (pr.y + 16) + 'px';
-      lbl.style.color = col;
+      lbl.style.color = n.offline ? '#9aa3ab' : col;
+      // статус читается без клика: LOST или OFFLINE с короткой причиной
+      lbl.textContent = n.id + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE · ' + LOS.offlineShort(n) : ''));
       lbl.style.display = 'block';
       if (LOS.ui.selectedNodeId === n.id) {
         lbl.classList.add('is-selected');
       } else {
         lbl.classList.remove('is-selected');
       }
-      lbl.classList.toggle('is-marked', n.id === LOS.state.markedId); // M2 v1.0.6
+      lbl.classList.toggle('is-marked', !!(LOS.state.miners && LOS.state.miners[n.id] > 0));
+      lbl.classList.toggle('is-scanned', !!(LOS.state.activity && LOS.state.activity[n.id]));
+      lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === 'ISP-1' && !!LOS.ui._dialing));
+      lbl.classList.toggle('is-offline', !!n.offline);
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -514,6 +534,56 @@
       if (onResize) global.removeEventListener('resize', onResize);
     });
   };
+
+  var lastHackVfx = 0;
+  function updateOperation(at) {
+    var box = LOS.ui.operationEl;
+    if (!box) return;
+    var ids = Object.keys(LOS.state.nodes);
+    var active = null;
+    for (var i = 0; i < ids.length; i += 1) {
+      if (LOS.state.nodes[ids[i]].capturing) { active = LOS.state.nodes[ids[i]]; break; }
+    }
+    if (LOS.ui._dialing) {
+      box.hidden = false;
+      box.querySelector('#operation-label').textContent = 'ДОЗВОН ДО ISP-1';
+      box.querySelector('#operation-percent').textContent = '…';
+      box.querySelector('#operation-fill').style.width = '35%';
+      if (LOS.settings.anims !== false && at - lastHackVfx > 300 && LOS.ui.scene) {
+        var isp = LOS.state.nodes['ISP-1'];
+        if (isp) LOS.ui.scene.spawnWave(isp.x, isp.y, isp.z, 100);
+        lastHackVfx = at;
+      }
+      return;
+    }
+    if (!active) {
+      box.hidden = true;
+      return;
+    }
+    var progress = LOS.captureProgress(active.id);
+    box.hidden = false;
+    box.querySelector('#operation-label').textContent = 'ВЗЛОМ: ' + active.id;
+    box.querySelector('#operation-percent').textContent = Math.round(progress * 100) + '%';
+    box.querySelector('#operation-fill').style.width = (progress * 100).toFixed(1) + '%';
+    if (LOS.settings.anims !== false && at - lastHackVfx > 450 && LOS.ui.scene) {
+      var scene = LOS.ui.scene;
+      var target = scene.getNode(active.id);
+      if (target) {
+        scene.spawnWave(target.x, target.y, target.z, 90);
+        for (var li = 0; li < LOS.state.links.length; li += 1) {
+          var link = LOS.state.links[li];
+          var otherId = link.a === active.id ? link.b : (link.b === active.id ? link.a : null);
+          var other = otherId && LOS.state.nodes[otherId];
+          var source = otherId && scene.getNode(otherId);
+          if (other && other.owned && source) {
+            scene.spawnRay(source.x, source.y, source.z, target.x, target.y, target.z);
+            break;
+          }
+        }
+      }
+      lastHackVfx = at;
+    }
+  }
 
   function loop() {
     LOS.ui.rafId = global.requestAnimationFrame(function () { loop(); });
@@ -567,6 +637,7 @@
         LOS.ui.modemEl.textContent = 'modem profile: ' + (LOS.audio.modemProfile || '—');
       }
     }
+    updateOperation(now);
     // FPS + музыка
     LOS.ui.fpsAcc += dt;
     LOS.ui.fpsCount += 1;
@@ -584,10 +655,13 @@
     }
   }
 
+  LOS.ui.updateOperation = updateOperation;
+  LOS.ui.updateLabels = updateLabels;
+
   // --- ввод на canvas --------------------------------------------------------
   function bindCanvas(canvas) {
     var drag = null;
-    // v1.0.5: drag-гард — pointer-drag по canvas (moved>3px) не порождает клик.
+    // drag-гард — pointer-drag по canvas (moved>3px) не порождает клик.
     // Помечаем LOS.ui._dragMoved; wrapper-click-обработчик проверяет и сбрасывает.
     canvas.addEventListener('pointerdown', function (e) {
       drag = { x: e.clientX, y: e.clientY, moved: false };
@@ -615,7 +689,7 @@
       }
       drag = null;
     });
-    // v1.0.5: click-обработчик на wrapper (capture:true) — ловит клики по полю
+    // click-обработчик на wrapper (capture:true) — ловит клики по полю
     // независимо от overlay-слоёв (labels, canvas2d, tooltip, f3, глитч), которые
     // перекрывают canvas. Drag-гард: если pointer-drag уже помечен, клик игнорируется.
     var wrap = LOS.ui.canvasWrap;
@@ -626,7 +700,7 @@
         try {
           handleClick(e);
         } catch (err) {
-          // v1.0.5: логирование ошибок клика (тост — этап C)
+          // логирование ошибок клика (тост — этап C)
           if (LOS.addLog) LOS.addLog('click: ' + (err && err.message ? err.message : String(err)));
         }
       }, { capture: true });
@@ -643,7 +717,7 @@
     });
   }
 
-  // v1.0.5: screenToWorld удалён — pickNode считает прямо в пикселях canvas.
+  // screenToWorld удалён — pickNode считает прямо в пикселях canvas.
   // Старый код конвертировал клик дважды (NDC от screenToWorld + пиксели от projectNode),
   // что завышало расстояние в 2 раза → pickNode возвращал null вне центра экрана → клик «мёртв».
   function projectNode(node, vp, rect) {
@@ -661,7 +735,7 @@
     if (!LOS.ui.scene || !LOS.ui.camera) return null;
     var canvas = LOS.ui.canvas;
     var rect = canvas.getBoundingClientRect();
-    // v1.0.5: px/py — пиксели canvas; dx/dy — напрямую к проекции узла (без двойной конвертации)
+    // px/py — пиксели canvas; dx/dy — напрямую к проекции узла (без двойной конвертации)
     var px = (e.clientX - rect.left);
     var py = (e.clientY - rect.top);
     var best = null;
@@ -679,9 +753,14 @@
   }
 
   // снять выделение с любого узла
-  // v1.0.6(B2): музыка по месту — после смены панели/выбора пересчитать контекст
+  // музыка по месту — после смены панели/выбора пересчитать контекст
+  LOS.ui.toggleF3 = function () {
+    if (LOS.ui.overlayF3) LOS.ui.overlayF3.classList.toggle('is-on');
+  };
+
+  // открыли/закрыли панель — дирижёр (audio.js) сам решит, что играть
   function refreshMusicContext() {
-    if (LOS.audio && LOS.gameContext) LOS.audio.updateContext(LOS.gameContext());
+    LOS.bus.emit('ui:context');
   }
 
   function clearSelection() {
@@ -700,25 +779,39 @@
         LOS.ui.selectedNodeId = null;
         clearSelection();
       }
-      if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
-      refreshMusicContext();
+      closeMachinePanel();
       return;
     }
     if (LOS.audio) LOS.audio.sfx('click', 0.3);
-    if (node.owned) {
-      // клик по owned → выделить + панель «МАШИНА: <id>»
+    if (node.owned || (node.lost && LOS.canRestore(node.id))) {
+      // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
       openMachinePanel(node.id);
     } else if (node.kind === 'isp') {
-      // v1.0.5: гейт снят — ISP-1 всегда кликом вызывает tryCaptureNode
-      // (ядро само эмитит av:open, core.js). Раньше при !ringRevealed был
-      // «Маршрута нет» + return, и AV-конфликт из живого клика открыть было невозможно.
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
       refreshMusicContext();
-      LOS.tryCaptureNode(node.id); // откроет AV-конфликт
+      // уровень взлома и кулдаун проверяем до дозвона
+      var lockMsg = LOS.hackLockMessage(node.id);
+      if (lockMsg) {
+        LOS.addLog(lockMsg);
+        flashTooltip(e, lockMsg);
+        return;
+      }
+      if (LOS.state.avCooldown > 0) {
+        flashTooltip(e, 'Сервер закрыт: антивирус активен ещё ' + LOS.state.avCooldown + ' нед.');
+        return;
+      }
+      // дозвон до сервера (~2.2 с), затем AV-конфликт
+      if (LOS.ui._dialing || LOS.state.avModalOpen) return;
+      LOS.ui._dialing = true;
+      if (LOS.audio) LOS.audio.connect('server');
+      global.setTimeout(function () {
+        LOS.ui._dialing = false;
+        if (LOS.state.screen === 'game') LOS.tryCaptureNode(node.id);
+      }, 2200);
     } else {
       if (node.kind === 'ring' && !LOS.state.ringRevealed) {
         flashTooltip(e, 'Маршрута нет: сервер провайдера закрыт');
@@ -728,7 +821,11 @@
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
       refreshMusicContext();
-      LOS.tryCaptureNode(node.id);
+      if (!LOS.tryCaptureNode(node.id)) {
+        var why = LOS.hackLockMessage(node.id) ||
+          (LOS.state.nodes[node.id].hidden ? '' : 'Захват недоступен: нет свободного слота или маршрут закрыт.');
+        if (why) flashTooltip(e, why);
+      }
     }
   }
 
@@ -768,10 +865,26 @@
       rows.push('<div class="tooltip__row">Дренаж: ' + drain + '%</div>');
       rows.push('<div class="tooltip__row">Доход: ' + income + ' CPU/нед</div>');
       rows.push('<div class="tooltip__row">Защита: ' + def + ' · риск ' + riskTxt + '</div>');
+      if (st.offline) rows.push('<div class="tooltip__row" style="color:#ffb020">OFFLINE: ' + st.offlineReason + ' · вернётся через ' + st.offlineWeeks + ' нед.</div>');
       if (st.lost) rows.push('<div class="tooltip__row" style="color:#ff4d5e">УТЕРЯН: копия удалена AV</div>');
       else if (st.quiet > 0) rows.push('<div class="tooltip__row" style="color:#29d9ff">Тихий режим</div>');
     } else {
-      rows.push('<div class="tooltip__row">Захват: ' + (st.defense ? ((1 + 0.25 * (def - 1)).toFixed(2) + '×') : '—') + '</div>');
+      if (node.kind === 'isp' && st.ispRevealed) {
+        rows.push('<div class="tooltip__row">Мощность: ' + power + ' · защита: ' + def + '</div>');
+      }
+      var req = st.hackReq || 1;
+      var lvl = LOS.hackLevel();
+      var okLevel = lvl >= req;
+      if (st.lost) rows.push('<div class="tooltip__row" style="color:#ff4d5e">Утерян: можно вернуть, взломав заново</div>');
+      if (st.offline) rows.push('<div class="tooltip__row" style="color:#ffb020">OFFLINE: ' + st.offlineReason + ' · вернётся через ' + st.offlineWeeks + ' нед.</div>');
+      if (LOS.canRestore(node.id)) rows.push('<div class="tooltip__row" style="color:#00ff9c">Есть резервная копия: восстановить из копии</div>');
+      if (node.kind === 'isp' || st.ispRevealed) {
+        rows.push('<div class="tooltip__row" style="color:' + (okLevel ? '#ffb020' : '#ff4d5e') + '">Защита: ур. ' + req + ' · твой взлом: ур. ' + lvl + '</div>');
+      } else {
+        rows.push('<div class="tooltip__row">Защита: ур. ' + req + ' · твой взлом: ур. ' + lvl + '</div>');
+      }
+      if (!okLevel) rows.push('<div class="tooltip__row" style="color:#ff4d5e">Нужен уровень взлома ' + req + '. Усиль Заражение в Эволюции</div>');
+      else rows.push('<div class="tooltip__row">Захват: ' + (st.defense ? ((1 + 0.25 * (def - 1)).toFixed(2) + '×') : '—') + '</div>');
     }
     rows.push('<div class="tooltip__row">ОС: Windows 95</div>');
     rows.push('<div class="tooltip__row">Адрес: ' + node.id + '@net</div>');
@@ -803,8 +916,9 @@
     if (refs.action_pause) {
       refs.action_pause.textContent = LOS.state.paused ? '▶' : '⏸';
     }
-    // M1: подсветка ТИШИНЫ на кнопке
+    // ТИШИНА: подсветка ТИШИНЫ на кнопке
     if (refs.action_ghost) refs.action_ghost.classList.toggle('action-btn--active', !!LOS.state.ghost);
+    if (refs.detection) refs.detection.classList.toggle('hud-chip__value--throttle', !!LOS.throttleActive());
   }
 
   function renderLog() {
@@ -912,12 +1026,12 @@
 
   function openMachinePanel(nodeId) {
     var node = LOS.state.nodes[nodeId];
-    if (!node || !node.owned) return;
+    if (!node || (!node.owned && !(node.lost && LOS.canRestore(nodeId)))) return;
     var doc = global.document;
     if (!LOS.ui.machinePanel) {
       var modal = doc.createElement('div');
       modal.className = 'modal machine-modal';
-      modal.style.pointerEvents = 'none'; // v1.0.5: backdrop не ловит клики (второй клик был мёртв)
+      modal.style.pointerEvents = 'none'; // backdrop не ловит клики (второй клик был мёртв)
       modal.innerHTML = [
         '<div class="modal__box machine-box">',
         '  <div class="modal__head">',
@@ -930,51 +1044,82 @@
       doc.body.appendChild(modal);
       LOS.ui.machinePanel = modal;
       var mbox = modal.querySelector('.machine-box');
-      if (mbox) mbox.style.pointerEvents = 'auto'; // v1.0.5: панель ловит клики
-      modal.querySelector('#machine-close').addEventListener('click', function () {
-        LOS.ui.machinePanel.classList.remove('is-open');
-        refreshMusicContext();
-      });
+      if (mbox) mbox.style.pointerEvents = 'auto'; // панель ловит клики
+      modal.querySelector('#machine-close').addEventListener('click', closeMachinePanel);
     }
+    var already = LOS.ui.machinePanel.classList.contains('is-open') && LOS.ui.machineNodeId === nodeId;
+    if (!already && !node.lost && LOS.audio) LOS.audio.connect(node.kind === 'isp' || node.kind === 'ring' ? 'server' : 'pc');
+    LOS.ui.machineNodeId = nodeId;
     LOS.ui.machinePanel.classList.add('is-open');
     LOS.ui.machinePanel.querySelector('#machine-title').textContent =
       DATA.ui.machine.title + ': ' + node.id;
     renderMachineBody(nodeId);
     refreshMusicContext();
   }
-  // публичный проброс для тестов (п.1.2 регресс-тест)
+  function closeMachinePanel() {
+    var panel = LOS.ui.machinePanel;
+    if (panel && panel.classList.contains('is-open')) {
+      panel.classList.remove('is-open');
+      if (LOS.audio) LOS.audio.connect('disconnect');
+    }
+    LOS.ui.machineNodeId = null;
+    refreshMusicContext();
+  }
+
   LOS.ui.openMachinePanel = openMachinePanel;
 
-  // v1.0.6 M1: ТИШИНА — неделя без detection/notice, доход x0.5, музыка душится
+  // ТИШИНА (Q): червь замирает — риска нет, заметность остывает, доход ×0.5
   function toggleGhost() {
     LOS.state.ghost = !LOS.state.ghost;
-    if (LOS.ui.hudRefs.action_ghost) LOS.ui.hudRefs.action_ghost.classList.toggle('action-btn--active', LOS.state.ghost);
-    LOS.log(LOS.state.ghost ? 'ТИШИНА: следов нет. Доход -50%, риска нет.' : 'ТИШИНА снята: доход как обычно, риск снова растёт.');
-    refreshMusicContext();
+    var btn = LOS.ui.hudRefs.action_ghost;
+    if (btn) btn.classList.toggle('action-btn--active', LOS.state.ghost);
+    LOS.addLog(LOS.state.ghost ? DATA.ui.ghost.on : DATA.ui.ghost.off);
+    LOS.setNews(LOS.state.ghost ? DATA.ui.ghost.on : DATA.ui.ghost.off);
+    LOS.bus.emit('state:change');
     if (LOS.audio) LOS.audio.sfx('click', 0.25);
   }
 
-  // v1.0.6 M2: МЕТКА — одна на сеть; клик по меченому снимает, по другому переносит
-  function toggleMark(nodeId) {
+  // МАЙНЕР v2: свой на каждом захваченном ПК; кнопка ставит/снимает с дефолтным %
+  function toggleMiner(nodeId) {
     var node = LOS.state.nodes[nodeId];
-    if (!node || !node.owned) {
-      LOS.log('МЕТКА ставится только на свой узел.');
-      return;
-    }
-    if (LOS.state.markedId === nodeId) {
-      LOS.state.markedId = null;
-      LOS.log('Метка снята.');
+    if (!node || !node.owned || node.lost) return;
+    var wasOn = LOS.minerPct(nodeId) > 0;
+    if (wasOn) {
+      LOS.setMiner(nodeId, 0);
+      LOS.addLog('Майнер снят с ' + nodeId + '.');
     } else {
-      LOS.state.markedId = nodeId;
-      LOS.log('Метка на ' + nodeId + ': +3 CPU/нед.');
+      var def = DATA.balance.miner.defaultPct;
+      LOS.setMiner(nodeId, def);
+      LOS.addLog('Майнер установлен на ' + nodeId + ': ' + def + '% загрузки, +' + LOS.minerYield(nodeId) + ' CPU/нед.');
     }
-    // обновить живую кнопку в панели (если открыта именно эта машина)
-    if (LOS.ui.machinePanel) {
-      var b = LOS.ui.machinePanel.querySelector('#machine-mark');
-      if (b) b.textContent = (LOS.state.markedId === nodeId) ? 'СНЯТЬ МЕТКУ' : 'МЕТКА';
-    }
-    if (LOS.audio) LOS.audio.sfx('click', 0.2);
+    if (LOS.ui.machinePanel) renderMachineBody(nodeId);
+    LOS.bus.emit('state:change');
+    if (LOS.audio) LOS.audio.sfx(wasOn ? 'click' : 'inject', 0.3);
   }
+
+  // Строка статуса: статус + причина + срок возврата.
+  function machineStatus(node) {
+    var M = DATA.ui.machine;
+    if (node.lost) return 'LOST';
+    if (node.offline) {
+      return M.offline + ' · ' + LOS.offlineShort(node) + ' · ' + M.offlineWeeks.replace('{n}', String(node.offlineWeeks));
+    }
+    return node.quiet > 0 ? M.quiet : 'ONLINE';
+  }
+
+  // Открытая панель не должна показывать устаревший срок или статус.
+  function refreshMachineStatus(rerender) {
+    var panel = LOS.ui.machinePanel;
+    var nodeId = LOS.ui.machineNodeId;
+    if (!panel || !nodeId || !panel.classList.contains('is-open')) return;
+    var node = LOS.state.nodes[nodeId];
+    var cell = panel.querySelector('#machine-status');
+    if (rerender) renderMachineBody(nodeId);
+    else if (cell) cell.textContent = machineStatus(node);
+  }
+  LOS.bus.on('tick', function () { refreshMachineStatus(false); });
+  LOS.bus.on('node:offline', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
+  LOS.bus.on('node:online', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
 
   function renderMachineBody(nodeId) {
     var node = LOS.state.nodes[nodeId];
@@ -988,8 +1133,64 @@
     for (var i = 0; i < 6; i += 1) {
       pips += '<span class="pip' + (i < node.defense ? ' is-on' : '') + '">▮</span>';
     }
-    var status = node.lost ? DATA.ui.machine.lost : (node.quiet > 0 ? DATA.ui.machine.quiet : 'ONLINE');
-    var statusColor = node.lost ? '#ff4d5e' : (node.quiet > 0 ? '#29d9ff' : '#00ff9c');
+    var hasMiner = LOS.hasMiner(nodeId);
+    var hasBackup = !!LOS.state.backups[nodeId];
+    var status = machineStatus(node);
+    var statusColor = node.lost ? '#ff4d5e' : (node.offline ? '#9aa3ab' : (node.quiet > 0 ? '#29d9ff' : '#00ff9c'));
+    // --- Майнер v2: ползунок % загрузки; Сканер активности: график 24 ч + расписание ---
+    var minerBlock = '';
+    var scanBlock = '';
+    if (node.owned && !node.lost && !node.hidden) {
+      var pctNow = LOS.minerPct(nodeId);
+      var yNow = LOS.minerYield(nodeId);
+      minerBlock = [
+        '<div class="machine-drain machine-miner">',
+        '  <label>' + M.minerPct + ' <span class="machine-miner-val">' + pctNow + '%</span></label>',
+        '  <input type="range" id="machine-miner-slider" min="0" max="100" step="5" value="' + pctNow + '">',
+        '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-miner-yield">+' + yNow + ' CPU/нед</b> · ' +
+          M.minerUpkeepLabel + ' <b id="machine-miner-up">−' + LOS.minerUpkeep(yNow) + '</b> · ' +
+          M.minerRiskLabel + ' <b id="machine-miner-risk">' + (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед</b></div>',
+        '</div>'
+      ].join('');
+      var scanCfg = DATA.balance.activityScan;
+      var hasScanMod = !!LOS.state.modules[scanCfg.hasModule];
+      var profile = LOS.state.activity[nodeId] || null;
+      var scanningLeft = LOS.state.scans[nodeId] || 0;
+      if (!hasScanMod) {
+        scanBlock = '<div class="machine-scan"><div class="machine-row"><span>' + M.scanner + '</span><b>' + M.scanNeedModule + '</b></div></div>';
+      } else if (scanningLeft > 0) {
+        scanBlock = '<div class="machine-scan"><div class="machine-row"><span>' + M.scanner + '</span><b>' +
+          M.scanRunning.replace('{n}', String(scanningLeft)) + '</b></div></div>';
+      } else if (profile) {
+        var bars = '';
+        for (var hb = 0; hb < 24; hb += 1) {
+          bars += '<span class="machine-activity-bar" title="' + hb + ':00 · ' + Math.round(profile[hb] * 100) + '%" style="height:' + Math.max(4, Math.round(profile[hb] * 100)) + '%"></span>';
+        }
+        var schedNow = LOS.getMinerSchedule(nodeId) || [pctNow, pctNow, pctNow, pctNow];
+        var periodLabels = [M.scanPeriod0, M.scanPeriod1, M.scanPeriod2, M.scanPeriod3];
+        var periodHtml = '';
+        for (var pp = 0; pp < 4; pp += 1) {
+          periodHtml += '<div class="machine-drain machine-scan-period"><label>' + periodLabels[pp] +
+            ' <span class="machine-scan-period-val" data-period-val="' + pp + '">' + schedNow[pp] + '%</span></label>' +
+            '<input type="range" class="machine-scan-slider" data-period="' + pp + '" min="0" max="100" step="5" value="' + schedNow[pp] + '"></div>';
+        }
+        scanBlock = '<div class="machine-scan">' +
+          '<div class="machine-row"><span>' + M.scanner + '</span><b>' + M.scanDoneLabel + '</b></div>' +
+          '<div class="machine-activity-chart">' + bars + '</div>' +
+          periodHtml +
+          '<div class="machine-drain-hint">' + M.scanWeekYield + ': <b id="machine-scan-yield">+' +
+            LOS.weekMinerYield(nodeId, schedNow) + ' CPU/нед</b> · риск <b id="machine-scan-risk">+' +
+            (100 * LOS.weekMinerRisk(nodeId, schedNow)).toFixed(2) + '%/нед</b></div>' +
+          '<div class="machine-drain-hint">' + M.scanHint + '</div>' +
+          '</div>';
+      } else {
+        var scanDisabled = node.offline || LOS.state.cpu < scanCfg.cost;
+        scanBlock = '<div class="machine-scan"><div class="machine-row"><span>' + M.scanner + '</span><b>' +
+          (node.offline ? M.scanOffline : M.scanNone) + '</b></div>' +
+          '<button type="button" class="btn" id="machine-scan-start"' + (scanDisabled ? ' disabled' : '') + '>' +
+          M.scanStartBtn.replace('{n}', String(scanCfg.cost)) + '</button></div>';
+      }
+    }
     var bodyHtml = [
       '<div class="machine-grid">',
       '  <div class="machine-svg-wrap">', svgSchema(), '</div>',
@@ -997,9 +1198,14 @@
       '    <div class="machine-row"><span>' + M.power + '</span><b>' + node.power + '</b></div>',
       '    <div class="machine-row"><span>' + M.drain + '</span><b>' + node.drain + '%</b></div>',
       '    <div class="machine-row"><span>' + M.income + '</span><b>' + income + '</b></div>',
-      '    <div class="machine-row"><span>' + M.defense + '</span><span class="machine-pips">' + pips + '</span></div>',
+      '    <div class="machine-row"><span>' + M.defense + '</span><span class="machine-pips">' + pips + ' <b class="machine-level">' + M.defenseLevel + ' ' + node.hackReq + '</b></span></div>',
       '    <div class="machine-row"><span>' + M.risk + '</span><b id="machine-risk-val" class="machine-risk-' + riskLevel + '">' + risk.toFixed(2) + '%/нед</b></div>',
-      '    <div class="machine-row"><span>' + M.avStatus + '</span><b style="color:' + statusColor + '">' + status + '</b></div>',
+      '    <div class="machine-row"><span>' + M.avStatus + '</span><b id="machine-status" style="color:' + statusColor + '">' + status + '</b></div>',
+      '    <div class="machine-row"><span>' + M.miner + '</span><b>' + (hasMiner ? M.minerRowOn.replace('{pct}', String(LOS.minerPct(nodeId))).replace('{n}', String(LOS.minerYield(nodeId))) : '—') + '</b></div>',
+      '    <div class="machine-row"><span>' + M.backup + '</span><b>' + (hasBackup ? M.backupYes : M.backupNo) + '</b></div>',
+      (node.offline ? '    <div class="machine-offline">OFFLINE: ' + node.offlineReason + ' · ' +
+        M.offlineWeeks.replace('{n}', String(node.offlineWeeks)) + '<br>' + M.offlineHint + '</div>' : ''),
+      (LOS.throttleActive() ? '    <div class="machine-offline">' + M.throttled.replace('{n}', String(DATA.balance.throttle.incomeMult)) + '</div>' : ''),
       '  </div>',
       '</div>',
       '<div class="machine-drain">',
@@ -1007,10 +1213,17 @@
       '  <input type="range" id="machine-drain-slider" min="' + DATA.balance.drain.min + '" max="' + DATA.balance.drain.max + '" step="' + DATA.balance.drain.step + '" value="' + node.drain + '">',
       '  <div class="machine-drain-hint">Выше дренаж → выше доход и выше риск заметности.</div>',
       '</div>',
+      minerBlock,
+      scanBlock,
       '<div class="machine-actions">',
-      '  <button type="button" class="btn" id="machine-terminal">Открыть терминал</button>',
-      '  <button type="button" class="btn" id="machine-mark">' + (LOS.state.markedId === nodeId ? 'СНЯТЬ МЕТКУ' : 'МЕТКА') + '</button>',
-      '</div>'
+      '  <button type="button" class="btn" id="machine-terminal"' + (node.offline ? ' disabled' : '') + '>Открыть терминал</button>',
+      '  <button type="button" class="btn" id="machine-mark">' + (hasMiner ? M.minerOff : M.minerOn) + '</button>',
+      (node.lost && hasBackup ? '  <button type="button" class="btn" id="machine-restore">' +
+        M.backupRestore.replace('{n}', String(DATA.balance.backup.restoreCost)) + '</button>' :
+        (!node.lost && !hasBackup ? '  <button type="button" class="btn" id="machine-backup">' +
+          M.backupBuy.replace('{n}', String(DATA.balance.backup.cost)) + '</button>' : '')),
+      '</div>',
+      '<div class="machine-hint">' + M.minerHint + '</div>'
     ].join('');
     body.innerHTML = bodyHtml;
     var slider = body.querySelector('#machine-drain-slider');
@@ -1028,11 +1241,67 @@
       }
       LOS.bus.emit('state:change');
     });
-    body.querySelector('#machine-terminal').addEventListener('click', function () {
-      LOS.terminal.open(nodeId);
+    // Майнер v2: ползунок % загрузки — доход/обслуживание/риск пересчитываются живьём
+    var minerSlider = body.querySelector('#machine-miner-slider');
+    if (minerSlider) {
+      minerSlider.addEventListener('input', function () {
+        var v = Number(minerSlider.value);
+        LOS.setMiner(nodeId, v);
+        var valEl = body.querySelector('.machine-miner-val');
+        if (valEl) valEl.textContent = v + '%';
+        var yv = LOS.minerYield(nodeId, v);
+        var yEl = body.querySelector('#machine-miner-yield');
+        if (yEl) yEl.textContent = '+' + yv + ' CPU/нед';
+        var uEl = body.querySelector('#machine-miner-up');
+        if (uEl) uEl.textContent = '−' + LOS.minerUpkeep(yv);
+        var rEl = body.querySelector('#machine-miner-risk');
+        if (rEl) rEl.textContent = (100 * LOS.minerRisk(nodeId, v)).toFixed(2) + '%/нед';
+        var markBtn2 = body.querySelector('#machine-mark');
+        if (markBtn2) markBtn2.textContent = v > 0 ? M.minerOff : M.minerOn;
+      });
+    }
+    var scanBtn = body.querySelector('#machine-scan-start');
+    if (scanBtn) scanBtn.addEventListener('click', function () {
+      if (LOS.startActivityScan(nodeId)) renderMachineBody(nodeId);
+    });
+    var scanSliders = body.querySelectorAll('.machine-scan-slider');
+    var scanVals = body.querySelectorAll('.machine-scan-period-val');
+    if (scanSliders.length) {
+      Array.prototype.forEach.call(scanSliders, function (sl) {
+        sl.addEventListener('input', function () {
+          var vals = [0, 0, 0, 0];
+          Array.prototype.forEach.call(scanSliders, function (s2) {
+            vals[Number(s2.getAttribute('data-period'))] = Number(s2.value);
+          });
+          Array.prototype.forEach.call(scanVals, function (pv) {
+            var pi = Number(pv.getAttribute('data-period-val'));
+            pv.textContent = vals[pi] + '%';
+          });
+          LOS.setMinerSchedule(nodeId, vals);
+          var sy = body.querySelector('#machine-scan-yield');
+          if (sy) sy.textContent = '+' + LOS.weekMinerYield(nodeId, vals) + ' CPU/нед';
+          var sr = body.querySelector('#machine-scan-risk');
+          if (sr) sr.textContent = '+' + (100 * LOS.weekMinerRisk(nodeId, vals)).toFixed(2) + '%/нед';
+          var avgPct = Math.round((vals[0] + vals[1] + vals[2] + vals[3]) / 4);
+          var ms = body.querySelector('#machine-miner-slider');
+          if (ms) ms.value = avgPct;
+          var mv = body.querySelector('.machine-miner-val');
+          if (mv) mv.textContent = avgPct + '%';
+        });
+      });
+    }
+    var terminalBtn = body.querySelector('#machine-terminal');
+    if (terminalBtn) terminalBtn.addEventListener('click', function () { LOS.terminal.open(nodeId); });
+    var backupBtn = body.querySelector('#machine-backup');
+    if (backupBtn) backupBtn.addEventListener('click', function () {
+      if (LOS.buyBackup(nodeId)) renderMachineBody(nodeId);
+    });
+    var restoreBtn = body.querySelector('#machine-restore');
+    if (restoreBtn) restoreBtn.addEventListener('click', function () {
+      if (LOS.restoreBackup(nodeId)) renderMachineBody(nodeId);
     });
     var markBtnEl = body.querySelector('#machine-mark');
-    if (markBtnEl) markBtnEl.addEventListener('click', function () { toggleMark(nodeId); });
+    if (markBtnEl) markBtnEl.addEventListener('click', function () { toggleMiner(nodeId); });
     // VFX: искры дренажа ≥25
     if (node.drain >= 25 && LOS.ui.scene && LOS.settings.anims !== false) {
       LOS.ui.scene.spawnDrainSparks(node.x, node.y, node.z, 26);
@@ -1080,13 +1349,13 @@
       modal.querySelector('#evo-close').addEventListener('click', function () {
         LOS.ui.evolutionPanel.classList.remove('is-open');
         LOS.state.evolutionOpen = false;
-        if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
+        refreshMusicContext();
       });
     }
     LOS.ui.evolutionPanel.classList.add('is-open');
     LOS.state.evolutionOpen = true;
     renderEvolutionBody();
-    if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
+    refreshMusicContext();
   }
 
   function renderEvolutionBody() {
@@ -1106,7 +1375,12 @@
         html += '<div class="evo-card__desc">' + mod.desc + '</div>';
         html += '<div class="evo-card__cost">' + mod.cost + ' CPU</div>';
         if (installed) html += '<div class="evo-card__state">Установлено</div>';
-        else if (!reqMet) html += '<div class="evo-card__state">🔒 ' + (mod.dataReq ? 'DATA ≥' + mod.dataReq : 'требует ' + mod.req) + '</div>';
+        else if (!reqMet) {
+          var reqMod = mod.req ? LOS.moduleById(mod.req) : null;
+          var reqText = reqMod ? reqMod.name : ('DATA ≥ ' + (mod.dataReq || 0));
+          if (mod.req && mod.dataReq) reqText += ' · DATA ≥ ' + mod.dataReq;
+          html += '<div class="evo-card__state">🔒 сначала: ' + reqText + '</div>';
+        }
         else html += '<button type="button" class="btn evo-buy" data-buy="' + mod.id + '">Инъекция · ' + mod.cost + '</button>';
         html += '</div>';
       });
@@ -1178,13 +1452,21 @@
       ].join('');
       doc.body.appendChild(modal);
       LOS.ui.hidingModal = modal;
-      modal.querySelector('#hiding-close').addEventListener('click', function () { LOS.ui.hidingClose(true); });
+      modal.querySelector('#hiding-close').addEventListener('click', function () { LOS.ui.hidingAbort(); });
     }
+    LOS.ui.hidingNodeId = nodeId;
     LOS.ui.hidingModal.classList.add('is-open');
     LOS.state.hidingOpen = true;
     LOS.ui.hidingModal.querySelector('#hiding-title').textContent = DATA.hiding.title;
     startHidingWaves(nodeId);
-    if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
+    refreshMusicContext();
+  };
+
+  // Крестик — не бесплатный выход: незавершённая мини-игра считается провалом.
+  LOS.ui.hidingAbort = function () {
+    var nodeId = LOS.ui.hidingNodeId;
+    if (nodeId && LOS.state.nodes[nodeId] && !LOS.state.nodes[nodeId].lost) LOS.hidingFail(nodeId);
+    LOS.ui.hidingClose(true);
   };
 
   LOS.ui.hidingClose = function (failed) {
@@ -1193,9 +1475,9 @@
       if (LOS.ui.hidingActionTimer) global.clearInterval(LOS.ui.hidingActionTimer);
       LOS.ui.hidingModal.classList.remove('is-open');
       LOS.ui.hidingModal = null;
+      LOS.ui.hidingNodeId = null;
       LOS.state.hidingOpen = false;
       LOS.bus.emit('hiding:close');
-      if (LOS.audio) LOS.audio.updateContext(LOS.gameContext());
     }
   };
 
@@ -1211,7 +1493,7 @@
       html += '<div class="hiding-telegraph" id="hiding-telegraph">ОЖИДАНИЕ...</div>';
       html += '<div class="hiding-actions" id="hiding-actions">';
       DATA.hiding.actions.forEach(function (a) {
-        html += '<button type="button" class="btn hiding-btn" data-hiding="' + a.id + '" disabled>' + a.label + '</button>';
+        html += '<button type="button" class="btn hiding-btn" data-hiding="' + a.id + '" disabled>' + a.label + ' · ' + a.cpuCost + ' CPU</button>';
       });
       html += '</div>';
       body.innerHTML = html;
@@ -1235,8 +1517,20 @@
       }, DATA.hiding.waveMs + windowMs);
 
       body.querySelector('#hiding-actions').addEventListener('click', function (e) {
-        var btn = e.target.closest ? e.target.closest('[data-hiding]') : null;
+        var btn = e.target.closest ? e.target.closest('[data-hiding]') :
+          (e.target.getAttribute && e.target.getAttribute('data-hiding') ? e.target : null);
         if (!btn || btn.disabled) return;
+        var actionId = btn.getAttribute('data-hiding');
+        var action = DATA.hiding.actions.filter(function (a) { return a.id === actionId; })[0];
+        if (action && LOS.state.cpu < action.cpuCost) {
+          var telegraph = body.querySelector('#hiding-telegraph');
+          if (telegraph) telegraph.textContent = 'Недостаточно CPU для контр-действия';
+          return;
+        }
+        if (action) {
+          LOS.state.cpu -= action.cpuCost;
+          LOS.bus.emit('state:change');
+        }
         if (global.clearInterval) global.clearInterval(LOS.ui.hidingActionTimer);
         if (LOS.audio) LOS.audio.sfx('success', 0.6);
         if (n >= DATA.hiding.waves) {
@@ -1323,6 +1617,12 @@
     var cur = LOS.audio ? LOS.audio.track : null;
     var menuTheme = LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening';
     var html = '<div class="music-subtitle">' + M.subtitle + '</div>';
+    // живой «трекер»: спектр + 16 шагов такта + параметры генератора
+    html += '<div class="music-tracker">' +
+      '<canvas class="music-scope" id="music-scope" width="512" height="96"></canvas>' +
+      '<div class="music-now" id="music-now">—</div>' +
+      '<button type="button" class="btn music-reroll" id="music-reroll">' + M.reroll + '</button>' +
+      '</div>';
     // авто-режим
     var auto = LOS.audio ? LOS.audio.autoMode : LOS.settings.autoMode;
     html += '<div class="music-auto">' +
@@ -1346,6 +1646,12 @@
     html += '</div>';
     html += '<div class="music-current">' + M.current + '<b>' + (LOS.audio ? LOS.audio.trackDisplay : '—') + '</b></div>';
     body.innerHTML = html;
+
+    var reroll = body.querySelector('#music-reroll');
+    if (reroll) reroll.addEventListener('click', function () {
+      if (LOS.audio) { LOS.audio.resume(); LOS.audio.startMusic(); LOS.audio.reroll(); }
+    });
+    startMusicScope();
 
     // авто-режим
     var autoChk = body.querySelector('#music-auto');
@@ -1379,15 +1685,68 @@
     });
   }
 
-  // --- подписки на шину ------------------------------------------------------
-  LOS.bus.on('state:change', function () {
-    updateHud();
-    // контекстная смена трека (только в игре, авто-режим)
-    if (LOS.state.screen === 'game' && LOS.audio) {
-      LOS.audio.updateContext(LOS.gameContext());
+  // спектр и сетка шагов, пока открыта панель «Музыка»
+  var scopeRaf = null;
+  function startMusicScope() {
+    if (scopeRaf || typeof global.requestAnimationFrame !== 'function') return;
+    var data = null;
+    function frame() {
+      scopeRaf = null;
+      var panel = LOS.ui.musicPanel;
+      if (!panel || !panel.classList.contains('is-open') || !LOS.audio) return;
+      var canvas = panel.querySelector('#music-scope');
+      var info = panel.querySelector('#music-now');
+      var g = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+      if (g && info) {
+        var now = LOS.audio.nowPlaying();
+        g.fillStyle = '#05090c';
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        var an = LOS.audio.rig && LOS.audio.rig.analyser;
+        if (an) {
+          if (!data) data = new Uint8Array(an.frequencyBinCount);
+          an.getByteFrequencyData(data);
+          for (var i = 0; i < 64; i += 1) {
+            var v = data[Math.floor(Math.pow(i / 64, 1.6) * data.length * 0.8)] / 255;
+            var bh = Math.floor(v * 56 / 4) * 4;
+            for (var y = 0; y < bh; y += 4) {
+              g.fillStyle = y > 40 ? '#ff3b5c' : (y > 26 ? '#ffb020' : '#00ff9c');
+              g.fillRect(i * 8 + 1, 55 - y, 6, 3);
+            }
+          }
+        }
+        // сетка 16 шагов: бочка, снейр, бас, мелодия
+        var rows = [['kick'], ['snare', 'clap'], ['bass', 'acid'], ['arp', 'lead']];
+        var colors = ['#ff3b5c', '#ffb020', '#29d9ff', '#00ff9c'];
+        rows.forEach(function (types, r) {
+          for (var st = 0; st < 16; st += 1) {
+            var hit = now.events.some(function (e) { return e.step === st && types.indexOf(e.type) >= 0; });
+            var playing = now.running && st === now.step;
+            g.fillStyle = hit ? colors[r] : (playing ? '#5c6f6a' : (st % 4 === 0 ? '#1d2833' : '#121a22'));
+            g.globalAlpha = hit && !playing ? 0.5 : 1;
+            g.fillRect(st * 32 + 2, 62 + r * 8, 28, 6);
+          }
+        });
+        g.globalAlpha = 1;
+        var filled = Math.max(0, Math.min(10, Math.round(now.intensity * 10)));
+        info.textContent = now.running
+          ? now.genre + ' · ' + now.bpm + ' BPM · ' + now.key + ' · аккорд ' + now.chord +
+            ' · ' + String(now.section).toUpperCase() + ' · такт ' + now.bar +
+            ' · накал ' + '█'.repeat(filled) + '░'.repeat(10 - filled)
+          : 'Генератор остановлен';
+      }
+      scopeRaf = global.requestAnimationFrame(frame);
     }
-  });
+    scopeRaf = global.requestAnimationFrame(frame);
+  }
+
+  // --- подписки на шину ------------------------------------------------------
+  LOS.bus.on('state:change', updateHud);
   LOS.bus.on('log:change', function () { renderLog(); });
+  // список обновляется при смене стиля, пока панель открыта
+  LOS.bus.on('music:track', function () {
+    var panel = LOS.ui.musicPanel;
+    if (panel && panel.classList.contains('is-open')) renderMusicBody();
+  });
   LOS.bus.on('news:change', function (text) { renderNews(text); });
   LOS.bus.on('network:change', function () {
     if (LOS.ui.scene) syncSceneToState();
@@ -1395,13 +1754,6 @@
   LOS.bus.on('ring:reveal', function () {
     if (LOS.ui.scene && LOS.settings.anims !== false) {
       LOS.ui.scene.spawnWave(0, 0, -760, 700);
-    }
-  });
-  // старт захвата узла → модем-звук с профилем по текущему году (п.3.2)
-  LOS.bus.on('capture:start', function () {
-    if (LOS.audio && LOS.modem && LOS.audio.modem) {
-      var profile = LOS.modem.profileForYear(LOS.state.year);
-      LOS.audio.modem(profile);
     }
   });
   LOS.bus.on('capture:done', function (payload) {
@@ -1426,27 +1778,18 @@
     if (LOS.ui.camera && typeof LOS.ui.fitCamera === 'function') {
       LOS.ui.fitCamera();
     }
-    if (LOS.audio) LOS.audio.sfx('capture', 0.6);
   });
-  LOS.bus.on('av:open', function (payload) {
-    if (LOS.audio) LOS.audio.setAlarm(true);
-    if (LOS.av && typeof LOS.av.openModal === 'function') {
-      LOS.av.openModal(payload);
-    }
-  });
-  LOS.bus.on('av:close', function () {
-    if (LOS.audio) LOS.audio.setAlarm(false);
-  });
-  LOS.bus.on('av:vectors', function () { /* UI пересоберёт модалку при открытии */ });
+  LOS.bus.on('av:open', function (nodeId) { LOS.av.openModal(nodeId); });
   // hiding-миниигра: открыть модалку, мир авто-пауза
   LOS.bus.on('hiding:open', function (nodeId) {
-    if (LOS.audio) LOS.audio.sfx('notice', 0.7);
+    LOS.ui._hidingWasPaused = LOS.state.paused;
     if (!LOS.state.paused) LOS.togglePause();
     LOS.ui.openHiding(nodeId);
   });
+  // hiding:close приходит и от ядра, и от модалки — снимаем паузу один раз
   LOS.bus.on('hiding:close', function () {
-    if (!LOS.state.paused) LOS.togglePause(); // восстанавливаем паузу
-    if (LOS.audio) LOS.audio.setAlarm(false);
+    if (LOS.state.paused && LOS.ui._hidingWasPaused === false) LOS.togglePause();
+    LOS.ui._hidingWasPaused = null;
   });
   // «заметил» → красный пульс на узле + запуск hiding-миниигры
   LOS.bus.on('node:noticed', function (nodeId) {
@@ -1455,7 +1798,6 @@
       LOS.ui.scene.spawnNoticePulse(n.x, n.y, n.z, 26);
       LOS.ui.scene.spawnWave(n.x, n.y, n.z, 120, 'isp');
     }
-    if (LOS.audio) LOS.audio.sfx('notice', 0.8);
     // мини-игра: скрыться от антивируса (мир авто-пауза)
     LOS.hidingStart(nodeId);
   });
@@ -1466,70 +1808,62 @@
     if (n && LOS.ui.scene && LOS.settings.anims !== false) {
       LOS.ui.scene.spawnGlitch(n.x, n.y, n.z, 26);
     }
-    triggerLostOverlay();
-    if (LOS.audio) {
-      LOS.audio.modemDrop();
-      LOS.audio.sfx('loss', 0.7);
-    }
+    LOS.ui.glitch('burst');
   });
 
-  // full-screen цифровой глитч ~600мс + красная вспышка-виньетка ~250мс + тряска ~300мс
-  function triggerLostOverlay() {
-    var doc = global.document;
-    var wrap = doc.querySelector('.canvas-wrap');
+  // Глитч: параметры в одном месте — DATA.engine.glitch.
+  // 'patch' — фон во время самопатча, 'burst' — усиленный удар при провале/потере узла,
+  // 'stop' — снять фоновые слои.
+  var glitchItems = [];
+  function addGlitchLayers(kind) {
+    var G = DATA.engine.glitch;
+    var wrap = LOS.ui.canvasWrap;
     if (!wrap) return;
-    // 3 цветных оверлея для RGB-расщепления
-    var layers = ['los-glitch-r', 'los-glitch-g', 'los-glitch-b'];
-    layers.forEach(function (cls) {
+    if (kind === 'patch' && LOS.settings.anims === false) return;
+    var classes = kind === 'burst' ? ['r', 'g', 'b', 'r2', 'b2'] : ['r', 'b'];
+    var count = kind === 'burst' ? G.layers + 2 : G.patchLayers;
+    classes.slice(0, count).forEach(function (c) {
       var layer = doc.createElement('div');
-      layer.className = 'los-glitch-layer ' + cls;
-      layer.style.pointerEvents = 'none'; // v1.0.5: глитч-слои не ловят клики
-      wrap.appendChild(layer);
-      // одна рандомная горизонтальная полоса (срез) — CSS через стили
+      layer.className = 'los-glitch-layer los-glitch-' + c + (kind === 'burst' ? ' is-strong' : ' is-patching');
+      layer.style.pointerEvents = 'none';
       var bar = doc.createElement('div');
       bar.className = 'los-glitch-slit';
       bar.style.top = (Math.random() * 90) + '%';
       bar.style.height = (Math.random() * 8 + 3) + '%';
       layer.appendChild(bar);
-      // скин через 0.6с
-      global.setTimeout(function () {
-        if (layer.parentNode) layer.parentNode.removeChild(layer);
-      }, 620);
+      wrap.appendChild(layer);
+      glitchItems.push({ el: layer, kind: kind });
     });
-    // красная вспышка-виньетка ~250мс
-    var flash = doc.createElement('div');
-    flash.className = 'los-red-flash';
-    flash.style.pointerEvents = 'none'; // v1.0.5
-    wrap.appendChild(flash);
-    global.setTimeout(function () {
-      if (flash.parentNode) flash.parentNode.removeChild(flash);
-    }, 250);
-    // тряска wrap ~300мс
-    wrap.classList.add('is-shaking');
-    global.setTimeout(function () {
-      wrap.classList.remove('is-shaking');
-    }, 300);
+    if (kind === 'burst') {
+      var flash = doc.createElement('div');
+      flash.className = 'los-red-flash';
+      flash.style.pointerEvents = 'none';
+      wrap.appendChild(flash);
+      glitchItems.push({ el: flash, kind: 'burst' });
+      wrap.classList.add('is-shaking');
+      global.setTimeout(function () { wrap.classList.remove('is-shaking'); }, G.shakeMs);
+      global.setTimeout(function () { removeGlitch('burst'); }, G.layerMs);
+    }
+  }
+  function removeGlitch(kind) {
+    glitchItems = glitchItems.filter(function (item) {
+      if (item.kind !== kind) return true;
+      if (item.el.parentNode) item.el.parentNode.removeChild(item.el);
+      return false;
+    });
+  }
+  LOS.ui.glitch = function (kind) {
+    if (kind === 'stop') { removeGlitch('patch'); return; }
+    addGlitchLayers(kind);
   };
-  // инъекция модуля → VFX + звук
-  LOS.bus.on('module:install', function () {
-    if (LOS.audio) LOS.audio.sfx('inject', 0.6);
+  LOS.ui.glitchCount = function (kind) {
+    return glitchItems.filter(function (item) { return item.kind === kind; }).length;
+  };
+  LOS.bus.on('patch:start', function () { LOS.ui.glitch('patch'); });
+  LOS.bus.on('patch:end', function (payload) {
+    LOS.ui.glitch('stop');
+    if (payload && payload.ok === false) LOS.ui.glitch('burst');
   });
-  // декодер активирован → шиммер
-  LOS.bus.on('data:change', function () { /* HUD data-chip обновлён в updateHud */ });
-
-  // автосмена треков по состоянию
-  LOS.bus.on('screen:change', function (name) {
-    if (!LOS.audio) return;
-    if (name === 'game') LOS.audio.updateContext(LOS.gameContext());
-    else if (name === 'menu') LOS.audio.updateContext('menu');
-  });
-  LOS.bus.on('av:open', function () {
-    if (LOS.audio) LOS.audio.playTrack(LOS.audio.trackFor('av'));
-  });
-  LOS.bus.on('av:close', function () {
-    if (LOS.audio) LOS.audio.updateContext(LOS.state.screen === 'game' ? LOS.gameContext() : 'menu');
-  });
-
   LOS.ui.destroy = function () {
     if (LOS.ui.rafId) {
       global.cancelAnimationFrame(LOS.ui.rafId);
