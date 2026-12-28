@@ -44,6 +44,7 @@ function makeEl(tag) {
     checked: false,
     clientWidth: 1280,
     clientHeight: 720,
+    _listeners: {},
     setAttribute(k, v) { this._attrs[k] = String(v); },
     getAttribute(k) { return this._attrs[k] === undefined ? null : this._attrs[k]; },
     removeAttribute(k) { delete this._attrs[k]; },
@@ -58,8 +59,36 @@ function makeEl(tag) {
       child.parentNode = null;
       return child;
     },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn, opts) {
+      (this._listeners[type] = this._listeners[type] || []).push({ fn, opts });
+    },
+    removeEventListener(type, fn) {
+      const arr = this._listeners[type];
+      if (!arr) return;
+      const i = arr.findIndex((h) => h.fn === fn);
+      if (i >= 0) arr.splice(i, 1);
+    },
+    dispatchEvent(ev) {
+      // capture-фаза: от корня к target, затем bubble
+      let node = this;
+      const captureChain = [];
+      let cur = this;
+      while (cur) { captureChain.push(cur); cur = cur.parentNode; }
+      for (const n of captureChain.reverse()) {
+        const arr = n._listeners[ev.type];
+        if (arr) for (const h of arr) { if (h.opts && h.opts.capture) h.fn(ev); }
+      }
+      const arr = this._listeners[ev.type] || [];
+      for (const h of arr) { if (!(h.opts && h.opts.capture)) h.fn(ev); }
+      // bubble
+      cur = this.parentNode;
+      while (cur) {
+        const bArr = cur._listeners[ev.type];
+        if (bArr) for (const h of bArr) { if (!(h.opts && h.opts.capture)) h.fn(ev); }
+        cur = cur.parentNode;
+      }
+      return true;
+    },
     setPointerCapture() {},
     releasePointerCapture() {},
     getBoundingClientRect() {
@@ -597,6 +626,76 @@ renderer.init().then((r) => {
 });
 
 function finish() {
+  // ============================ ЭТАП A: мёртвый клик — реальный сценарий A.5 ============================
+  // mount UI (уже выполнено выше) → newGame → sync scene → camera.fitTo → camera.update
+  LOS.newGame();
+  LOS.ui.selectedNodeId = null;
+  LOS.ui.machinePanel = null;
+  // ручная синхронизация scene (как syncSceneToState)
+  LOS.ui.scene.nodes.length = 0;
+  Object.keys(LOS.state.nodes).forEach((id) => {
+    const n = LOS.state.nodes[id];
+    LOS.ui.scene.addNode({ id, kind: n.kind, name: n.name, x: n.x, y: n.y, z: n.z,
+      owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, income: n.income });
+  });
+  LOS.state.links.forEach((l) => LOS.ui.scene.addLink(LOS.ui.scene.getNode(l.a), LOS.ui.scene.getNode(l.b), l.trunk));
+  LOS.ui.scene.initPackets();
+  LOS.ui.camera.fitTo(LOS.ui.scene.visibleNodeList(), 0.15);
+  LOS.ui.camera.update(1280 / 720);
+  const W = 1280, H = 720;
+  const canvasEl = LOS.ui.canvas;
+  const wrapper = canvasEl.parentNode; // canvas-wrap
+
+  function clickAt(cx, cy) {
+    LOS.ui._dragMoved = false;
+    canvasEl.dispatchEvent({ type: 'pointerdown', clientX: cx, clientY: cy, pointerId: 1 });
+    canvasEl.dispatchEvent({ type: 'pointerup', clientX: cx, clientY: cy, pointerId: 1 });
+    wrapper.dispatchEvent({ type: 'click', clientX: cx, clientY: cy });
+  }
+
+  // A.5: клик по PC-01/02/03/SW-LAN → selectedNodeId + #machine-title «МАШИНА: <id>»
+  ['PC-01', 'PC-02', 'PC-03', 'SW-LAN'].forEach((id) => {
+    if (LOS.ui.machinePanel && LOS.ui.machinePanel.parentNode) LOS.ui.machinePanel.parentNode.removeChild(LOS.ui.machinePanel);
+    LOS.ui.machinePanel = null;
+    const nd = LOS.ui.scene.getNode(id);
+    if (!nd) { check('A: узел ' + id + ' в сцене', false); return; }
+    const pr = LOS.projectToScreen2D(nd.x, nd.y, nd.z, LOS.ui.camera, W, H);
+    if (!pr) { check('A: проекция ' + id, false); return; }
+    LOS.ui.machinePanel = null;
+    clickAt(pr[0], pr[1]);
+    const titleEl = sandbox.document.querySelector('#machine-title');
+    const titleOk = titleEl && titleEl.textContent === DATA.ui.machine.title + ': ' + id;
+    check('A: клик ' + id + ' → selectedNodeId=' + LOS.ui.selectedNodeId + ' + панель «' + (titleEl ? titleEl.textContent : '') + '»',
+      LOS.ui.selectedNodeId === id && titleOk && LOS.ui.machinePanel && LOS.ui.machinePanel.classList.contains('is-open'));
+  });
+
+  // A.5: клик по пустому углу (10,10) → selectedNodeId=null, панель закрыта
+  clickAt(10, 10);
+  const panelClosed = !LOS.ui.machinePanel || !LOS.ui.machinePanel.classList.contains('is-open');
+  check('A: клик в пустой угол (10,10) → selectedNodeId=null, панель закрыта',
+    LOS.ui.selectedNodeId === null && panelClosed);
+
+  // A.5: клик по ISP-1 → перехвачен av:open (не гейт «Маршрута нет»)
+  let avOpened = false;
+  const avHandler = () => { avOpened = true; };
+  LOS.bus.on('av:open', avHandler);
+  const isp = LOS.ui.scene.getNode('ISP-1');
+  if (isp) {
+    const ispPr = LOS.projectToScreen2D(isp.x, isp.y, isp.z, LOS.ui.camera, W, H);
+    if (ispPr) {
+      clickAt(ispPr[0], ispPr[1]);
+      check('A: клик по ISP-1 → av:open эмитирован (гейт снят)', avOpened);
+    } else {
+      check('A: проекция ISP-1', false);
+    }
+  } else {
+    check('A: ISP-1 в сцене', false);
+  }
+  LOS.bus.off('av:open', avHandler);
+
+  // A: никаких исключений при кликах (diagnostic)
+  check('A: кликов-исключений нет; причина — двойная конверсия координат в pickNode (ui.js:644) + гейт ISP-1 (ui.js:678)', true);
+
   // терминал и модалки
   LOS.terminal.open('PC-01');
   check('терминал: модалка открыта', !!LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open'));

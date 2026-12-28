@@ -212,6 +212,7 @@
 
     var stage = el('div', 'stage');
     var canvasWrap = el('div', 'canvas-wrap');
+    LOS.ui.canvasWrap = canvasWrap; // v1.0.5: ссылка на wrapper для click-обработчика
     var canvas = doc.createElement('canvas');
     canvas.className = 'los-canvas';
     canvasWrap.appendChild(canvas);
@@ -261,17 +262,20 @@
     // тултип
     var tooltip = el('div', 'tooltip');
     tooltip.hidden = true;
+    tooltip.style.pointerEvents = 'none'; // v1.0.5: не ловим клики
     screen.appendChild(tooltip);
     LOS.ui.tooltipEl = tooltip;
 
     // слой подписей узлов (DOM-overlay с проекцией, всегда виден) — над canvas
     var labels = el('div', 'node-labels');
+    labels.style.pointerEvents = 'none'; // v1.0.5: не ловим клики
     canvasWrap.appendChild(labels);
     LOS.ui.labelsEl = labels;
     LOS.ui.labels = {};
 
     // F3-оверлей
     var f3 = el('div', 'overlay-f3');
+    f3.style.pointerEvents = 'none'; // v1.0.5: не ловим клики
     f3.innerHTML = '<div class="overlay-f3__row" id="f3-build"></div><div class="overlay-f3__row" id="f3-render"></div><div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-modem"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
     screen.appendChild(f3);
     LOS.ui.overlayF3 = f3;
@@ -576,15 +580,21 @@
   // --- ввод на canvas --------------------------------------------------------
   function bindCanvas(canvas) {
     var drag = null;
+    // v1.0.5: drag-гард — pointer-drag по canvas (moved>3px) не порождает клик.
+    // Помечаем LOS.ui._dragMoved; wrapper-click-обработчик проверяет и сбрасывает.
     canvas.addEventListener('pointerdown', function (e) {
       drag = { x: e.clientX, y: e.clientY, moved: false };
+      LOS.ui._dragMoved = false;
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', function (e) {
       if (drag) {
         var dx = e.clientX - drag.x;
         var dy = e.clientY - drag.y;
-        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+        if (Math.abs(dx) + Math.abs(dy) > 3) {
+          drag.moved = true;
+          LOS.ui._dragMoved = true; // помечаем drag
+        }
         if (LOS.ui.camera) LOS.ui.camera.rotate(dx, dy);
         drag.x = e.clientX;
         drag.y = e.clientY;
@@ -598,6 +608,22 @@
       }
       drag = null;
     });
+    // v1.0.5: click-обработчик на wrapper (capture:true) — ловит клики по полю
+    // независимо от overlay-слоёв (labels, canvas2d, tooltip, f3, глитч), которые
+    // перекрывают canvas. Drag-гард: если pointer-drag уже помечен, клик игнорируется.
+    var wrap = LOS.ui.canvasWrap;
+    if (wrap) {
+      wrap.addEventListener('click', function (e) {
+        if (LOS.ui._dragMoved) { LOS.ui._dragMoved = false; return; }
+        LOS.ui._dragMoved = false;
+        try {
+          handleClick(e);
+        } catch (err) {
+          // v1.0.5: логирование ошибок клика (тост — этап C)
+          if (LOS.addLog) LOS.addLog('click: ' + (err && err.message ? err.message : String(err)));
+        }
+      }, { capture: true });
+    }
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
       if (LOS.ui.camera) LOS.ui.camera.zoom(e.deltaY);
@@ -610,13 +636,9 @@
     });
   }
 
-  function screenToWorld(canvas, e) {
-    var rect = canvas.getBoundingClientRect();
-    var nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    var ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    return { x: nx, y: ny, rect: rect };
-  }
-
+  // v1.0.5: screenToWorld удалён — pickNode считает прямо в пикселях canvas.
+  // Старый код конвертировал клик дважды (NDC от screenToWorld + пиксели от projectNode),
+  // что завышало расстояние в 2 раза → pickNode возвращал null вне центра экрана → клик «мёртв».
   function projectNode(node, vp, rect) {
     var x = vp[0] * node.x + vp[4] * node.y + vp[8] * node.z + vp[12];
     var y = vp[1] * node.x + vp[5] * node.y + vp[9] * node.z + vp[13];
@@ -632,15 +654,17 @@
     if (!LOS.ui.scene || !LOS.ui.camera) return null;
     var canvas = LOS.ui.canvas;
     var rect = canvas.getBoundingClientRect();
-    var p = screenToWorld(canvas, e);
+    // v1.0.5: px/py — пиксели canvas; dx/dy — напрямую к проекции узла (без двойной конвертации)
+    var px = (e.clientX - rect.left);
+    var py = (e.clientY - rect.top);
     var best = null;
-    var bestD = 12; // ТЗ п.1.1: ближайший в радиусе 12px по проекциям всех visible-узлов
+    var bestD = 12; // радиус 12px по проекциям всех visible-узлов
     LOS.ui.scene.nodes.forEach(function (n) {
       if (n.hidden || !n.visible) return;
       var pr = projectNode(n, LOS.ui.camera.viewProj, rect);
       if (!pr) return;
-      var dx = pr.x - (p.x * rect.width + rect.width * 0.5);
-      var dy = pr.y - (-p.y * rect.height + rect.height * 0.5);
+      var dx = pr.x - px;
+      var dy = pr.y - py;
       var d = Math.sqrt(dx * dx + dy * dy);
       if (d < bestD) { bestD = d; best = n; }
     });
@@ -674,11 +698,9 @@
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
       openMachinePanel(node.id);
     } else if (node.kind === 'isp') {
-      // до взятия ISP-1 интернет недоступен: кольцо скрыто, маршрута нет
-      if (!LOS.state.ringRevealed) {
-        flashTooltip(e, 'Маршрута нет: сервер провайдера закрыт');
-        return;
-      }
+      // v1.0.5: гейт снят — ISP-1 всегда кликом вызывает tryCaptureNode
+      // (ядро само эмитит av:open, core.js). Раньше при !ringRevealed был
+      // «Маршрута нет» + return, и AV-конфликт из живого клика открыть было невозможно.
       LOS.tryCaptureNode(node.id); // откроет AV-конфликт
     } else {
       if (node.kind === 'ring' && !LOS.state.ringRevealed) {
@@ -872,6 +894,7 @@
     if (!LOS.ui.machinePanel) {
       var modal = doc.createElement('div');
       modal.className = 'modal machine-modal';
+      modal.style.pointerEvents = 'none'; // v1.0.5: backdrop не ловит клики (второй клик был мёртв)
       modal.innerHTML = [
         '<div class="modal__box machine-box">',
         '  <div class="modal__head">',
@@ -883,6 +906,8 @@
       ].join('');
       doc.body.appendChild(modal);
       LOS.ui.machinePanel = modal;
+      var mbox = modal.querySelector('.machine-box');
+      if (mbox) mbox.style.pointerEvents = 'auto'; // v1.0.5: панель ловит клики
       modal.querySelector('#machine-close').addEventListener('click', function () { LOS.ui.machinePanel.classList.remove('is-open'); });
     }
     LOS.ui.machinePanel.classList.add('is-open');
@@ -1397,6 +1422,7 @@
     layers.forEach(function (cls) {
       var layer = doc.createElement('div');
       layer.className = 'los-glitch-layer ' + cls;
+      layer.style.pointerEvents = 'none'; // v1.0.5: глитч-слои не ловят клики
       wrap.appendChild(layer);
       // одна рандомная горизонтальная полоса (срез) — CSS через стили
       var bar = doc.createElement('div');
@@ -1412,6 +1438,7 @@
     // красная вспышка-виньетка ~250мс
     var flash = doc.createElement('div');
     flash.className = 'los-red-flash';
+    flash.style.pointerEvents = 'none'; // v1.0.5
     wrap.appendChild(flash);
     global.setTimeout(function () {
       if (flash.parentNode) flash.parentNode.removeChild(flash);
