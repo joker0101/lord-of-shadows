@@ -393,12 +393,16 @@
     var bar = Math.floor(step / 16);
     var stepInBar = step % 16;
     var events = LOS.audio._trackEvents(LOS.audio.track, bar + 1);
+    // v1.0.6(B3): сначала chirp/lead — генераторный слой не должен тонуть
+    // под пэдом и съедаться лимитом на шаге 0; pad последним и вне лимита
+    var prio = { chirp: 0, lead: 1, counter: 2, alarm: 3, bass: 4, drone: 5, kick: 6, snare: 6, hat: 6, crash: 6, pad: 9 };
+    var stepEvents = events.filter(function (ev) { return ev.bar === bar && ev.step === stepInBar; });
+    stepEvents.sort(function (a, b) { return (prio[a.kind] || 8) - (prio[b.kind] || 8); });
     var voicesThisStep = 0;
-    for (var i = 0; i < events.length; i += 1) {
-      var ev = events[i];
-      if (ev.bar !== bar || ev.step !== stepInBar) continue;
-      // лимит голосов ≤4 на шаг
-      if (voicesThisStep >= 4) continue;
+    for (var i = 0; i < stepEvents.length; i += 1) {
+      var ev = stepEvents[i];
+      // лимит голосов ≤4 на шаг (pad — исключение: он сам 3 осциллятора, не 3 голоса)
+      if (voicesThisStep >= 4 && ev.kind !== 'pad') continue;
       switch (ev.kind) {
         case 'lead':
           var leadDur = cfg.leadStep === '16n' ? beat / 4 : beat / 2;
@@ -430,7 +434,7 @@
               osc.start(time);
               osc.stop(time + beat * 4 + 0.2);
             }
-            voicesThisStep += 3;
+            // голоса шага не расходует (B3): pad идёт последним, после chirp/lead
           }
           break;
         case 'kick':
@@ -519,44 +523,46 @@
     if (trackId === 'basement_1985') {
       // morse: точка (1 шаг) / тире (3 шага), редко, без барабанов в треке
       [[0, 1], [3, 3], [8, 1], [12, 1]].forEach(function (p) {
-        pushChirp(out, bar, p[0], 620, lg * 0.5, 'sine', p[1]);
+        pushChirp(out, bar, p[0], 620, lg * 1.1, 'sine', p[1]);
       });
     } else if (trackId === 'dialup_seance') {
       // modem: chirps рукопожатия по кодам частот модем-профилей
       [2250, 2295, 2630, 2740, 2295, 2225, 2440, 2300].forEach(function (f, i) {
-        pushChirp(out, bar, i * 2, f, cfg.drumsGain || 0.06, 'sine', 1);
+        pushChirp(out, bar, i * 2, f, lg * 1.6, 'sine', 1);
       });
     } else if (trackId === 'awakening') {
       // gibberlink-пакет поверх арпеджио меню (lead-доказательство не трогаем)
-      addGibber(out, bar, 440, 'MENU', 0, 2, 8, lg * 0.8);
+      addGibber(out, bar, 440, 'MENU', 0, 2, 8, lg * 1.4, 'square');
     } else if (trackId === 'three_machines') {
       // dtmf-пары механически, каждые 4 шага
       addDtmf(out, bar, [0, 4, 8, 12],
-        [[697, 1209], [770, 1336], [852, 1477], [941, 1633]], lg * 0.6);
+        [[697, 1209], [770, 1336], [852, 1477], [941, 1633]], lg * 1.1);
     } else if (trackId === 'quiet_drain') {
       // тихий gibber-шепот: он же «крадущаяся» тема контекста pc
-      addGibber(out, bar, 330, 'SNEAK', 1, 2, 6, lg * 0.9);
+      addGibber(out, bar, 330, 'SNEAK', 1, 2, 6, lg * 1.5);
     } else if (trackId === 'paranoia') {
       // dtmf-уколы рвано
       addDtmf(out, bar, [0, 3, 6, 10, 13],
-        [[941, 1477], [697, 1209], [852, 1336], [770, 1209], [697, 1477]], lg * 0.8);
+        [[941, 1477], [697, 1209], [852, 1336], [770, 1209], [697, 1477]], lg * 1.3);
     } else if (trackId === 'av_guard') {
       // robot/echo: alarm-частоты квадратом + эхо на следующий шаг вдвое тише
       for (var ai = 0; ai < 8; ai += 1) {
         var f0 = ai % 2 === 0 ? 880 : 660;
-        pushChirp(out, bar, ai * 2, f0, 0.03, 'square', 1);
-        if (ai * 2 + 1 < 16) pushChirp(out, bar, ai * 2 + 1, f0, 0.015, 'square', 1);
+        pushChirp(out, bar, ai * 2, f0, 0.07, 'square', 1);
+        if (ai * 2 + 1 < 16) pushChirp(out, bar, ai * 2 + 1, f0, 0.035, 'square', 1);
       }
     } else if (trackId === 'loss') {
       // morse SOS редко: точки шагом 1, тире по 3 шага
       [[0, 1], [1, 1], [2, 1], [4, 3], [8, 3], [12, 1], [13, 1], [14, 1]].forEach(function (p) {
-        pushChirp(out, bar, p[0], 520, lg * 0.7, 'sine', p[1]);
+        pushChirp(out, bar, p[0], 520, lg * 1.2, 'sine', p[1]);
       });
     } else if (trackId === 'prince_kernel') {
       // медленный gibber-пакет: он же тема контекста server
-      addGibber(out, bar, 255, 'KERNEL', 0, 3, 6, lg * 0.7);
+      addGibber(out, bar, 255, 'KERNEL', 0, 3, 6, lg * 1.3, 'square');
+    } else if (trackId === 'prince_theme') {
+      // фанфары + counterLead остаются; сверху редкий gibber-акцент
+      addGibber(out, bar, 300, 'PRINCE', 2, 4, 4, lg * 1.0, 'square');
     }
-    // prince_theme: без chirp-слоя — фанфары + counterLead остаются как есть
   }
 
   // v1.0.5: чистая генерация событий трека — без AudioContext,
@@ -570,7 +576,7 @@
     for (var bar = 0; bar < barCount; bar += 1) {
       var C = cfg.chordsDeg[bar % cfg.chordsDeg.length];
       var shift = C - 1;
-      var padGain = cfg.padGain * (cfg.lead && cfg.lead.length ? 1.414 : 1); // +3dB при lead
+      var padGain = cfg.padGain * (cfg.lead && cfg.lead.length ? 1.414 : 1) * 0.55; // B3: пэд придушен (был +3dB при lead), чтобы chirp-слой генератора был слышен
 
       // pad — триада [C, C+2, C+4] от keyRoot/2, начало такта
       [C, C + 2, C + 4].forEach(function (deg) {
