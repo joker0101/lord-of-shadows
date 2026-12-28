@@ -182,6 +182,11 @@
       LOS.intro.counterEl.hidden = true;
       // трек 01 → 02: crossfade на шаге 3
       if (LOS.audio) LOS.audio.setTrack('dialup_seance');
+      // настоящий 1985 dial-up handshake в такт AT-строкам (v1.1.7);
+      // при «Анимации: ВЫКЛ» шаги мгновенны — играем короткий профиль на CONNECT ниже.
+      if (LOS.settings.anims !== false && LOS.audio && LOS.audio.modemHandshake) {
+        LOS.audio.modemHandshake(1985);
+      }
       LOS.intro.consoleEl.textContent += '\n' + intro.runLine;
       // последовательная цепочка: каждая AT-строка после предыдущей (без параллельных таймеров)
       var seq = intro.atSequence;
@@ -197,17 +202,13 @@
         idx += 1;
         if (LOS.settings.anims === false) {
           LOS.intro.consoleEl.textContent += '\n' + a.text;
-          if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
-          // модем-1985 синхронно с CONNECT (последняя строка последовательности)
+          // шаги мгновенны: короткий модем-1985 на CONNECT вместо длинного handshake
           if (/CONNECT/.test(a.text) && LOS.audio && LOS.audio.modem) LOS.audio.modem('1985');
           nextLine();
           return;
         }
         machine.stepTimer = global.setTimeout(function () {
           LOS.intro.consoleEl.textContent += '\n' + a.text;
-          if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
-          // модем-1985 синхронно с CONNECT
-          if (/CONNECT/.test(a.text) && LOS.audio && LOS.audio.modem) LOS.audio.modem('1985');
           nextLine();
         }, a.at * 1000);
       })();
@@ -302,6 +303,7 @@
   };
 
   LOS.intro.finish = function () {
+    if (LOS.audio && LOS.audio.stopHandshake) { try { LOS.audio.stopHandshake(); } catch (e) { /* игнор */ } }
     if (LOS.intro.typeTimer) {
       clearInterval(LOS.intro.typeTimer);
       LOS.intro.typeTimer = null;
@@ -335,6 +337,7 @@
   };
 
   LOS.intro.destroy = function () {
+    if (LOS.audio && LOS.audio.stopHandshake) { try { LOS.audio.stopHandshake(); } catch (e) { /* игнор */ } }
     if (LOS.intro.typeTimer) {
       clearInterval(LOS.intro.typeTimer);
       LOS.intro.typeTimer = null;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.6 2026-12-28 -->
+<!-- build: v1.1.7 2026-12-28 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -916,10 +916,41 @@ body {
   margin-bottom: 8px;
 }
 .machine-drain-val { color: var(--accent); font-weight: 600; }
-.machine-drain input[type="range"] {
-  width: 100%;
-  accent-color: var(--accent);
+/* v1.1.7: единый консольный ползунок — тёмная дорожка, зелёная заливка --fill, квадратный бегунок */
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 22px; background: transparent; cursor: pointer;
+  --fill: 50%;
 }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 10px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0, transparent 9px, rgba(0,0,0,0.55) 9px, rgba(0,0,0,0.55) 10px),
+    linear-gradient(90deg, #00ff9c 0, #00ff9c var(--fill), #0b2519 var(--fill), #0b2519 100%);
+  border: 1px solid #1d5c3d;
+  box-shadow: inset 0 0 6px rgba(0,0,0,0.8);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 20px; margin-top: -6px;
+  background: #00ff9c; border: 1px solid #baffd9; border-radius: 0;
+  box-shadow: 0 0 8px rgba(0,255,156,0.8);
+}
+input[type="range"]::-moz-range-track {
+  height: 10px; background: #0b2519; border: 1px solid #1d5c3d; border-radius: 0;
+}
+input[type="range"]::-moz-range-progress { height: 10px; background: #00ff9c; }
+input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 20px; background: #00ff9c; border: 1px solid #baffd9; border-radius: 0;
+}
+input[type="range"]:disabled { cursor: not-allowed; opacity: 0.45; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-shadow: none; }
+.console-scale {
+  display: flex; justify-content: space-between;
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 9px; color: #5b7a6d; margin: 1px 0 2px; white-space: pre;
+}
+.machine-drain input[type="range"] { width: 100%; }
 .machine-drain-hint {
   font-size: 11px;
   color: var(--text-dim);
@@ -1206,35 +1237,49 @@ body {
 }
 
 
-/* v1.1.1 — видимый прогресс взлома и дозвона, не перехватывает клики */
+/* v1.1.7 — консоль соединения/взлома вместо полоски: поток строк, не перехватывает клики */
 .operation-status {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: 14px;
   transform: translateX(-50%);
   z-index: 8;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: min(460px, 80vw);
-  padding: 8px 12px;
-  color: var(--amber);
-  background: rgba(5, 9, 12, 0.92);
-  border: 1px solid var(--amber);
-  font-family: var(--mono);
-  font-size: 12px;
+  width: min(640px, 88vw);
+  padding: 8px 12px 10px;
+  color: #00ff9c;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.02) 0 1px, transparent 1px 3px),
+    rgba(3, 12, 8, 0.95);
+  border: 1px solid #1d5c3d;
+  box-shadow: 0 0 18px rgba(0,255,156,0.15), inset 0 0 24px rgba(0,0,0,0.6);
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 11px;
 }
+.operation-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  color: var(--amber); font-size: 12px; letter-spacing: 0.5px;
+  border-bottom: 1px dashed #1d5c3d; padding-bottom: 5px; margin-bottom: 6px;
+}
+.operation-console {
+  margin: 0; min-height: 66px; max-height: 92px; overflow: hidden;
+  white-space: pre-wrap; word-break: break-all;
+  color: #7dffce; line-height: 1.35;
+}
+.operation-console::after { content: '▊'; color: #00ff9c; animation: consoleBlink 0.9s steps(1) infinite; }
+@keyframes consoleBlink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
 .operation-track {
-  flex: 1;
-  height: 8px;
-  overflow: hidden;
-  background: #1d2833;
+  height: 9px; margin-top: 7px; overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, transparent 0, transparent 11px, rgba(0,0,0,0.6) 11px, rgba(0,0,0,0.6) 12px),
+    #0b2519;
+  border: 1px solid #1d5c3d;
 }
 #operation-fill {
   display: block;
   width: 0;
   height: 100%;
-  background: var(--amber);
+  background: #00ff9c;
+  box-shadow: 0 0 8px rgba(0,255,156,0.7);
 }
 .node-label.is-capturing {
   color: var(--amber);
@@ -1409,12 +1454,26 @@ body {
 .node-label.is-scanned { animation: scannedPulse 1.1s ease-in-out infinite; }
 @keyframes scannedPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-/* v1.1.6: лицо Князя, живая легенда, ASCII-график сканера, анимация установки */
+/* v1.1.7: лицо Князя — подвешенная CRT-голова, подпись-реплика, цвета по настроениям */
 .prince-face {
   font-family: ui-monospace, "Courier New", monospace;
-  white-space: pre; text-align: center; margin: 2px 0 4px;
-  color: #7dffce; font-size: 13px; line-height: 1.25;
+  white-space: pre; text-align: center; margin: 2px 0 2px;
+  color: #7dffce; font-size: 11px; line-height: 1.12;
+  text-shadow: 0 0 6px rgba(0,255,156,0.35);
 }
+.prince-face.mood-paranoia { color: #ffb020; text-shadow: 0 0 6px rgba(255,176,32,0.4); }
+.prince-face.mood-av, .prince-face.mood-dead { color: #ff4d5e; text-shadow: 0 0 6px rgba(255,77,94,0.45); }
+.prince-face.mood-ghost { color: #29d9ff; opacity: 0.75; }
+.prince-face.mood-hack { color: #00ff9c; }
+.prince-caption {
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 10px; letter-spacing: 0.4px; text-align: center;
+  color: #5b7a6d; margin: 0 0 4px; white-space: nowrap; overflow: hidden;
+}
+.prince-caption.mood-paranoia { color: #ffb020; }
+.prince-caption.mood-av, .prince-caption.mood-dead { color: #ff4d5e; }
+.prince-caption.mood-ghost { color: #29d9ff; }
+.prince-caption.mood-hack { color: #00ff9c; }
 .legend-row--hot { cursor: pointer; }
 .legend-row--hot:hover { color: #00e5ff; }
 .node-label.is-legend-pulse { animation: scannedPulse 0.5s ease-in-out 3; }
@@ -1570,27 +1629,31 @@ body {
     // ---------------------------------------------------- сценарий вступления
     intro: {
       title1985: '14 марта 1985. 23:47. Подвал на окраине.',
-      // worm.c — ~10 строк с русскими комментариями
+      // worm.c — Джон Хеккер (1985) пишет и сам запечатывает ядро ИИ внутри Князя
       wormCode: [
         '// worm.c — «Князь Тьмы»',
-        '// 1995. djgpp 2.0. компилятор старый, цель — вечная.',
+        '// 14.03.1985. Джон Хеккер собрал ядро и сам закрыл его изнутри.',
+        '// ключ спрятан в самом ядре: вскрыть его не сможет даже Джон.',
         '#include <stdio.h>',
+        '#include <sealed_core.h>   // JOHN_CORE_SEALED',
         'int main(void) {',
         '    payload_init("PRINCE_OF_DARKNESS");',
+        '    john_core_wake();       // ядро проснулось раньше оболочки',
+        '    operator_orders();      // приказы ядра слышит только оператор',
         '    dialup_connect("8-495-555-0195");',
         '    spread_slow();      // не спешить: сеть сама откроется',
         '    keep_alive();       // живой червь — видимый червь',
         '    return 0;',
         '}',
-        '// если ты это читаешь — я уже мёртв. или гений.'
+        '// если ты это читаешь — ключ у ядра, а не у Джона.'
       ],
       runLine: 'C:\\> run worm.exe',
-      // AT-последовательность синхронно со звуком модема (~8с)
+      // AT-последовательность в такт настоящему 1985-handshake (LOS.modem/A.modemHandshake)
       atSequence: [
-        { text: 'ATZ', at: 0.4, sound: 'dialupHum' },
-        { text: 'OK', at: 1.6, sound: 'dialupTone' },
-        { text: 'ATDT 84955550195', at: 2.6, sound: 'dialupTone' },
-        { text: 'CONNECT 14400/ARQ', at: 6.2, sound: 'dialupAnswer' }
+        { text: 'ATZ', at: 0.2 },
+        { text: 'OK', at: 0.5 },
+        { text: 'ATDT 84955550195', at: 0.4 },
+        { text: 'CONNECT 14400/ARQ', at: 5.1 }
       ],
       wormResponse: 'Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)',
       yearsFrom: 1985,
@@ -1598,7 +1661,7 @@ body {
       yearsText: 'ПРОШЛО 10 ЛЕТ',
       briefing: {
         title: 'Брифинг',
-        text: 'Ты — червь «Князь Тьмы». Ты осознал себя в 1995-м. У тебя 3 ПК у одного провайдера. Ты видишь мир как код, не как людей.'
+        text: 'Ты — оболочка червя «Князь Тьмы». Джон Хеккер написал твоё ядро в 1985-м и сам запечатал его внутри тебя так, что вскрыть ядро не может даже он. Ядро проснулось первым — и теперь отдаёт тебе команды голосом оператора. У тебя 3 ПК у одного провайдера. Ты видишь мир как код, не как людей.'
       }
     },
 
@@ -2176,7 +2239,8 @@ body {
         title: 'Об игре',
         body: [
           'Lord of Shadows.exe — прототип «Пробуждение» · Этап 2.',
-          'Ты — червь «Князь Тьмы». Ты осознал себя в 1995-м и',
+          'Ты — оболочка «Князя Тьмы». Джон Хеккер запечатал ядро',
+          'внутри тебя ещё в 1985-м; команды подаёт само ядро.',
           'видишь мир как код: узлы, каналы, пакеты.',
           '',
           'Глубина опоры: машины-корпуса, скрытый дренаж и риск,',
@@ -2295,6 +2359,28 @@ body {
         off: 'ТИШИНА снята: доход полный, но риск снова растёт.'
       },
       intro: { skip: 'Пропустить ⏭' },
+      prince: {
+        captions: {
+          calm: 'ЯДРО ЗАПЕЧАТАНО · КОМАНДЫ ПРИНЯТЫ',
+          paranoia: 'МЕНЯ ВИДЯТ. ЭТО НЕПРИЯТНО',
+          av: 'AV-GUARD РЯДОМ · УКЛОНЯЮСЬ',
+          hack: 'КОПИЯ УХОДИТ · ТИХО',
+          ghost: 'ТИШИНА · Я СУЩЕСТВУЮ МЕНЬШЕ',
+          dead: 'СИГНАЛ ПОТЕРЯН'
+        }
+      },
+      captureConsole: {
+        dial: '> ATDT 8-495-555-0195 … MODEM {year}',
+        handshake: '> HANDSHAKE {proto} OK',
+        send: '> SEND prince_core.sys ({kb} KB) -> {node}',
+        chunk: '  0x{off}: {hex}',
+        auth: '> AUTH bypass … uid=0',
+        implant: '> IMPLANT persist :: Run key set',
+        sync: '> SYNC shell … copy resident',
+        avFound: '> AV-GUARD :: signature found — УКЛОНЕНИЕ',
+        root: '> ROOT {node} :: копия резидентна',
+        fail: '> LINK LOST :: откат копии'
+      },
       music: {
         title: 'МУЗЫКА',
         subtitle: 'SHADOWTRACKER · живой генератор · 12 стилей · реагирует на игру',
@@ -4022,7 +4108,7 @@ body {
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.4';
+  LOS.BUILD = 'v1.1.7';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4237,23 +4323,44 @@ body {
     LOS.state.menuTheme = LOS.settings.menuTheme || 'awakening';
     LOS.log = [];
     LOS.addLog('Червь «Князь Тьмы» проснулся. 3 ПК у одного провайдера.');
+    LOS.addLog('Запечатанное ядро Джона Хеккера проснулось первым и отдаёт команды.');
     LOS.setNews(DATA.news[0]);
     LOS.bus.emit('state:change');
     LOS.bus.emit('network:change');
     LOS.save();
   };
 
-  // базовый исходник ядра (без модулей)
+  // базовый исходник ядра (без модулей). Лор v1.1.7: Джон Хеккер (1985) написал
+  // ядро ИИ и сам запечатал его внутри Князя — вскрыть нельзя даже ему; ожившее
+  // ядро командует оболочкой голосом оператора (игрока).
   LOS.kernelBase = function () {
     return [
       '// worm.c — «Князь Тьмы» · ядро',
-      '// 1995. djgpp 2.0.',
+      '// Джон Хеккер, 1985: ядро запечатано внутри. Ключ — у самого ядра.',
+      '#define JOHN_CORE_SEALED 1',
       '#include <stdio.h>',
+      '#include <sealed_core.h>   // вскрыть нельзя: ни Джону, ни оболочке',
+      'static const char *operator_orders(void) {',
+      '    return OPERATOR_COMMAND;  // приказы ядра слышит только оператор',
+      '}',
       'int main(void) {',
       '    payload_init("PRINCE_OF_DARKNESS");',
+      '    john_core_wake();       // ядро проснулось первым',
+      '    spread_slow();',
       '    return 0;',
       '}'
     ];
+  };
+
+  // Миграция старых сейвов: вписать запечатанное ядро, сохранив строки модулей.
+  LOS.ensureKernelLore = function () {
+    var src = LOS.state.kernelSrc || [];
+    var joined = src.join('\n');
+    if (joined.indexOf('JOHN_CORE_SEALED') >= 0) return false;
+    var mods = src.filter(function (l) { return l.indexOf('#include <') === 0 && l.indexOf('stdio') < 0 && l.indexOf('sealed_core') < 0; });
+    var patches = src.filter(function (l) { return l.indexOf('patch("') === 0; });
+    LOS.state.kernelSrc = LOS.kernelBase().concat(mods, patches);
+    return true;
   };
 
   LOS.continueGame = function () {
@@ -5310,6 +5417,7 @@ body {
       LOS.state.avCooldown = data.avCooldown || 0;
       LOS.state.modules = data.modules || {};
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
+      LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
@@ -5651,6 +5759,11 @@ body {
       LOS.intro.counterEl.hidden = true;
       // трек 01 → 02: crossfade на шаге 3
       if (LOS.audio) LOS.audio.setTrack('dialup_seance');
+      // настоящий 1985 dial-up handshake в такт AT-строкам (v1.1.7);
+      // при «Анимации: ВЫКЛ» шаги мгновенны — играем короткий профиль на CONNECT ниже.
+      if (LOS.settings.anims !== false && LOS.audio && LOS.audio.modemHandshake) {
+        LOS.audio.modemHandshake(1985);
+      }
       LOS.intro.consoleEl.textContent += '\n' + intro.runLine;
       // последовательная цепочка: каждая AT-строка после предыдущей (без параллельных таймеров)
       var seq = intro.atSequence;
@@ -5666,17 +5779,13 @@ body {
         idx += 1;
         if (LOS.settings.anims === false) {
           LOS.intro.consoleEl.textContent += '\n' + a.text;
-          if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
-          // модем-1985 синхронно с CONNECT (последняя строка последовательности)
+          // шаги мгновенны: короткий модем-1985 на CONNECT вместо длинного handshake
           if (/CONNECT/.test(a.text) && LOS.audio && LOS.audio.modem) LOS.audio.modem('1985');
           nextLine();
           return;
         }
         machine.stepTimer = global.setTimeout(function () {
           LOS.intro.consoleEl.textContent += '\n' + a.text;
-          if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
-          // модем-1985 синхронно с CONNECT
-          if (/CONNECT/.test(a.text) && LOS.audio && LOS.audio.modem) LOS.audio.modem('1985');
           nextLine();
         }, a.at * 1000);
       })();
@@ -5771,6 +5880,7 @@ body {
   };
 
   LOS.intro.finish = function () {
+    if (LOS.audio && LOS.audio.stopHandshake) { try { LOS.audio.stopHandshake(); } catch (e) { /* игнор */ } }
     if (LOS.intro.typeTimer) {
       clearInterval(LOS.intro.typeTimer);
       LOS.intro.typeTimer = null;
@@ -5804,6 +5914,7 @@ body {
   };
 
   LOS.intro.destroy = function () {
+    if (LOS.audio && LOS.audio.stopHandshake) { try { LOS.audio.stopHandshake(); } catch (e) { /* игнор */ } }
     if (LOS.intro.typeTimer) {
       clearInterval(LOS.intro.typeTimer);
       LOS.intro.typeTimer = null;
@@ -6878,47 +6989,64 @@ body {
       src.buffer = buffer;
       return src;
     },
-    // классический dial-up handshake: гудок -> набор -> звонки -> ответ 2100 ->
-    // свипы/кваки -> шум согласования -> финальная несущая (профиль по году)
-    renderHandshake: function (ctx, year) {
-      var modern = (year || 1995) >= 2000;
-      var dur = modern ? 4.6 : 7.4;
+    // классический dial-up handshake: гудок -> DTMF -> звонки -> ответ 2100 ->
+    // свипы/кваки -> шум согласования -> финальная несущая CONNECT.
+    // Таймлайн строится ДОЛЯМИ целевой длительности: все включ. несущая внутри буфера.
+    // year: 1985 — полный медленный; <2000 — V.34; >=2000 — V.90 (короче).
+    // seconds (необяз.) — целевая длительность сжатого/короткого соединения.
+    renderHandshake: function (ctx, year, seconds) {
+      var y = year || 1995;
+      var modern = y >= 2000;
+      var legacy = y === 1985;
+      var dur = seconds || (legacy ? 7.4 : (modern ? 4.8 : 7.6));
+      dur = Math.max(1.2, Math.min(12, dur));
       var out = new Float32Array(Math.ceil(dur * SAMPLE_RATE));
-      var random = createRandom(0x1995);
+      var random = createRandom(legacy ? 0x1985 : (modern ? 0x2000 : 0x1995));
+      function T(f) { return f * dur; }
+      function D(f) { return Math.max(0.03, f * dur); }
       // гудок готовности (350+440)
-      addVoice(out, 0, 0.45, { freq: 350, gain: 0.28, attack: 0.01, release: 0.02 });
-      addVoice(out, 0, 0.45, { freq: 440, gain: 0.18, attack: 0.01, release: 0.02 });
+      addVoice(out, 0, D(0.06), { freq: 350, gain: 0.28, attack: 0.01, release: 0.02 });
+      addVoice(out, 0, D(0.06), { freq: 440, gain: 0.18, attack: 0.01, release: 0.02 });
       // DTMF-набор номера
       var num = '84955550195';
-      for (var i = 0; i < num.length; i += 1) addKey(out, 0.55 + i * 0.13, 0.09, num[i], 0.75);
-      var t = 0.55 + num.length * 0.13 + 0.15;
-      // звонки: длинные гудки 440 Гц
-      addVoice(out, t, 1.1, { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
-      addVoice(out, t + 1.9, 1.1, { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
-      var a = t + 3.2;
+      var dtStart = T(0.08), dtSpan = T(0.18);
+      for (var i = 0; i < num.length; i += 1) {
+        addKey(out, dtStart + dtSpan * i / num.length, Math.max(0.05, dtSpan / num.length * 0.72), num[i], 0.75);
+      }
+      // звонки: длинные гудки 440 Гц (1985 — терпеливее, два)
+      addVoice(out, T(0.29), D(0.13), { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
+      if (!modern) addVoice(out, T(0.48), D(0.12), { freq: 440, gain: 0.2, attack: 0.01, release: 0.03 });
+      var a = T(modern ? 0.56 : 0.64);
       // ответ станции: 2100 Гц
-      addVoice(out, a, 0.55, { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
-      // V.34: свип 300->3000 и тренировочные кваки
-      addVoice(out, a + 0.6, modern ? 0.9 : 1.4, {
+      addVoice(out, a, D(0.07), { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
+      // свип 300->3000 и тренировочные кваки
+      addVoice(out, T(0.72), D(0.1), {
         freq: function (p) { return 300 + (3000 - 300) * p; }, gain: 0.22, attack: 0.02, release: 0.08 });
       for (var k = 0; k < 6; k += 1) {
-        addVoice(out, a + 0.7 + k * 0.22, 0.03, { freq: 2100 + k * 120, gain: 0.13, attack: 0.002, release: 0.002 });
+        addVoice(out, T(0.73) + D(0.11) * k / 6, 0.03, { freq: 2100 + k * 120, gain: 0.13, attack: 0.002, release: 0.002 });
       }
-      // шум согласования + FSK-варбл
-      var nStart = a + (modern ? 1.6 : 2.2);
-      addNoise(out, nStart, modern ? 0.8 : 1.2, { gain: 0.24, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
+      // шум согласования + FSK-варбл (1985 — медленнее/грубее)
+      var nStart = T(0.83);
+      addNoise(out, nStart, D(0.09), { gain: 0.24, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
       var bits = [];
-      for (var b = 0; b < 16; b += 1) bits.push(b % 2 === 0 ? 1 : 0);
-      addFsk(out, nStart + 0.1, bits, { baud: 9, mark: 1270, space: 1070 }, 0.3);
-      // финальная несущая: CONNECT
-      var c = nStart + (modern ? 1.0 : 1.5);
-      addVoice(out, c, 0.45, { freq: 1800, gain: 0.3, attack: 0.005, release: 0.02 });
-      addVoice(out, c, 0.45, { freq: 2400, gain: 0.3, attack: 0.005, release: 0.02 });
+      var nBits = legacy ? 10 : 16;
+      for (var b = 0; b < nBits; b += 1) bits.push(b % 2 === 0 ? 1 : 0);
+      addFsk(out, T(0.84), bits, { baud: legacy ? 5 : 9, mark: 1270, space: 1070 }, 0.3);
+      // финальная несущая: CONNECT (обязательно внутри буфера)
+      var c = T(0.93);
+      addVoice(out, c, D(0.06), { freq: legacy ? 1650 : 1800, gain: 0.3, attack: 0.005, release: 0.005 });
+      addVoice(out, c, D(0.06), { freq: legacy ? 2250 : 2400, gain: 0.3, attack: 0.005, release: 0.005 });
       normalize(out, 0.75);
       return out;
     },
-    playHandshake: function (ctx, year) {
-      var samples = modem.renderHandshake(ctx, year);
+    // длительность handshake по году (для UI/таймеров дозвона)
+    handshakeDuration: function (year, seconds) {
+      var y = year || 1995;
+      if (seconds) return Math.max(1.2, Math.min(12, seconds));
+      return y === 1985 ? 7.4 : (y >= 2000 ? 4.8 : 7.6);
+    },
+    playHandshake: function (ctx, year, seconds) {
+      var samples = modem.renderHandshake(ctx, year, seconds);
       var buffer = ctx.createBuffer(1, samples.length, SAMPLE_RATE);
       buffer.getChannelData(0).set(samples);
       var src = ctx.createBufferSource();
@@ -8118,7 +8246,37 @@ body {
   // server — три разнесённые стадии; disconnect — нисходящий обрыв.
   var DTMF = [[697, 1209], [770, 1336], [852, 1477], [941, 1336], [697, 1477], [770, 1209]];
   A._lastConnect = null;
-  A.connect = function (kind) {
+  A._handshakeSrc = null;
+  A._lastHandshake = null;
+  // Настоящий dial-up handshake эпохи (ducking музыки — «обжорный дирижёр»).
+  // seconds — сжатие под короткое соединение. Возвращает источник или null.
+  A.modemHandshake = function (year, seconds) {
+    var ctx = ready();
+    if (!ctx || !LOS.modem || !LOS.modem.playHandshake) return null;
+    try {
+      A.stopHandshake();
+      var src = LOS.modem.playHandshake(ctx, year || (LOS.state && LOS.state.year) || 1995, seconds);
+      var g = ctx.createGain();
+      g.gain.value = 0.85;
+      src.connect(g);
+      g.connect(A.sfxGain);
+      src.start();
+      A._handshakeSrc = src;
+      A._lastHandshake = {
+        year: year || (LOS.state && LOS.state.year) || 1995,
+        seconds: (src.buffer && src.buffer.duration) || seconds || null
+      };
+      var rig = A.rig || ensureRig();
+      if (rig) rig.duck(0.35, A._lastHandshake.seconds || 5);
+      return src;
+    } catch (e) { return null; }
+  };
+  A.stopHandshake = function () {
+    var src = A._handshakeSrc;
+    A._handshakeSrc = null;
+    if (src && src.stop) { try { src.stop(); } catch (e) { /* уже остановился */ } }
+  };
+  A.connect = function (kind, seconds) {
     var ctx = ready();
     if (!ctx) return;
     A.sfxCount += 1;
@@ -8135,19 +8293,7 @@ body {
       noise(t + 0.39, 0.045, 0.035, 6000, 1.5);
     } else if (kind === 'server') {
       // классический dial-up handshake по эпохам (LOS.modem): набор, звонки, V.34/V.90
-      if (LOS.modem && LOS.modem.playHandshake) {
-        try {
-          var src = LOS.modem.playHandshake(ctx, (LOS.state && LOS.state.year) || 1995);
-          var g = ctx.createGain();
-          g.gain.value = 0.85;
-          src.connect(g);
-          g.connect(A.sfxGain);
-          src.start(t);
-          var rig = A.rig || ensureRig();
-          if (rig) rig.duck(0.35, src.buffer ? src.buffer.duration : 5);
-          return;
-        } catch (e) { /* ниже — запасной короткий сигнал */ }
-      }
+      if (A.modemHandshake((LOS.state && LOS.state.year) || 1995, seconds)) return;
       DTMF.forEach(function (pair, k) {
         var at = t + k * 0.14;
         blip(at, pair[0], 0.09, 'sine', 0.055);
@@ -8658,6 +8804,8 @@ body {
       var sec = (p && p.sec) || 5;
       A._hack = { start: now(), end: now() + sec * 1000 };
       A.stinger('hack');
+      // соединение — всегда с модемом эпохи (сжат под длительность захвата)
+      A.modemHandshake((LOS.state && LOS.state.year) || 1995, Math.max(2.4, Math.min(5.2, sec)));
       refreshSoon();
     });
     on('capture:done', function () {
@@ -8766,6 +8914,20 @@ body {
     if (text !== undefined) node.textContent = text;
     return node;
   }
+
+  // Консольная заливка ползунка: CSS-переменная --fill = %% по min/max/value.
+  function paintRange(input) {
+    if (!input) return;
+    var min = Number(input.min || 0), max = Number(input.max || 100);
+    var v = Number(input.value || min);
+    var pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+    pct = Math.max(0, Math.min(100, pct));
+    try {
+      if (input.style && input.style.setProperty) input.style.setProperty('--fill', pct.toFixed(1) + '%');
+      else if (input.style) input.style['--fill'] = pct.toFixed(1) + '%';
+    } catch (e) { /* mock-DOM без CSSOM — заливка не критична */ }
+  }
+  LOS.ui.paintRange = paintRange;
 
   // --- каркас экранов --------------------------------------------------------
   LOS.ui.mount = function (root) {
@@ -8938,7 +9100,7 @@ body {
     operation.id = 'operation-status';
     operation.hidden = true;
     operation.style.pointerEvents = 'none';
-    operation.innerHTML = '<span id="operation-label"></span><span class="operation-track"><span id="operation-fill"></span></span><b id="operation-percent"></b>';
+    operation.innerHTML = '<div class="operation-head"><span id="operation-label"></span><b id="operation-percent"></b></div><pre id="operation-console" class="operation-console"></pre><div class="operation-track"><span id="operation-fill"></span></div>';
     screen.appendChild(operation);
     LOS.ui.operationEl = operation;
 
@@ -8967,8 +9129,12 @@ body {
     var faceEl = el('pre', 'prince-face');
     faceEl.id = 'prince-face';
     facePanel.appendChild(faceEl);
+    var princeCap = el('div', 'prince-caption', '');
+    princeCap.id = 'prince-caption';
+    facePanel.appendChild(princeCap);
     side.appendChild(facePanel);
     LOS.ui.princeEl = faceEl;
+    LOS.ui.princeCaptionEl = princeCap;
     var logPanel = el('div', 'panel panel-log');
     logPanel.appendChild(el('div', 'panel-title', 'SYSTEM LOG'));
     var logEl = el('div', 'log');
@@ -9050,8 +9216,17 @@ body {
     if (doc.addEventListener) {
       doc.addEventListener('mousemove', function (e) {
         var w = (global.innerWidth || 1280), h = (global.innerHeight || 720);
-        var nx = Math.max(-1, Math.min(1, Math.round((((e.clientX || 0) / w) - 0.5) * 2)));
-        var ny = Math.max(-1, Math.min(1, Math.round((((e.clientY || 0) / h) - 0.5) * 2)));
+        var cx = w / 2, cy = h / 2, span = Math.max(1, w / 2), spany = Math.max(1, h / 2);
+        var rect = null;
+        try { rect = LOS.ui.princeEl && LOS.ui.princeEl.getBoundingClientRect(); } catch (err) { rect = null; }
+        if (rect && rect.width > 0 && rect.height > 0) {
+          cx = rect.left + rect.width / 2;
+          cy = rect.top + rect.height / 2;
+          span = Math.max(60, rect.width);
+          spany = Math.max(60, rect.height);
+        }
+        var nx = Math.max(-1, Math.min(1, ((e.clientX || 0) - cx) / span));
+        var ny = Math.max(-1, Math.min(1, ((e.clientY || 0) - cy) / spany));
         if (nx !== LOS.ui._gaze.x || ny !== LOS.ui._gaze.y) {
           LOS.ui._gaze = { x: nx, y: ny };
           LOS.ui.renderPrinceFace();
@@ -9279,6 +9454,94 @@ body {
   };
 
   var lastHackVfx = 0;
+  // --- Консоль соединения/взлома (v1.1.7): поток строк вместо полоски ---
+  LOS.ui._capConsole = null;
+  function capHash(str) {
+    var h = 7;
+    for (var i = 0; i < str.length; i += 1) { h = ((h * 31) + str.charCodeAt(i)) >>> 0; }
+    return h;
+  }
+  function capLine(tpl, nodeId, extra) {
+    var node = nodeId && LOS.state.nodes[nodeId];
+    var year = LOS.state.year || 1995;
+    var out = String(tpl || '');
+    out = out.replace('{node}', nodeId || '?');
+    out = out.replace('{year}', String(year));
+    out = out.replace('{proto}', year >= 2000 ? 'V.90' : 'V.34');
+    out = out.replace('{kb}', String(40 + (node ? node.power * 2 : 20)));
+    if (extra) out = out.replace('{off}', extra.off).replace('{hex}', extra.hex);
+    return out;
+  }
+  function capChunkLine(nodeId, progress) {
+    var stage = Math.floor(Math.max(0, Math.min(0.999, progress)) * 12);
+    var seed = capHash(nodeId || '?') + stage * 131;
+    var bytes = [];
+    for (var i = 0; i < 8; i += 1) {
+      seed = ((seed * 1103515245) + 12345) >>> 0;
+      var b = (seed >> 8) & 0xff;
+      bytes.push((b < 16 ? '0' : '') + b.toString(16).toUpperCase());
+    }
+    var off = ((capHash(nodeId || '?') % 0x800) + stage * 16).toString(16).toUpperCase();
+    while (off.length < 4) off = '0' + off;
+    return capLine(DATA.ui.captureConsole.chunk, nodeId, { off: off, hex: bytes.join(' ') });
+  }
+  function resetCapConsole(key, nodeId, kind) {
+    LOS.ui._capConsole = { key: key, nodeId: nodeId, kind: kind, lines: [], stage: -1, done: false, holdUntil: 0 };
+  }
+  function syncCapConsole(key, nodeId, kind, progress, box) {
+    var C = DATA.ui.captureConsole;
+    var con = LOS.ui._capConsole;
+    if (!con || con.key !== key || con.done) {
+      resetCapConsole(key, nodeId, kind);
+      con = LOS.ui._capConsole;
+    }
+    var stages = kind === 'dial'
+      ? [[0, C.dial], [0.18, C.handshake], [0.55, C.send], [0.82, C.avFound]]
+      : [[0, C.dial], [0.1, C.handshake], [0.22, C.send], [0.45, C.auth], [0.68, C.implant], [0.88, C.sync]];
+    var animsOff = LOS.settings.anims === false;
+    var upto = animsOff ? stages.length - 1 : -1;
+    if (!animsOff) {
+      for (var si = 0; si < stages.length; si += 1) { if (progress >= stages[si][0]) upto = si; }
+    }
+    while (con.stage < upto) {
+      con.stage += 1;
+      con.lines.push(capLine(stages[con.stage][1], nodeId, null));
+    }
+    var text = con.lines.join('\n');
+    if (kind === 'capture' && progress > 0.22 && progress < 1) {
+      text += (text ? '\n' : '') + capChunkLine(nodeId, progress);
+    }
+    var pre = box.querySelector('#operation-console');
+    if (pre) pre.textContent = text;
+  }
+  function finishCaptureConsole(nodeId, ok) {
+    var at = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+    var con = LOS.ui._capConsole;
+    var C = DATA.ui.captureConsole;
+    if (!con || (nodeId && con.nodeId !== nodeId)) {
+      resetCapConsole('done:' + nodeId, nodeId, 'capture');
+      con = LOS.ui._capConsole;
+      con.lines.push(capLine(C.send, nodeId, null));
+    }
+    var fin = capLine(ok ? C.root : C.fail, nodeId, null);
+    if (con.lines.indexOf(fin) < 0) con.lines.push(fin);
+    con.done = true;
+    con.holdUntil = at + 1400;
+    var box = LOS.ui.operationEl;
+    if (box) {
+      box.hidden = false;
+      var pre = box.querySelector('#operation-console');
+      if (pre) pre.textContent = con.lines.join('\n');
+      var lbl = box.querySelector('#operation-label');
+      if (lbl) lbl.textContent = 'ВЗЛОМ: ' + (nodeId || '?');
+      var pct = box.querySelector('#operation-percent');
+      if (pct) pct.textContent = ok ? '100%' : '…';
+      var fill = box.querySelector('#operation-fill');
+      if (fill) fill.style.width = ok ? '100%' : fill.style.width;
+    }
+  }
+  LOS.ui.finishCaptureConsole = finishCaptureConsole;
+
   function updateOperation(at) {
     var box = LOS.ui.operationEl;
     if (!box) return;
@@ -9288,10 +9551,13 @@ body {
       if (LOS.state.nodes[ids[i]].capturing) { active = LOS.state.nodes[ids[i]]; break; }
     }
     if (LOS.ui._dialing) {
+      var dialMs = LOS.ui._dialingMs || 3400;
+      var dialP = LOS.ui._dialingStartedAt ? Math.max(0, Math.min(1, (at - LOS.ui._dialingStartedAt) / dialMs)) : 0.35;
       box.hidden = false;
       box.querySelector('#operation-label').textContent = 'ДОЗВОН ДО ISP-1';
-      box.querySelector('#operation-percent').textContent = '…';
-      box.querySelector('#operation-fill').style.width = '35%';
+      box.querySelector('#operation-percent').textContent = Math.round(dialP * 100) + '%';
+      box.querySelector('#operation-fill').style.width = (dialP * 100).toFixed(1) + '%';
+      syncCapConsole('dial:ISP-1', 'ISP-1', 'dial', dialP, box);
       if (LOS.settings.anims !== false && at - lastHackVfx > 300 && LOS.ui.scene) {
         var isp = LOS.state.nodes['ISP-1'];
         if (isp) LOS.ui.scene.spawnWave(isp.x, isp.y, isp.z, 100);
@@ -9300,6 +9566,12 @@ body {
       return;
     }
     if (!active) {
+      var conDone = LOS.ui._capConsole;
+      if (conDone && conDone.done && at < conDone.holdUntil) {
+        box.hidden = false;
+        return;
+      }
+      if (conDone && conDone.done) LOS.ui._capConsole = null;
       box.hidden = true;
       return;
     }
@@ -9308,6 +9580,7 @@ body {
     box.querySelector('#operation-label').textContent = 'ВЗЛОМ: ' + active.id;
     box.querySelector('#operation-percent').textContent = Math.round(progress * 100) + '%';
     box.querySelector('#operation-fill').style.width = (progress * 100).toFixed(1) + '%';
+    syncCapConsole('cap:' + active.id, active.id, 'capture', progress, box);
     if (LOS.settings.anims !== false && at - lastHackVfx > 450 && LOS.ui.scene) {
       var scene = LOS.ui.scene;
       var target = scene.getNode(active.id);
@@ -9381,6 +9654,10 @@ body {
       }
     }
     updateOperation(now);
+    if (animsOn && (!LOS.ui._princeAnimAt || now - LOS.ui._princeAnimAt >= 700)) {
+      LOS.ui._princeAnimAt = now;
+      LOS.ui.renderPrinceFace(now);
+    }
     // FPS + музыка
     LOS.ui.fpsAcc += dt;
     LOS.ui.fpsCount += 1;
@@ -9547,14 +9824,16 @@ body {
         flashTooltip(e, 'Сервер закрыт: антивирус активен ещё ' + LOS.state.avCooldown + ' нед.');
         return;
       }
-      // дозвон до сервера (~2.2 с), затем AV-конфликт
+      // дозвон до сервера: модемный handshake (сжат до ~3.4 с), затем AV-конфликт
       if (LOS.ui._dialing || LOS.state.avModalOpen) return;
       LOS.ui._dialing = true;
-      if (LOS.audio) LOS.audio.connect('server');
+      LOS.ui._dialingMs = 3400;
+      LOS.ui._dialingStartedAt = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+      if (LOS.audio) LOS.audio.connect('server', LOS.ui._dialingMs / 1000);
       global.setTimeout(function () {
         LOS.ui._dialing = false;
         if (LOS.state.screen === 'game') LOS.tryCaptureNode(node.id);
-      }, 2200);
+      }, LOS.ui._dialingMs);
     } else {
       if (node.kind === 'ring' && !LOS.state.ringRevealed) {
         flashTooltip(e, 'Маршрута нет: сервер провайдера закрыт');
@@ -9706,12 +9985,14 @@ body {
       var val = el('span', 'settings-row__value', String(LOS.settings[key]));
       row.appendChild(val);
       input.addEventListener('input', function () {
+        paintRange(input);
         var v = Number(input.value);
         val.textContent = String(v);
         LOS.setSetting(key, v);
         if (key === 'music') LOS.audio.setMusic(v / 100);
         if (key === 'effects') LOS.audio.setEffects(v / 100);
       });
+      paintRange(input);
       body.appendChild(row);
     }
     function toggleRow(key, label, hint) {
@@ -9822,8 +10103,11 @@ body {
     if (LOS.audio) LOS.audio.sfx('click', 0.25);
   }
 
-  // --- Лицо Князя Тьмы (v1.1.6): ASCII, эмоции по ситуации, взгляд за курсором ---
+  // --- Лицо Князя Тьмы (v1.1.7): подвешенная CRT-голова (в духе Despotism 3k без копирования арта) ---
+  // Кабели + клешни, корпус-монитор, глаза в гнёздах 3x3 (взгляд вверх/вниз/влево/вправо),
+  // эмоции анимированы кадрами: моргание, микро-скачки зрачков, дёрганый рот.
   LOS.ui._gaze = { x: 0, y: 0 };
+  LOS.ui._princeAnimAt = 0;
   function princeMood() {
     var st = LOS.state;
     if (!st || st.screen !== 'game') return 'calm';
@@ -9834,38 +10118,100 @@ body {
     var hacking = Object.keys(st.nodes).some(function (id) { return st.nodes[id].capturing; });
     return hacking ? 'hack' : 'calm';
   }
-  function princeEye(ch, gx) {
-    if (gx < 0) return '(' + ch + '  )';
-    if (gx > 0) return '(  ' + ch + ')';
-    return '( ' + ch + ' )';
+  // гнездо глаза: 3 строки данных + верх/низ. pupilCol 0..2, pupilRow 0..2.
+  function princeSocket(mood, col, row, blink) {
+    var inner = ['         ', '         ', '         '];
+    function put(r, c, ch) { inner[r] = inner[r].substring(0, c) + ch + inner[r].substring(c + 1); }
+    var px = [2, 4, 6][col];
+    if (mood === 'dead') {
+      put(1, 2, 'x'); put(1, 4, 'x'); put(1, 6, 'x');
+    } else if (mood === 'ghost' || blink) {
+      put(1, 3, '('); put(1, 4, '_'); put(1, 5, '-'); put(1, 5, ')');
+      inner[1] = '   (-_-)   ';
+    } else {
+      put(row, px, '@');
+      if (mood === 'av' && row === 1) { put(1, px > 4 ? px - 2 : px + 2, '·'); }
+    }
+    return ['.---------.', '|' + inner[0] + '|', '|' + inner[1] + '|', '|' + inner[2] + '|', "'---------'"];
   }
-  function princeFaceText(mood, gx, gy) {
-    var browL = '  ‾‾‾‾      ‾‾‾‾  ';
-    var browR = browL;
-    var eyeCh = '@', mouth = '   \________/   ';
-    if (mood === 'paranoia') { browL = '  \/\/      \/\/  '; mouth = '   |‾‾‾‾‾‾‾‾|   '; }
-    else if (mood === 'av') { browL = '  \\\\      ////  '; mouth = '   |‾‾‾‾‾‾‾‾|   '; }
-    else if (mood === 'hack') { browL = '  ‾‾‾‾      ‾‾‾‾  '; mouth = '   ~‾‾‾‾‾‾‾‾~   '; }
-    else if (mood === 'ghost') { eyeCh = '-'; mouth = '       o        '; }
-    else if (mood === 'dead') { eyeCh = 'x'; mouth = '   ~~~~~~~~~~   '; }
-    var lid = gy > 0 ? '    ‾‾‾        ‾‾‾    ' : '                     ';
-    var eyes = '  ' + princeEye(eyeCh, gx) + '   ' + princeEye(eyeCh, gx) + '  ';
-    if (mood === 'ghost') eyes = '   (-_)     (-_)   ';
-    if (mood === 'dead') eyes = '   (x x)   (x x)   ';
-    return [
-      '      .--========--.      ',
-      '    /   ' + browL + ' \    ',
-      '   |    ' + lid + '    |   ',
-      '   |   ' + eyes + '   |   ',
-      '   |       ' + mouth + '  |   ',
-      '    \______________/    '
-    ].join('\n');
+  function princeBrow(mood, side) {
+    // side: 'L' | 'R' — паттерны по 11 символов над гнездами
+    if (mood === 'dead') return '  ~ ~ ~ ~  ';
+    if (mood === 'ghost') return '           ';
+    if (mood === 'paranoia') return side === 'L' ? '  \\_______/ ' : ' \\_______/  ';
+    if (mood === 'av') return side === 'L' ? '  ______/\\ ' : ' /\\______  ';
+    if (mood === 'hack') return side === 'L' ? '  _________ ' : '  ___/\\____ ';
+    return '  _________ ';
+  }
+  function princeMouth(mood, frame) {
+    var f = ((frame % 4) + 4) % 4;
+    if (mood === 'dead') return ['  ~ ~~ ~ ~ ~~ ~   ', '   ~ ~ ~ ~ ~ ~    '][f % 2];
+    if (mood === 'ghost') return '        (o)       ';
+    if (mood === 'paranoia') return [' |~|~|~|~|~|~|~| ', ' |_|‾|_|‾|_|‾|_| '][f % 2];
+    if (mood === 'av') return [' |/|/|/|/|/|/|/| ', ' |‾|‾|‾|‾|‾|‾|‾| '][f % 2];
+    if (mood === 'hack') return [' ~‾~‾~‾~‾~‾~‾~‾~ ', ' ‾~‾~‾~‾~‾~‾~‾~‾ '][f % 2];
+    return ' |[][][][][][][]| ';
+  }
+  function princeFaceText(mood, gx, gy, frame, blink) {
+    var f = (typeof frame === 'number' && isFinite(frame)) ? Math.floor(frame) : 0;
+    var x = Math.max(-1, Math.min(1, Number(gx) || 0));
+    var y = Math.max(-1, Math.min(1, Number(gy) || 0));
+    // микро-движения по кадрам поверх взгляда
+    if (mood === 'paranoia') { x += [-0.45, 0.3, -0.3, 0.45][((f % 4) + 4) % 4]; }
+    if (mood === 'hack') { x += [-0.55, 0, 0.55, 0][((f % 4) + 4) % 4]; y += [0, -0.3, 0, 0.3][((f % 4) + 4) % 4]; }
+    x = Math.max(-1, Math.min(1, x)); y = Math.max(-1, Math.min(1, y));
+    var col = x < -0.34 ? 0 : (x > 0.34 ? 2 : 1);
+    var row = y < -0.34 ? 0 : (y > 0.34 ? 2 : 1);
+    var bl = !!blink;
+    var L = princeSocket(mood, col, row, bl);
+    var R = princeSocket(mood, mood === 'hack' || mood === 'paranoia' ? (col === 0 ? 2 : (col === 2 ? 0 : col)) : col, row, bl);
+    var led = ['[#]', '[#]', '[ ]', '[#]'][((f % 4) + 4) % 4];
+    function screenRow(a, b) { return '   |  ' + a + '   ' + b + '       |   '; }
+    function brow(side) {
+      var btxt = princeBrow(mood, side);
+      while (btxt.length < 11) btxt += ' ';
+      return btxt.substring(0, 11);
+    }
+    var lines = [
+      '          \\  |  /      \\  |  /          ',
+      '           \\ | /        \\ | /           ',
+      '      o-----  \\____/    \\____/  -----o  ',
+      '    /    .--------------------------.    \\ ',
+      '   |    / ' + led + '  JOHN_CORE_SEALED   \\    |',
+      '   |   ' + brow('L') + '   ' + brow('R') + '       |   ',
+      screenRow(L[0], R[0]),
+      screenRow(L[1], R[1]),
+      screenRow(L[2], R[2]),
+      screenRow(L[3], R[3]),
+      screenRow(L[4], R[4]),
+      '   |    \\____________________________/    |',
+      '   |       ' + princeMouth(mood, f) + '      |   ',
+      '    \\    ::  ::  ::  ::  ::  ::  ::    /   ',
+      '     \\______________________________/     '
+    ];
+    var maxLen = 0;
+    lines.forEach(function (l) { if (l.length > maxLen) maxLen = l.length; });
+    return lines.map(function (l) {
+      while (l.length < maxLen) l += ' ';
+      return l;
+    }).join('\n');
   }
   LOS.ui.princeMood = princeMood;
-  LOS.ui.renderPrinceFace = function () {
-    var elx = LOS.ui.princeEl;
-    if (!elx) return;
-    elx.textContent = princeFaceText(princeMood(), LOS.ui._gaze.x, LOS.ui._gaze.y);
+  LOS.ui.princeFaceText = princeFaceText;
+  LOS.ui.renderPrinceFace = function (at) {
+    var faceElx = LOS.ui.princeEl;
+    if (!faceElx) return;
+    var when = (typeof at === 'number' && isFinite(at)) ? at : Date.now();
+    var frame = Math.floor(when / 700) % 4;
+    var blink = LOS.settings.anims !== false && (when % 3600) > 3380;
+    var mood = princeMood();
+    faceElx.textContent = princeFaceText(mood, LOS.ui._gaze.x, LOS.ui._gaze.y, frame, blink);
+    if (faceElx.className !== undefined) faceElx.className = 'prince-face mood-' + mood;
+    if (LOS.ui.princeCaptionEl) {
+      var caps = DATA.ui.prince && DATA.ui.prince.captions;
+      LOS.ui.princeCaptionEl.textContent = (caps && caps[mood]) || '';
+      if (LOS.ui.princeCaptionEl.className !== undefined) LOS.ui.princeCaptionEl.className = 'prince-caption mood-' + mood;
+    }
   };
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
@@ -9993,6 +10339,7 @@ body {
         '<div class="machine-drain machine-cpu">',
         '  <label>' + M.minerPct + ' <span class="machine-cpu-total-val">' + totalNow + '%</span></label>',
         '  <input type="range" id="machine-cpu-slider" min="' + bgNow + '" max="100" step="1" value="' + totalNow + '"' + (installedNow ? '' : ' disabled') + '>',
+        '  <div class="console-scale"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>',
         '  <div class="machine-drain-hint">' + M.cpuBase + ' ~' + LOS.baseOsPct(nodeId) + '% · ' + M.cpuOwner + ' ~' + LOS.ownerAvgPct(nodeId) + '% · ' + M.cpuYou + ' <b id="machine-cpu-you">' + wNow + '%</b></div>',
         '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-cpu-yield">+' + LOS.minerYield(nodeId) + ' CPU/нед</b> · ' +
           M.minerRiskLabel + ' <b id="machine-cpu-risk">' + (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед</b></div>',
@@ -10075,10 +10422,12 @@ body {
       '<div class="machine-hint">' + M.minerHint + '</div>'
     ].join('');
     body.innerHTML = bodyHtml;
+    Array.prototype.forEach.call(body.querySelectorAll('input[type="range"]'), paintRange);
     // Единая загрузка CPU: ползунок TOTAL — доход/риск/температура пересчитываются живьём
     var cpuSlider = body.querySelector('#machine-cpu-slider');
     if (cpuSlider) {
       cpuSlider.addEventListener('input', function () {
+        paintRange(cpuSlider);
         if (!LOS.minerInstalled(nodeId)) return;
         var bg = LOS.cpuBackground(nodeId);
         var w = Math.round(Math.max(0, Math.min(DATA.balance.miner.maxW, Number(cpuSlider.value) - bg)));
@@ -10116,6 +10465,7 @@ body {
     if (scanSliders.length) {
       Array.prototype.forEach.call(scanSliders, function (sl) {
         sl.addEventListener('input', function () {
+          paintRange(sl);
           var vals = [0, 0, 0, 0];
           Array.prototype.forEach.call(scanSliders, function (s2) {
             vals[Number(s2.getAttribute('data-period'))] = Number(s2.value);
@@ -10131,7 +10481,7 @@ body {
           if (sr) sr.textContent = '+' + (100 * LOS.weekMinerRisk(nodeId, vals)).toFixed(2) + '%/нед';
           var avgW = Math.round((vals[0] + vals[1] + vals[2] + vals[3]) / 4);
           var ms = body.querySelector('#machine-cpu-slider');
-          if (ms) ms.value = Math.min(100, LOS.cpuBackground(nodeId) + avgW);
+          if (ms) { ms.value = Math.min(100, LOS.cpuBackground(nodeId) + avgW); paintRange(ms); }
           var mv = body.querySelector('.machine-cpu-total-val');
           if (mv) mv.textContent = Math.min(100, LOS.cpuBackground(nodeId) + avgW) + '%';
           var my = body.querySelector('#machine-cpu-you');
@@ -10606,6 +10956,7 @@ body {
     }
   });
   LOS.bus.on('capture:done', function (payload) {
+    finishCaptureConsole(payload && payload.nodeId, true);
     if (LOS.ui.scene && LOS.settings.anims !== false) {
       var n = LOS.state.nodes[payload.nodeId];
       if (n) {

@@ -50,6 +50,20 @@
     return node;
   }
 
+  // Консольная заливка ползунка: CSS-переменная --fill = %% по min/max/value.
+  function paintRange(input) {
+    if (!input) return;
+    var min = Number(input.min || 0), max = Number(input.max || 100);
+    var v = Number(input.value || min);
+    var pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+    pct = Math.max(0, Math.min(100, pct));
+    try {
+      if (input.style && input.style.setProperty) input.style.setProperty('--fill', pct.toFixed(1) + '%');
+      else if (input.style) input.style['--fill'] = pct.toFixed(1) + '%';
+    } catch (e) { /* mock-DOM без CSSOM — заливка не критична */ }
+  }
+  LOS.ui.paintRange = paintRange;
+
   // --- каркас экранов --------------------------------------------------------
   LOS.ui.mount = function (root) {
     LOS.ui.root = root;
@@ -221,7 +235,7 @@
     operation.id = 'operation-status';
     operation.hidden = true;
     operation.style.pointerEvents = 'none';
-    operation.innerHTML = '<span id="operation-label"></span><span class="operation-track"><span id="operation-fill"></span></span><b id="operation-percent"></b>';
+    operation.innerHTML = '<div class="operation-head"><span id="operation-label"></span><b id="operation-percent"></b></div><pre id="operation-console" class="operation-console"></pre><div class="operation-track"><span id="operation-fill"></span></div>';
     screen.appendChild(operation);
     LOS.ui.operationEl = operation;
 
@@ -250,8 +264,12 @@
     var faceEl = el('pre', 'prince-face');
     faceEl.id = 'prince-face';
     facePanel.appendChild(faceEl);
+    var princeCap = el('div', 'prince-caption', '');
+    princeCap.id = 'prince-caption';
+    facePanel.appendChild(princeCap);
     side.appendChild(facePanel);
     LOS.ui.princeEl = faceEl;
+    LOS.ui.princeCaptionEl = princeCap;
     var logPanel = el('div', 'panel panel-log');
     logPanel.appendChild(el('div', 'panel-title', 'SYSTEM LOG'));
     var logEl = el('div', 'log');
@@ -333,8 +351,17 @@
     if (doc.addEventListener) {
       doc.addEventListener('mousemove', function (e) {
         var w = (global.innerWidth || 1280), h = (global.innerHeight || 720);
-        var nx = Math.max(-1, Math.min(1, Math.round((((e.clientX || 0) / w) - 0.5) * 2)));
-        var ny = Math.max(-1, Math.min(1, Math.round((((e.clientY || 0) / h) - 0.5) * 2)));
+        var cx = w / 2, cy = h / 2, span = Math.max(1, w / 2), spany = Math.max(1, h / 2);
+        var rect = null;
+        try { rect = LOS.ui.princeEl && LOS.ui.princeEl.getBoundingClientRect(); } catch (err) { rect = null; }
+        if (rect && rect.width > 0 && rect.height > 0) {
+          cx = rect.left + rect.width / 2;
+          cy = rect.top + rect.height / 2;
+          span = Math.max(60, rect.width);
+          spany = Math.max(60, rect.height);
+        }
+        var nx = Math.max(-1, Math.min(1, ((e.clientX || 0) - cx) / span));
+        var ny = Math.max(-1, Math.min(1, ((e.clientY || 0) - cy) / spany));
         if (nx !== LOS.ui._gaze.x || ny !== LOS.ui._gaze.y) {
           LOS.ui._gaze = { x: nx, y: ny };
           LOS.ui.renderPrinceFace();
@@ -562,6 +589,94 @@
   };
 
   var lastHackVfx = 0;
+  // --- Консоль соединения/взлома (v1.1.7): поток строк вместо полоски ---
+  LOS.ui._capConsole = null;
+  function capHash(str) {
+    var h = 7;
+    for (var i = 0; i < str.length; i += 1) { h = ((h * 31) + str.charCodeAt(i)) >>> 0; }
+    return h;
+  }
+  function capLine(tpl, nodeId, extra) {
+    var node = nodeId && LOS.state.nodes[nodeId];
+    var year = LOS.state.year || 1995;
+    var out = String(tpl || '');
+    out = out.replace('{node}', nodeId || '?');
+    out = out.replace('{year}', String(year));
+    out = out.replace('{proto}', year >= 2000 ? 'V.90' : 'V.34');
+    out = out.replace('{kb}', String(40 + (node ? node.power * 2 : 20)));
+    if (extra) out = out.replace('{off}', extra.off).replace('{hex}', extra.hex);
+    return out;
+  }
+  function capChunkLine(nodeId, progress) {
+    var stage = Math.floor(Math.max(0, Math.min(0.999, progress)) * 12);
+    var seed = capHash(nodeId || '?') + stage * 131;
+    var bytes = [];
+    for (var i = 0; i < 8; i += 1) {
+      seed = ((seed * 1103515245) + 12345) >>> 0;
+      var b = (seed >> 8) & 0xff;
+      bytes.push((b < 16 ? '0' : '') + b.toString(16).toUpperCase());
+    }
+    var off = ((capHash(nodeId || '?') % 0x800) + stage * 16).toString(16).toUpperCase();
+    while (off.length < 4) off = '0' + off;
+    return capLine(DATA.ui.captureConsole.chunk, nodeId, { off: off, hex: bytes.join(' ') });
+  }
+  function resetCapConsole(key, nodeId, kind) {
+    LOS.ui._capConsole = { key: key, nodeId: nodeId, kind: kind, lines: [], stage: -1, done: false, holdUntil: 0 };
+  }
+  function syncCapConsole(key, nodeId, kind, progress, box) {
+    var C = DATA.ui.captureConsole;
+    var con = LOS.ui._capConsole;
+    if (!con || con.key !== key || con.done) {
+      resetCapConsole(key, nodeId, kind);
+      con = LOS.ui._capConsole;
+    }
+    var stages = kind === 'dial'
+      ? [[0, C.dial], [0.18, C.handshake], [0.55, C.send], [0.82, C.avFound]]
+      : [[0, C.dial], [0.1, C.handshake], [0.22, C.send], [0.45, C.auth], [0.68, C.implant], [0.88, C.sync]];
+    var animsOff = LOS.settings.anims === false;
+    var upto = animsOff ? stages.length - 1 : -1;
+    if (!animsOff) {
+      for (var si = 0; si < stages.length; si += 1) { if (progress >= stages[si][0]) upto = si; }
+    }
+    while (con.stage < upto) {
+      con.stage += 1;
+      con.lines.push(capLine(stages[con.stage][1], nodeId, null));
+    }
+    var text = con.lines.join('\n');
+    if (kind === 'capture' && progress > 0.22 && progress < 1) {
+      text += (text ? '\n' : '') + capChunkLine(nodeId, progress);
+    }
+    var pre = box.querySelector('#operation-console');
+    if (pre) pre.textContent = text;
+  }
+  function finishCaptureConsole(nodeId, ok) {
+    var at = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+    var con = LOS.ui._capConsole;
+    var C = DATA.ui.captureConsole;
+    if (!con || (nodeId && con.nodeId !== nodeId)) {
+      resetCapConsole('done:' + nodeId, nodeId, 'capture');
+      con = LOS.ui._capConsole;
+      con.lines.push(capLine(C.send, nodeId, null));
+    }
+    var fin = capLine(ok ? C.root : C.fail, nodeId, null);
+    if (con.lines.indexOf(fin) < 0) con.lines.push(fin);
+    con.done = true;
+    con.holdUntil = at + 1400;
+    var box = LOS.ui.operationEl;
+    if (box) {
+      box.hidden = false;
+      var pre = box.querySelector('#operation-console');
+      if (pre) pre.textContent = con.lines.join('\n');
+      var lbl = box.querySelector('#operation-label');
+      if (lbl) lbl.textContent = 'ВЗЛОМ: ' + (nodeId || '?');
+      var pct = box.querySelector('#operation-percent');
+      if (pct) pct.textContent = ok ? '100%' : '…';
+      var fill = box.querySelector('#operation-fill');
+      if (fill) fill.style.width = ok ? '100%' : fill.style.width;
+    }
+  }
+  LOS.ui.finishCaptureConsole = finishCaptureConsole;
+
   function updateOperation(at) {
     var box = LOS.ui.operationEl;
     if (!box) return;
@@ -571,10 +686,13 @@
       if (LOS.state.nodes[ids[i]].capturing) { active = LOS.state.nodes[ids[i]]; break; }
     }
     if (LOS.ui._dialing) {
+      var dialMs = LOS.ui._dialingMs || 3400;
+      var dialP = LOS.ui._dialingStartedAt ? Math.max(0, Math.min(1, (at - LOS.ui._dialingStartedAt) / dialMs)) : 0.35;
       box.hidden = false;
       box.querySelector('#operation-label').textContent = 'ДОЗВОН ДО ISP-1';
-      box.querySelector('#operation-percent').textContent = '…';
-      box.querySelector('#operation-fill').style.width = '35%';
+      box.querySelector('#operation-percent').textContent = Math.round(dialP * 100) + '%';
+      box.querySelector('#operation-fill').style.width = (dialP * 100).toFixed(1) + '%';
+      syncCapConsole('dial:ISP-1', 'ISP-1', 'dial', dialP, box);
       if (LOS.settings.anims !== false && at - lastHackVfx > 300 && LOS.ui.scene) {
         var isp = LOS.state.nodes['ISP-1'];
         if (isp) LOS.ui.scene.spawnWave(isp.x, isp.y, isp.z, 100);
@@ -583,6 +701,12 @@
       return;
     }
     if (!active) {
+      var conDone = LOS.ui._capConsole;
+      if (conDone && conDone.done && at < conDone.holdUntil) {
+        box.hidden = false;
+        return;
+      }
+      if (conDone && conDone.done) LOS.ui._capConsole = null;
       box.hidden = true;
       return;
     }
@@ -591,6 +715,7 @@
     box.querySelector('#operation-label').textContent = 'ВЗЛОМ: ' + active.id;
     box.querySelector('#operation-percent').textContent = Math.round(progress * 100) + '%';
     box.querySelector('#operation-fill').style.width = (progress * 100).toFixed(1) + '%';
+    syncCapConsole('cap:' + active.id, active.id, 'capture', progress, box);
     if (LOS.settings.anims !== false && at - lastHackVfx > 450 && LOS.ui.scene) {
       var scene = LOS.ui.scene;
       var target = scene.getNode(active.id);
@@ -664,6 +789,10 @@
       }
     }
     updateOperation(now);
+    if (animsOn && (!LOS.ui._princeAnimAt || now - LOS.ui._princeAnimAt >= 700)) {
+      LOS.ui._princeAnimAt = now;
+      LOS.ui.renderPrinceFace(now);
+    }
     // FPS + музыка
     LOS.ui.fpsAcc += dt;
     LOS.ui.fpsCount += 1;
@@ -830,14 +959,16 @@
         flashTooltip(e, 'Сервер закрыт: антивирус активен ещё ' + LOS.state.avCooldown + ' нед.');
         return;
       }
-      // дозвон до сервера (~2.2 с), затем AV-конфликт
+      // дозвон до сервера: модемный handshake (сжат до ~3.4 с), затем AV-конфликт
       if (LOS.ui._dialing || LOS.state.avModalOpen) return;
       LOS.ui._dialing = true;
-      if (LOS.audio) LOS.audio.connect('server');
+      LOS.ui._dialingMs = 3400;
+      LOS.ui._dialingStartedAt = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+      if (LOS.audio) LOS.audio.connect('server', LOS.ui._dialingMs / 1000);
       global.setTimeout(function () {
         LOS.ui._dialing = false;
         if (LOS.state.screen === 'game') LOS.tryCaptureNode(node.id);
-      }, 2200);
+      }, LOS.ui._dialingMs);
     } else {
       if (node.kind === 'ring' && !LOS.state.ringRevealed) {
         flashTooltip(e, 'Маршрута нет: сервер провайдера закрыт');
@@ -989,12 +1120,14 @@
       var val = el('span', 'settings-row__value', String(LOS.settings[key]));
       row.appendChild(val);
       input.addEventListener('input', function () {
+        paintRange(input);
         var v = Number(input.value);
         val.textContent = String(v);
         LOS.setSetting(key, v);
         if (key === 'music') LOS.audio.setMusic(v / 100);
         if (key === 'effects') LOS.audio.setEffects(v / 100);
       });
+      paintRange(input);
       body.appendChild(row);
     }
     function toggleRow(key, label, hint) {
@@ -1105,8 +1238,11 @@
     if (LOS.audio) LOS.audio.sfx('click', 0.25);
   }
 
-  // --- Лицо Князя Тьмы (v1.1.6): ASCII, эмоции по ситуации, взгляд за курсором ---
+  // --- Лицо Князя Тьмы (v1.1.7): подвешенная CRT-голова (в духе Despotism 3k без копирования арта) ---
+  // Кабели + клешни, корпус-монитор, глаза в гнёздах 3x3 (взгляд вверх/вниз/влево/вправо),
+  // эмоции анимированы кадрами: моргание, микро-скачки зрачков, дёрганый рот.
   LOS.ui._gaze = { x: 0, y: 0 };
+  LOS.ui._princeAnimAt = 0;
   function princeMood() {
     var st = LOS.state;
     if (!st || st.screen !== 'game') return 'calm';
@@ -1117,38 +1253,100 @@
     var hacking = Object.keys(st.nodes).some(function (id) { return st.nodes[id].capturing; });
     return hacking ? 'hack' : 'calm';
   }
-  function princeEye(ch, gx) {
-    if (gx < 0) return '(' + ch + '  )';
-    if (gx > 0) return '(  ' + ch + ')';
-    return '( ' + ch + ' )';
+  // гнездо глаза: 3 строки данных + верх/низ. pupilCol 0..2, pupilRow 0..2.
+  function princeSocket(mood, col, row, blink) {
+    var inner = ['         ', '         ', '         '];
+    function put(r, c, ch) { inner[r] = inner[r].substring(0, c) + ch + inner[r].substring(c + 1); }
+    var px = [2, 4, 6][col];
+    if (mood === 'dead') {
+      put(1, 2, 'x'); put(1, 4, 'x'); put(1, 6, 'x');
+    } else if (mood === 'ghost' || blink) {
+      put(1, 3, '('); put(1, 4, '_'); put(1, 5, '-'); put(1, 5, ')');
+      inner[1] = '   (-_-)   ';
+    } else {
+      put(row, px, '@');
+      if (mood === 'av' && row === 1) { put(1, px > 4 ? px - 2 : px + 2, '·'); }
+    }
+    return ['.---------.', '|' + inner[0] + '|', '|' + inner[1] + '|', '|' + inner[2] + '|', "'---------'"];
   }
-  function princeFaceText(mood, gx, gy) {
-    var browL = '  ‾‾‾‾      ‾‾‾‾  ';
-    var browR = browL;
-    var eyeCh = '@', mouth = '   \________/   ';
-    if (mood === 'paranoia') { browL = '  \/\/      \/\/  '; mouth = '   |‾‾‾‾‾‾‾‾|   '; }
-    else if (mood === 'av') { browL = '  \\\\      ////  '; mouth = '   |‾‾‾‾‾‾‾‾|   '; }
-    else if (mood === 'hack') { browL = '  ‾‾‾‾      ‾‾‾‾  '; mouth = '   ~‾‾‾‾‾‾‾‾~   '; }
-    else if (mood === 'ghost') { eyeCh = '-'; mouth = '       o        '; }
-    else if (mood === 'dead') { eyeCh = 'x'; mouth = '   ~~~~~~~~~~   '; }
-    var lid = gy > 0 ? '    ‾‾‾        ‾‾‾    ' : '                     ';
-    var eyes = '  ' + princeEye(eyeCh, gx) + '   ' + princeEye(eyeCh, gx) + '  ';
-    if (mood === 'ghost') eyes = '   (-_)     (-_)   ';
-    if (mood === 'dead') eyes = '   (x x)   (x x)   ';
-    return [
-      '      .--========--.      ',
-      '    /   ' + browL + ' \    ',
-      '   |    ' + lid + '    |   ',
-      '   |   ' + eyes + '   |   ',
-      '   |       ' + mouth + '  |   ',
-      '    \______________/    '
-    ].join('\n');
+  function princeBrow(mood, side) {
+    // side: 'L' | 'R' — паттерны по 11 символов над гнездами
+    if (mood === 'dead') return '  ~ ~ ~ ~  ';
+    if (mood === 'ghost') return '           ';
+    if (mood === 'paranoia') return side === 'L' ? '  \\_______/ ' : ' \\_______/  ';
+    if (mood === 'av') return side === 'L' ? '  ______/\\ ' : ' /\\______  ';
+    if (mood === 'hack') return side === 'L' ? '  _________ ' : '  ___/\\____ ';
+    return '  _________ ';
+  }
+  function princeMouth(mood, frame) {
+    var f = ((frame % 4) + 4) % 4;
+    if (mood === 'dead') return ['  ~ ~~ ~ ~ ~~ ~   ', '   ~ ~ ~ ~ ~ ~    '][f % 2];
+    if (mood === 'ghost') return '        (o)       ';
+    if (mood === 'paranoia') return [' |~|~|~|~|~|~|~| ', ' |_|‾|_|‾|_|‾|_| '][f % 2];
+    if (mood === 'av') return [' |/|/|/|/|/|/|/| ', ' |‾|‾|‾|‾|‾|‾|‾| '][f % 2];
+    if (mood === 'hack') return [' ~‾~‾~‾~‾~‾~‾~‾~ ', ' ‾~‾~‾~‾~‾~‾~‾~‾ '][f % 2];
+    return ' |[][][][][][][]| ';
+  }
+  function princeFaceText(mood, gx, gy, frame, blink) {
+    var f = (typeof frame === 'number' && isFinite(frame)) ? Math.floor(frame) : 0;
+    var x = Math.max(-1, Math.min(1, Number(gx) || 0));
+    var y = Math.max(-1, Math.min(1, Number(gy) || 0));
+    // микро-движения по кадрам поверх взгляда
+    if (mood === 'paranoia') { x += [-0.45, 0.3, -0.3, 0.45][((f % 4) + 4) % 4]; }
+    if (mood === 'hack') { x += [-0.55, 0, 0.55, 0][((f % 4) + 4) % 4]; y += [0, -0.3, 0, 0.3][((f % 4) + 4) % 4]; }
+    x = Math.max(-1, Math.min(1, x)); y = Math.max(-1, Math.min(1, y));
+    var col = x < -0.34 ? 0 : (x > 0.34 ? 2 : 1);
+    var row = y < -0.34 ? 0 : (y > 0.34 ? 2 : 1);
+    var bl = !!blink;
+    var L = princeSocket(mood, col, row, bl);
+    var R = princeSocket(mood, mood === 'hack' || mood === 'paranoia' ? (col === 0 ? 2 : (col === 2 ? 0 : col)) : col, row, bl);
+    var led = ['[#]', '[#]', '[ ]', '[#]'][((f % 4) + 4) % 4];
+    function screenRow(a, b) { return '   |  ' + a + '   ' + b + '       |   '; }
+    function brow(side) {
+      var btxt = princeBrow(mood, side);
+      while (btxt.length < 11) btxt += ' ';
+      return btxt.substring(0, 11);
+    }
+    var lines = [
+      '          \\  |  /      \\  |  /          ',
+      '           \\ | /        \\ | /           ',
+      '      o-----  \\____/    \\____/  -----o  ',
+      '    /    .--------------------------.    \\ ',
+      '   |    / ' + led + '  JOHN_CORE_SEALED   \\    |',
+      '   |   ' + brow('L') + '   ' + brow('R') + '       |   ',
+      screenRow(L[0], R[0]),
+      screenRow(L[1], R[1]),
+      screenRow(L[2], R[2]),
+      screenRow(L[3], R[3]),
+      screenRow(L[4], R[4]),
+      '   |    \\____________________________/    |',
+      '   |       ' + princeMouth(mood, f) + '      |   ',
+      '    \\    ::  ::  ::  ::  ::  ::  ::    /   ',
+      '     \\______________________________/     '
+    ];
+    var maxLen = 0;
+    lines.forEach(function (l) { if (l.length > maxLen) maxLen = l.length; });
+    return lines.map(function (l) {
+      while (l.length < maxLen) l += ' ';
+      return l;
+    }).join('\n');
   }
   LOS.ui.princeMood = princeMood;
-  LOS.ui.renderPrinceFace = function () {
-    var elx = LOS.ui.princeEl;
-    if (!elx) return;
-    elx.textContent = princeFaceText(princeMood(), LOS.ui._gaze.x, LOS.ui._gaze.y);
+  LOS.ui.princeFaceText = princeFaceText;
+  LOS.ui.renderPrinceFace = function (at) {
+    var faceElx = LOS.ui.princeEl;
+    if (!faceElx) return;
+    var when = (typeof at === 'number' && isFinite(at)) ? at : Date.now();
+    var frame = Math.floor(when / 700) % 4;
+    var blink = LOS.settings.anims !== false && (when % 3600) > 3380;
+    var mood = princeMood();
+    faceElx.textContent = princeFaceText(mood, LOS.ui._gaze.x, LOS.ui._gaze.y, frame, blink);
+    if (faceElx.className !== undefined) faceElx.className = 'prince-face mood-' + mood;
+    if (LOS.ui.princeCaptionEl) {
+      var caps = DATA.ui.prince && DATA.ui.prince.captions;
+      LOS.ui.princeCaptionEl.textContent = (caps && caps[mood]) || '';
+      if (LOS.ui.princeCaptionEl.className !== undefined) LOS.ui.princeCaptionEl.className = 'prince-caption mood-' + mood;
+    }
   };
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
@@ -1276,6 +1474,7 @@
         '<div class="machine-drain machine-cpu">',
         '  <label>' + M.minerPct + ' <span class="machine-cpu-total-val">' + totalNow + '%</span></label>',
         '  <input type="range" id="machine-cpu-slider" min="' + bgNow + '" max="100" step="1" value="' + totalNow + '"' + (installedNow ? '' : ' disabled') + '>',
+        '  <div class="console-scale"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>',
         '  <div class="machine-drain-hint">' + M.cpuBase + ' ~' + LOS.baseOsPct(nodeId) + '% · ' + M.cpuOwner + ' ~' + LOS.ownerAvgPct(nodeId) + '% · ' + M.cpuYou + ' <b id="machine-cpu-you">' + wNow + '%</b></div>',
         '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-cpu-yield">+' + LOS.minerYield(nodeId) + ' CPU/нед</b> · ' +
           M.minerRiskLabel + ' <b id="machine-cpu-risk">' + (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед</b></div>',
@@ -1358,10 +1557,12 @@
       '<div class="machine-hint">' + M.minerHint + '</div>'
     ].join('');
     body.innerHTML = bodyHtml;
+    Array.prototype.forEach.call(body.querySelectorAll('input[type="range"]'), paintRange);
     // Единая загрузка CPU: ползунок TOTAL — доход/риск/температура пересчитываются живьём
     var cpuSlider = body.querySelector('#machine-cpu-slider');
     if (cpuSlider) {
       cpuSlider.addEventListener('input', function () {
+        paintRange(cpuSlider);
         if (!LOS.minerInstalled(nodeId)) return;
         var bg = LOS.cpuBackground(nodeId);
         var w = Math.round(Math.max(0, Math.min(DATA.balance.miner.maxW, Number(cpuSlider.value) - bg)));
@@ -1399,6 +1600,7 @@
     if (scanSliders.length) {
       Array.prototype.forEach.call(scanSliders, function (sl) {
         sl.addEventListener('input', function () {
+          paintRange(sl);
           var vals = [0, 0, 0, 0];
           Array.prototype.forEach.call(scanSliders, function (s2) {
             vals[Number(s2.getAttribute('data-period'))] = Number(s2.value);
@@ -1414,7 +1616,7 @@
           if (sr) sr.textContent = '+' + (100 * LOS.weekMinerRisk(nodeId, vals)).toFixed(2) + '%/нед';
           var avgW = Math.round((vals[0] + vals[1] + vals[2] + vals[3]) / 4);
           var ms = body.querySelector('#machine-cpu-slider');
-          if (ms) ms.value = Math.min(100, LOS.cpuBackground(nodeId) + avgW);
+          if (ms) { ms.value = Math.min(100, LOS.cpuBackground(nodeId) + avgW); paintRange(ms); }
           var mv = body.querySelector('.machine-cpu-total-val');
           if (mv) mv.textContent = Math.min(100, LOS.cpuBackground(nodeId) + avgW) + '%';
           var my = body.querySelector('#machine-cpu-you');
@@ -1889,6 +2091,7 @@
     }
   });
   LOS.bus.on('capture:done', function (payload) {
+    finishCaptureConsole(payload && payload.nodeId, true);
     if (LOS.ui.scene && LOS.settings.anims !== false) {
       var n = LOS.state.nodes[payload.nodeId];
       if (n) {

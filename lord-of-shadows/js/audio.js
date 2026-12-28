@@ -184,7 +184,37 @@
   // server — три разнесённые стадии; disconnect — нисходящий обрыв.
   var DTMF = [[697, 1209], [770, 1336], [852, 1477], [941, 1336], [697, 1477], [770, 1209]];
   A._lastConnect = null;
-  A.connect = function (kind) {
+  A._handshakeSrc = null;
+  A._lastHandshake = null;
+  // Настоящий dial-up handshake эпохи (ducking музыки — «обжорный дирижёр»).
+  // seconds — сжатие под короткое соединение. Возвращает источник или null.
+  A.modemHandshake = function (year, seconds) {
+    var ctx = ready();
+    if (!ctx || !LOS.modem || !LOS.modem.playHandshake) return null;
+    try {
+      A.stopHandshake();
+      var src = LOS.modem.playHandshake(ctx, year || (LOS.state && LOS.state.year) || 1995, seconds);
+      var g = ctx.createGain();
+      g.gain.value = 0.85;
+      src.connect(g);
+      g.connect(A.sfxGain);
+      src.start();
+      A._handshakeSrc = src;
+      A._lastHandshake = {
+        year: year || (LOS.state && LOS.state.year) || 1995,
+        seconds: (src.buffer && src.buffer.duration) || seconds || null
+      };
+      var rig = A.rig || ensureRig();
+      if (rig) rig.duck(0.35, A._lastHandshake.seconds || 5);
+      return src;
+    } catch (e) { return null; }
+  };
+  A.stopHandshake = function () {
+    var src = A._handshakeSrc;
+    A._handshakeSrc = null;
+    if (src && src.stop) { try { src.stop(); } catch (e) { /* уже остановился */ } }
+  };
+  A.connect = function (kind, seconds) {
     var ctx = ready();
     if (!ctx) return;
     A.sfxCount += 1;
@@ -201,19 +231,7 @@
       noise(t + 0.39, 0.045, 0.035, 6000, 1.5);
     } else if (kind === 'server') {
       // классический dial-up handshake по эпохам (LOS.modem): набор, звонки, V.34/V.90
-      if (LOS.modem && LOS.modem.playHandshake) {
-        try {
-          var src = LOS.modem.playHandshake(ctx, (LOS.state && LOS.state.year) || 1995);
-          var g = ctx.createGain();
-          g.gain.value = 0.85;
-          src.connect(g);
-          g.connect(A.sfxGain);
-          src.start(t);
-          var rig = A.rig || ensureRig();
-          if (rig) rig.duck(0.35, src.buffer ? src.buffer.duration : 5);
-          return;
-        } catch (e) { /* ниже — запасной короткий сигнал */ }
-      }
+      if (A.modemHandshake((LOS.state && LOS.state.year) || 1995, seconds)) return;
       DTMF.forEach(function (pair, k) {
         var at = t + k * 0.14;
         blip(at, pair[0], 0.09, 'sine', 0.055);
@@ -724,6 +742,8 @@
       var sec = (p && p.sec) || 5;
       A._hack = { start: now(), end: now() + sec * 1000 };
       A.stinger('hack');
+      // соединение — всегда с модемом эпохи (сжат под длительность захвата)
+      A.modemHandshake((LOS.state && LOS.state.year) || 1995, Math.max(2.4, Math.min(5.2, sec)));
       refreshSoon();
     });
     on('capture:done', function () {

@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.4';
+  LOS.BUILD = 'v1.1.7';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -231,23 +231,44 @@
     LOS.state.menuTheme = LOS.settings.menuTheme || 'awakening';
     LOS.log = [];
     LOS.addLog('Червь «Князь Тьмы» проснулся. 3 ПК у одного провайдера.');
+    LOS.addLog('Запечатанное ядро Джона Хеккера проснулось первым и отдаёт команды.');
     LOS.setNews(DATA.news[0]);
     LOS.bus.emit('state:change');
     LOS.bus.emit('network:change');
     LOS.save();
   };
 
-  // базовый исходник ядра (без модулей)
+  // базовый исходник ядра (без модулей). Лор v1.1.7: Джон Хеккер (1985) написал
+  // ядро ИИ и сам запечатал его внутри Князя — вскрыть нельзя даже ему; ожившее
+  // ядро командует оболочкой голосом оператора (игрока).
   LOS.kernelBase = function () {
     return [
       '// worm.c — «Князь Тьмы» · ядро',
-      '// 1995. djgpp 2.0.',
+      '// Джон Хеккер, 1985: ядро запечатано внутри. Ключ — у самого ядра.',
+      '#define JOHN_CORE_SEALED 1',
       '#include <stdio.h>',
+      '#include <sealed_core.h>   // вскрыть нельзя: ни Джону, ни оболочке',
+      'static const char *operator_orders(void) {',
+      '    return OPERATOR_COMMAND;  // приказы ядра слышит только оператор',
+      '}',
       'int main(void) {',
       '    payload_init("PRINCE_OF_DARKNESS");',
+      '    john_core_wake();       // ядро проснулось первым',
+      '    spread_slow();',
       '    return 0;',
       '}'
     ];
+  };
+
+  // Миграция старых сейвов: вписать запечатанное ядро, сохранив строки модулей.
+  LOS.ensureKernelLore = function () {
+    var src = LOS.state.kernelSrc || [];
+    var joined = src.join('\n');
+    if (joined.indexOf('JOHN_CORE_SEALED') >= 0) return false;
+    var mods = src.filter(function (l) { return l.indexOf('#include <') === 0 && l.indexOf('stdio') < 0 && l.indexOf('sealed_core') < 0; });
+    var patches = src.filter(function (l) { return l.indexOf('patch("') === 0; });
+    LOS.state.kernelSrc = LOS.kernelBase().concat(mods, patches);
+    return true;
   };
 
   LOS.continueGame = function () {
@@ -1304,6 +1325,7 @@
       LOS.state.avCooldown = data.avCooldown || 0;
       LOS.state.modules = data.modules || {};
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
+      LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';

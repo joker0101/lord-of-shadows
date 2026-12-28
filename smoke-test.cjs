@@ -395,7 +395,7 @@ check('связь PC-01–SW-LAN (LAN-группа)', DATA.topology.links.some((
 check('5 аплинков на ISP-1 (базовые 3 + OFF-1 и CAFE-1 с 1997)', DATA.topology.links.filter((l) => l.b === 'ISP-1').length === 5);
 check('worm.c содержит payload_init', DATA.intro.wormCode.some((l) => l.indexOf('payload_init("PRINCE_OF_DARKNESS")') >= 0));
 check('worm.c содержит dialup_connect', DATA.intro.wormCode.some((l) => l.indexOf('dialup_connect("8-495-555-0195")') >= 0));
-check('worm.c содержит строку-комментарий', DATA.intro.wormCode.some((l) => l.includes('я уже мёртв. или гений.')));
+check('worm.c содержит строку-комментарий', DATA.intro.wormCode.some((l) => l.includes('ключ у ядра')));
 check('AT-последовательность (ATZ/OK/ATDT/CONNECT)', DATA.intro.atSequence.length === 4 &&
   DATA.intro.atSequence[0].text === 'ATZ' && DATA.intro.atSequence[3].text === 'CONNECT 14400/ARQ');
 check('фраза червя с смайликом', DATA.intro.wormResponse === 'Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)');
@@ -1971,7 +1971,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.4: штамп сборки', LOS.BUILD === 'v1.1.4');
+    check('v1.1.7: штамп сборки', LOS.BUILD === 'v1.1.7');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2273,7 +2273,7 @@ function finish() {
     check('v1.1.6: зрачки следят за курсором (gaze меняет кадр)', gazeFace !== LOS.ui.princeEl.textContent);
     LOS.state.ghost = true;
     LOS.ui.renderPrinceFace();
-    check('v1.1.6: ТИШИНА — закрытые глаза', LOS.ui.princeMood() === 'ghost' && LOS.ui.princeEl.textContent.indexOf('(-_)') >= 0);
+    check('v1.1.6: ТИШИНА — закрытые глаза', LOS.ui.princeMood() === 'ghost' && LOS.ui.princeEl.textContent.indexOf('(-_-)') >= 0);
     LOS.state.ghost = false;
 
     // --- Handshake модема: полный dial-up, профиль по году ---
@@ -2301,6 +2301,121 @@ function finish() {
       check('v1.1.6: connect(server) — handshake без ошибок (mock ctx)', LOS.audio._lastConnect === 'server');
       LOS.audio.ctx = savedCtx; LOS.audio.ensure = savedEnsure;
     }
+  })();
+
+
+  // ============================ v1.1.7: CRT-Князь, консоль, модем, Джон Хеккер ============================
+  console.log('\n== v1.1.7 ==');
+  (function () {
+    // --- Джон Хеккер и запечатанное ядро в лоре ---
+    const wormAll = DATA.intro.wormCode.join('\n');
+    check('v1.1.7: worm.c — Джон Хеккер, JOHN_CORE_SEALED, operator_orders',
+      wormAll.indexOf('Джон Хеккер') >= 0 && wormAll.indexOf('JOHN_CORE_SEALED') >= 0 && wormAll.indexOf('operator_orders') >= 0);
+    check('v1.1.7: брифинг — ядро запечатано и командует голосом оператора',
+      DATA.intro.briefing.text.indexOf('запечатал') >= 0 && DATA.intro.briefing.text.indexOf('голосом оператора') >= 0);
+    const kb = LOS.kernelBase().join('\n');
+    check('v1.1.7: kernelBase содержит запечатанное ядро Джона Хеккера',
+      kb.indexOf('JOHN_CORE_SEALED') >= 0 && kb.indexOf('OPERATOR_COMMAND') >= 0 && kb.indexOf('Джон Хеккер') >= 0);
+    LOS.newGame(); LOS.state.screen = 'game';
+    LOS.state.kernelSrc = ['// worm.c — старое ядро', '#include <stdio.h>', 'int main(void) {', '#include <mod_spread_01.asm>', 'patch("mod_spread_01");', '}'];
+    check('v1.1.7: старый сейв мигрирует в запечатанное ядро с сохранением модулей',
+      LOS.ensureKernelLore() === true && LOS.state.kernelSrc.join('\n').indexOf('JOHN_CORE_SEALED') >= 0 &&
+      LOS.state.kernelSrc.join('\n').indexOf('patch("mod_spread_01")') >= 0);
+    check('v1.1.7: повторная миграция идемпотентна', LOS.ensureKernelLore() === false);
+
+    // --- Лицо Князя: CRT-голова, анимация кадров, взгляд 3x3, подпись ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.detection = 0; LOS.state.ghost = false;
+    LOS.ui._gaze = { x: 0, y: 0 };
+    LOS.ui.renderPrinceFace(1000);
+    const faceNow = LOS.ui.princeEl.textContent;
+    const faceLines = faceNow.split('\n');
+    check('v1.1.7: лицо — крупная CRT-голова (строк >=13, ширина ровная, корпус с кабелем)',
+      faceLines.length >= 13 && faceLines.every((l) => l.length === faceLines[0].length) &&
+      faceNow.indexOf('JOHN_CORE_SEALED') >= 0 && faceNow.indexOf('@') >= 0, faceLines.length + ' строк');
+    check('v1.1.7: подпись Князя показывает реплику настроения',
+      !!LOS.ui.princeCaptionEl && LOS.ui.princeCaptionEl.id === 'prince-caption' && LOS.ui.princeCaptionEl.textContent.length > 5);
+    const ft = LOS.ui.princeFaceText;
+    check('v1.1.7: анимация кадров меняет лицо (frame 0 != 2, paranoia 0 != 1)',
+      ft('calm', 0, 0, 0, false) !== ft('calm', 0, 0, 2, false) &&
+      ft('paranoia', 0, 0, 0, false) !== ft('paranoia', 0, 0, 1, false));
+    check('v1.1.7: моргание закрывает глаза',
+      ft('calm', 0, 0, 0, true).indexOf('(-_-)') >= 0 && ft('calm', 0, 0, 0, true) !== ft('calm', 0, 0, 0, false));
+    const gazeUp = ft('calm', 0, -0.9, 0, false);
+    const gazeMid = ft('calm', 0, 0, 0, false);
+    const gazeDown = ft('calm', 0, 0.9, 0, false);
+    check('v1.1.7: взгляд вверх/центр/вниз — три разных кадра (вертикаль работает)',
+      gazeUp !== gazeMid && gazeDown !== gazeMid && gazeUp !== gazeDown);
+    check('v1.1.7: взгляд влево/вправо тоже различается',
+      ft('calm', -0.9, 0, 0, false) !== gazeMid && ft('calm', 0.9, 0, 0, false) !== gazeMid);
+    check('v1.1.7: эмоции av/dead/ghost визуально различны',
+      ft('av', 0, 0, 1, false) !== ft('calm', 0, 0, 1, false) &&
+      ft('dead', 0, 0, 0, false).indexOf('x x x') >= 0 &&
+      ft('ghost', 0, 0, 0, false).indexOf('(-_-)') >= 0);
+
+    // --- Handshake: 1985 внутри буфера, CONNECT на месте; modemHandshake/stop ---
+    const hs85 = LOS.modem.renderHandshake(null, 1985);
+    const hs00 = LOS.modem.renderHandshake(null, 2000);
+    check('v1.1.7: handshake 1985 длиннее 2000; длительности по годам',
+      hs85.length > hs00.length && LOS.modem.handshakeDuration(1985) === 7.4 && LOS.modem.handshakeDuration(2000) === 4.8);
+    const savedCtx2 = LOS.audio.ctx, savedEnsure2 = LOS.audio.ensure;
+    if (!savedCtx2) {
+      LOS.audio.ensure = () => LOS.audio.ctx;
+      LOS.audio.ctx = {
+        currentTime: 0, sampleRate: 44100, destination: {},
+        createBuffer: (ch, len) => ({ length: len, duration: len / 44100, getChannelData: () => new Float32Array(len) }),
+        createBufferSource: () => ({ buffer: null, connect() {}, start() {}, stop() {} }),
+        createGain: () => ({ gain: { value: 1 }, connect() {} }),
+        createOscillator: () => ({ frequency: { value: 0 }, type: '', connect() {}, start() {}, stop() {} })
+      };
+      LOS.audio.sfxGain = { connect() {} };
+    }
+    LOS.audio.modemHandshake(1985);
+    check('v1.1.7: modemHandshake(1985) играет и запоминает эпоху',
+      !!LOS.audio._lastHandshake && LOS.audio._lastHandshake.year === 1985, JSON.stringify(LOS.audio._lastHandshake));
+    LOS.audio.stopHandshake();
+    check('v1.1.7: stopHandshake останавливает источник', LOS.audio._handshakeSrc === null);
+    LOS.bus.emit('capture:start', { nodeId: 'PC-01', sec: 3 });
+    check('v1.1.7: capture:start запускает модем эпохи (сжат под соединение)',
+      !!LOS.audio._lastHandshake && LOS.audio._lastHandshake.seconds !== null && LOS.audio._lastHandshake.seconds <= 5.3,
+      JSON.stringify(LOS.audio._lastHandshake));
+    LOS.audio.stopHandshake();
+    LOS.audio.ctx = savedCtx2; LOS.audio.ensure = savedEnsure2;
+
+    // --- Консоль взлома: отправка копии, hex, ROOT; дозимон — AV-строка ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    const nowMs = (sandbox.performance && sandbox.performance.now) ? sandbox.performance.now() : Date.now();
+    const tgt = LOS.state.nodes['PC-02'];
+    tgt.capturing = true; tgt.captureStart = nowMs - 500; tgt.captureDuration = 1000; tgt.captureEnd = nowMs + 500;
+    LOS.ui._dialing = false;
+    LOS.ui.updateOperation(nowMs);
+    const opBox = LOS.ui.operationEl;
+    const opText = opBox.querySelector('#operation-console').textContent;
+    check('v1.1.7: консоль взлома пишет отправку копии (SEND/hex)',
+      !opBox.hidden && opText.indexOf('SEND prince_core.sys') >= 0 && opText.indexOf('0x') >= 0, opText.split('\n')[0]);
+    LOS.ui.finishCaptureConsole('PC-02', true);
+    const doneText = opBox.querySelector('#operation-console').textContent;
+    check('v1.1.7: финал консоли — ROOT и копия резидентна',
+      doneText.indexOf('ROOT PC-02') >= 0 && opBox.querySelector('#operation-percent').textContent === '100%');
+    tgt.capturing = false;
+    LOS.ui._dialing = true; LOS.ui._dialingMs = 3400; LOS.ui._dialingStartedAt = nowMs - 3000;
+    LOS.ui.updateOperation(nowMs);
+    const dialText = opBox.querySelector('#operation-console').textContent;
+    check('v1.1.7: консоль дозвона — ATDT и строка AV-GUARD (уклонение впереди)',
+      dialText.indexOf('ATDT') >= 0 && dialText.indexOf('AV-GUARD') >= 0, dialText.split('\n')[0]);
+    LOS.ui._dialing = false; LOS.ui._capConsole = null;
+
+    // --- Ползунок CPU: консольная заливка и шкала ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false; LOS.state.cpu = 1000;
+    LOS.installMiner('PC-01');
+    LOS.ui.openMachinePanel('PC-01');
+    const cpuSlider2 = LOS.ui.machinePanel.querySelector('#machine-cpu-slider');
+    LOS.ui.paintRange(cpuSlider2);
+    const fillVar = cpuSlider2.style['--fill'];
+    const panelHtml2 = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.7: ползунок CPU красится в консольный --fill, шкала 0/25/50/75/100 на месте',
+      typeof fillVar === 'string' && fillVar.indexOf('%') >= 0 &&
+      panelHtml2.indexOf('console-scale') >= 0 && panelHtml2.indexOf('25') >= 0);
+    LOS.ui.machinePanel.classList.remove('is-open');
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

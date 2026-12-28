@@ -908,10 +908,41 @@ body {
   margin-bottom: 8px;
 }
 .machine-drain-val { color: var(--accent); font-weight: 600; }
-.machine-drain input[type="range"] {
-  width: 100%;
-  accent-color: var(--accent);
+/* v1.1.7: единый консольный ползунок — тёмная дорожка, зелёная заливка --fill, квадратный бегунок */
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 22px; background: transparent; cursor: pointer;
+  --fill: 50%;
 }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 10px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0, transparent 9px, rgba(0,0,0,0.55) 9px, rgba(0,0,0,0.55) 10px),
+    linear-gradient(90deg, #00ff9c 0, #00ff9c var(--fill), #0b2519 var(--fill), #0b2519 100%);
+  border: 1px solid #1d5c3d;
+  box-shadow: inset 0 0 6px rgba(0,0,0,0.8);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 20px; margin-top: -6px;
+  background: #00ff9c; border: 1px solid #baffd9; border-radius: 0;
+  box-shadow: 0 0 8px rgba(0,255,156,0.8);
+}
+input[type="range"]::-moz-range-track {
+  height: 10px; background: #0b2519; border: 1px solid #1d5c3d; border-radius: 0;
+}
+input[type="range"]::-moz-range-progress { height: 10px; background: #00ff9c; }
+input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 20px; background: #00ff9c; border: 1px solid #baffd9; border-radius: 0;
+}
+input[type="range"]:disabled { cursor: not-allowed; opacity: 0.45; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-shadow: none; }
+.console-scale {
+  display: flex; justify-content: space-between;
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 9px; color: #5b7a6d; margin: 1px 0 2px; white-space: pre;
+}
+.machine-drain input[type="range"] { width: 100%; }
 .machine-drain-hint {
   font-size: 11px;
   color: var(--text-dim);
@@ -1198,35 +1229,49 @@ body {
 }
 
 
-/* v1.1.1 — видимый прогресс взлома и дозвона, не перехватывает клики */
+/* v1.1.7 — консоль соединения/взлома вместо полоски: поток строк, не перехватывает клики */
 .operation-status {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: 14px;
   transform: translateX(-50%);
   z-index: 8;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: min(460px, 80vw);
-  padding: 8px 12px;
-  color: var(--amber);
-  background: rgba(5, 9, 12, 0.92);
-  border: 1px solid var(--amber);
-  font-family: var(--mono);
-  font-size: 12px;
+  width: min(640px, 88vw);
+  padding: 8px 12px 10px;
+  color: #00ff9c;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.02) 0 1px, transparent 1px 3px),
+    rgba(3, 12, 8, 0.95);
+  border: 1px solid #1d5c3d;
+  box-shadow: 0 0 18px rgba(0,255,156,0.15), inset 0 0 24px rgba(0,0,0,0.6);
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 11px;
 }
+.operation-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  color: var(--amber); font-size: 12px; letter-spacing: 0.5px;
+  border-bottom: 1px dashed #1d5c3d; padding-bottom: 5px; margin-bottom: 6px;
+}
+.operation-console {
+  margin: 0; min-height: 66px; max-height: 92px; overflow: hidden;
+  white-space: pre-wrap; word-break: break-all;
+  color: #7dffce; line-height: 1.35;
+}
+.operation-console::after { content: '▊'; color: #00ff9c; animation: consoleBlink 0.9s steps(1) infinite; }
+@keyframes consoleBlink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
 .operation-track {
-  flex: 1;
-  height: 8px;
-  overflow: hidden;
-  background: #1d2833;
+  height: 9px; margin-top: 7px; overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, transparent 0, transparent 11px, rgba(0,0,0,0.6) 11px, rgba(0,0,0,0.6) 12px),
+    #0b2519;
+  border: 1px solid #1d5c3d;
 }
 #operation-fill {
   display: block;
   width: 0;
   height: 100%;
-  background: var(--amber);
+  background: #00ff9c;
+  box-shadow: 0 0 8px rgba(0,255,156,0.7);
 }
 .node-label.is-capturing {
   color: var(--amber);
@@ -1401,12 +1446,26 @@ body {
 .node-label.is-scanned { animation: scannedPulse 1.1s ease-in-out infinite; }
 @keyframes scannedPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-/* v1.1.6: лицо Князя, живая легенда, ASCII-график сканера, анимация установки */
+/* v1.1.7: лицо Князя — подвешенная CRT-голова, подпись-реплика, цвета по настроениям */
 .prince-face {
   font-family: ui-monospace, "Courier New", monospace;
-  white-space: pre; text-align: center; margin: 2px 0 4px;
-  color: #7dffce; font-size: 13px; line-height: 1.25;
+  white-space: pre; text-align: center; margin: 2px 0 2px;
+  color: #7dffce; font-size: 11px; line-height: 1.12;
+  text-shadow: 0 0 6px rgba(0,255,156,0.35);
 }
+.prince-face.mood-paranoia { color: #ffb020; text-shadow: 0 0 6px rgba(255,176,32,0.4); }
+.prince-face.mood-av, .prince-face.mood-dead { color: #ff4d5e; text-shadow: 0 0 6px rgba(255,77,94,0.45); }
+.prince-face.mood-ghost { color: #29d9ff; opacity: 0.75; }
+.prince-face.mood-hack { color: #00ff9c; }
+.prince-caption {
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 10px; letter-spacing: 0.4px; text-align: center;
+  color: #5b7a6d; margin: 0 0 4px; white-space: nowrap; overflow: hidden;
+}
+.prince-caption.mood-paranoia { color: #ffb020; }
+.prince-caption.mood-av, .prince-caption.mood-dead { color: #ff4d5e; }
+.prince-caption.mood-ghost { color: #29d9ff; }
+.prince-caption.mood-hack { color: #00ff9c; }
 .legend-row--hot { cursor: pointer; }
 .legend-row--hot:hover { color: #00e5ff; }
 .node-label.is-legend-pulse { animation: scannedPulse 0.5s ease-in-out 3; }
