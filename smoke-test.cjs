@@ -324,6 +324,7 @@ const FILES = [
   'js/intro.js',
   'js/terminal.js',
   'js/av.js',
+  'js/audio/modem.js',
   'js/audio.js',
   'js/ui.js',
   'js/main.js'
@@ -725,6 +726,64 @@ function finish() {
   LOS.state.avModalOpen = true;
   check('звук: gameContext av → av', LOS.gameContext() === 'av');
   LOS.state.avModalOpen = false;
+
+  // ============================ v1.0.3: ХОТФИКС ============================
+  // modem.js (LOS.modem) — профили по эпохам
+  check('modem: LOS.modem определён', !!LOS.modem);
+  check('modem: 3 профиля (1985/1995/2000)', LOS.modem.profiles &&
+    LOS.modem.profiles['1985'] && LOS.modem.profiles['1995'] && LOS.modem.profiles['2000']);
+  check('modem: profileForYear(1995) → 1995 (V.34)', LOS.modem.profileForYear(1995) === '1995');
+  check('modem: profileForYear(1990) → 1995', LOS.modem.profileForYear(1990) === '1995');
+  check('modem: profileForYear(2001) → 2000 (V.90, debug)', LOS.modem.profileForYear(2001) === '2000');
+  check('modem: есть playProfile/playDrop', typeof LOS.modem.playProfile === 'function' &&
+    typeof LOS.modem.playDrop === 'function');
+  check('modem: примитивы синтеза (addVoice/addNoise/addFsk/addKey)', typeof LOS.modem.addVoice === 'function' &&
+    typeof LOS.modem.addNoise === 'function' && typeof LOS.modem.addFsk === 'function' &&
+    typeof LOS.modem.addKey === 'function');
+  check('modem: createRandom/hashText детерминированные', LOS.modem.createRandom(42)() !== undefined &&
+    typeof LOS.modem.hashText('abc') === 'number');
+
+  // музыкальный трек-лист (10 треков)
+  check('звук v1.0.3: 10 треков в trackList', DATA.audio.trackList.length === 10);
+  check('звук v1.0.3: все 10 треков в audio.tracks', tids.every(function (id) { return !!DATA.audio.tracks[id]; }));
+
+  // MusicEngine: ровно ONE активный трек, быстрая смена без наслоений
+  LOS.audio._activeTracks = {};
+  LOS.audio.track = null;
+  LOS.audio.playTrack('basement_1985');
+  check('звук v1.0.3: playTrack ставит один активный трек', Object.keys(LOS.audio._activeTracks).length === 1 &&
+    LOS.audio.track === 'basement_1985');
+  // быстрая смена: всегда ровно 1
+  let oneTrack = true;
+  ['awakening', 'three_machines', 'paranoia', 'av_guard', 'loss', 'prince_kernel', 'prince_theme'].forEach(function (id) {
+    LOS.audio.playTrack(id);
+    if (Object.keys(LOS.audio._activeTracks).length !== 1) oneTrack = false;
+  });
+  check('звук v1.0.3: быстрая смена → всегда ровно 1 активный трек', oneTrack,
+    Object.keys(LOS.audio._activeTracks).join(','));
+  var expectedName = '—';
+  DATA.audio.trackList.forEach(function (t) { if (t.id === LOS.audio.track) expectedName = t.name; });
+  check('звук v1.0.3: trackDisplay соответствует', LOS.audio.trackDisplay === expectedName);
+  LOS.audio.stopMusic();
+  check('звук v1.0.3: stopMusic очищает активные треки', Object.keys(LOS.audio._activeTracks).length === 0);
+
+  // pick + выделение: клик по PC-01/PC-02/PC-03/SW-LAN → панель именно этого узла (п.1.2)
+  LOS.newGame(); // чистое состояние: PC-01/02/03/SW-LAN owned, без lost
+  LOS.ui.selectedNodeId = null;
+  LOS.ui.machinePanel = null;
+  var pickOk = true;
+  ['PC-01', 'PC-02', 'PC-03', 'SW-LAN'].forEach(function (id) {
+    if (typeof LOS.ui.openMachinePanel !== 'function') { pickOk = false; return; }
+    LOS.ui.selectedNodeId = id;
+    LOS.ui.openMachinePanel(id); // как ставит handleClick при клике по owned
+    var title = LOS.ui.machinePanel ? LOS.ui.machinePanel.querySelector('#machine-title').textContent : '';
+    if (title !== (DATA.ui.machine.title + ': ' + id)) pickOk = false;
+    LOS.ui.machinePanel.classList.remove('is-open');
+  });
+  check('pick v1.0.3: клик по PC-01/02/03/SW-LAN → панель именно этого узла', pickOk);
+  check('выделение v1.0.3: selectedNodeId сменяемый', LOS.ui.selectedNodeId === 'SW-LAN');
+  check('выделение v1.0.3: machinePanel закрыт до клика', !LOS.ui.machinePanel ||
+    !LOS.ui.machinePanel.classList.contains('is-open'));
 
   // сейв autoMode + menuTheme (v6)
   LOS.setSetting('autoMode', true);

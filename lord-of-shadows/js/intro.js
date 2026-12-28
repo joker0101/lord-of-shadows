@@ -180,7 +180,7 @@
       // шаг3: run worm.exe + AT-последовательность. Тот же слой, ДОБАВЛЯЕТ строки.
       LOS.intro.titleEl.hidden = true;
       LOS.intro.counterEl.hidden = true;
-      if (LOS.audio && LOS.audio.dialup) LOS.audio.dialup();
+      // трек 01 → 02: crossfade на шаге 3
       if (LOS.audio) LOS.audio.setTrack('dialup_seance');
       LOS.intro.consoleEl.textContent += '\n' + intro.runLine;
       // последовательная цепочка: каждая AT-строка после предыдущей (без параллельных таймеров)
@@ -198,12 +198,16 @@
         if (LOS.settings.anims === false) {
           LOS.intro.consoleEl.textContent += '\n' + a.text;
           if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
+          // модем-1985 синхронно с CONNECT (последняя строка последовательности)
+          if (/CONNECT/.test(a.text) && LOS.audio && LOS.audio.modem) LOS.audio.modem('1985');
           nextLine();
           return;
         }
         machine.stepTimer = global.setTimeout(function () {
           LOS.intro.consoleEl.textContent += '\n' + a.text;
           if (LOS.audio && LOS.audio.sfx && a.sound) LOS.audio.sfx(a.sound, 0.5);
+          // модем-1985 синхронно с CONNECT
+          if (/CONNECT/.test(a.text) && LOS.audio && LOS.audio.modem) LOS.audio.modem('1985');
           nextLine();
         }, a.at * 1000);
       })();
@@ -284,6 +288,8 @@
     LOS.intro.overlay.classList.remove('is-off');
     if (!LOS.intro.machine) LOS.intro.machine = new Machine();
     if (LOS.audio && LOS.audio.resume) LOS.audio.resume();
+    // шаг 1: трек 01 «Подвал 1985» (step3 → crossfade в 02 dialup_seance)
+    if (LOS.audio) LOS.audio.setTrack('basement_1985');
     if (LOS.audio && LOS.audio.startMusic) LOS.audio.startMusic();
     LOS.intro.machine.start(function () {
       // машинный колбэк: следующий шаг
