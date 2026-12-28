@@ -1311,12 +1311,9 @@
     var dx = x < -0.34 ? -1 : (x > 0.34 ? 1 : 0);
     var dy = y < -0.34 ? -1 : (y > 0.34 ? 1 : 0);
     var bl = !!blink;
-    var BROW_FLAT = [[1,0],[2,0],[3,0],[4,0],[10,0],[11,0],[12,0],[13,0]];
-    var BROW_RAISED = [[1,1],[2,0],[3,0],[11,0],[12,0],[13,1]];
-    var BROW_SAD = [[2,1],[3,0],[4,0],[10,0],[11,0],[12,1]];
-    var BROW_ONE = [[1,1],[2,0],[3,0]];
+    var BROW_ONE = [[1,1],[2,0],[3,0]]; // брови — только на удивлении (v1.1.8.5)
     var eyeL = FACE_PATTERNS.calmL, eyeR = FACE_PATTERNS.calmR;
-    var mouth = FACE_MOUTHS.smirk, brows = BROW_FLAT;
+    var mouth = FACE_MOUTHS.smirk, brows = [], eyeBase = 1;
     var wantShift = true;
     if (mood === 'dead') {
       eyeL = FACE_PATTERNS.xeye; eyeR = FACE_PATTERNS.xeye;
@@ -1335,7 +1332,6 @@
     } else if (mood === 'paranoia') {
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
       mouth = FACE_MOUTHS.frown;
-      brows = BROW_SAD;
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
     } else if (mood === 'hack') {
       mouth = FACE_MOUTHS.grin;
@@ -1343,15 +1339,15 @@
     } else if (mood === 'triumph') {
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
       mouth = FACE_MOUTHS.grin;
-      brows = BROW_RAISED;
     } else if (mood === 'curious') {
       // широко раскрытые глаза + «o»; одна бровь поднята — надменное любопытство
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
       mouth = FACE_MOUTHS.omouth;
       brows = BROW_ONE;
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
-    } else { // calm — клинья v1.1.8.2 + прямая тяжёлая бровь + ухмылка вбок: надменность
-      if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; brows = []; }
+    } else { // calm — клинья v1.1.8.2 без бровей, глаза на строку выше (v1.1.8.5) + ухмылка вбок
+      eyeBase = 0;
+      if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
     }
     var stepX = wantShift ? dx : 0;
     var stepY = wantShift ? dy : 0;
@@ -1359,11 +1355,12 @@
     for (r = 0; r < 7; r += 1) { var rowArr = []; for (c = 0; c < 15; c += 1) rowArr.push('.'); grid.push(rowArr); }
     function putPx(px, py, ch) { if (px >= 0 && px < 15 && py >= 0 && py < 7) grid[py][px] = ch; }
     brows.forEach(function (b) { putPx(b[0], b[1], '#'); });
+    var eyeY0 = eyeBase + stepY; // calm глаза у потолка: взгляд вверх срезает верх клиньев (putPx клампит)
     function drawEye(pat, ox) {
       for (var rr = 0; rr < pat.length; rr += 1) {
         for (var cc = 0; cc < pat[rr].length; cc += 1) {
           var ch = pat[rr].charAt(cc);
-          if (ch === '#' || ch === '+') putPx(ox + cc, 1 + stepY + rr, ch);
+          if (ch === '#' || ch === '+') putPx(ox + cc, eyeY0 + rr, ch);
         }
       }
     }

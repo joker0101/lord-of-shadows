@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.8.4: штамп сборки', LOS.BUILD === 'v1.1.8.4');
+    check('v1.1.8.5: штамп сборки', LOS.BUILD === 'v1.1.8.5');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2551,8 +2551,9 @@ function finish() {
       !!PHB.reactions && !!PHB.reactions.steal && !!PHB.reactions.avwin && Array.isArray(PHB.reactions.evo) && PHB.reactions.evo.length >= 5);
     const ftB = LOS.ui.princeFaceText;
     const rowB = (mood) => ftB(mood, 0, 0, 0, false).split('\n');
-    check('v1.1.8.4: calm надменный — прямая бровь в строке 0, клинья v1.1.8.2, ухмылка с приподнятым правым углом',
-      rowB('calm')[0].indexOf('████████') >= 0 && rowB('calm')[6].indexOf('████████████') >= 0 && rowB('calm')[5].indexOf('████') >= 0);
+    check('v1.1.8.5: calm без бровей — глаза подняты на строку (строка 0 — верх клиньев, второй ряд широкий), ухмылка та же',
+      rowB('calm')[0].indexOf('████') >= 0 && rowB('calm')[0].substring(16).indexOf('████') >= 0 &&
+      rowB('calm')[1].indexOf('████████') >= 0 && rowB('calm')[6].indexOf('████████████') >= 0 && rowB('calm')[5].indexOf('████') >= 0);
     check('v1.1.8.4: av — злые клинья в полную ширину сверху + дуга вниз, внизу нет сплошной полосы',
       rowB('av')[1].indexOf('██████████') >= 0 && rowB('av')[5].indexOf('██████████') >= 0 && rowB('av')[6].indexOf('████████') < 0);
     check('v1.1.8.4: hack — grin-трапеция v1.1.8.2 (верх шире низа)',
@@ -2561,7 +2562,7 @@ function finish() {
       rowB('curious')[0].indexOf('████') >= 0 && rowB('curious')[0].substring(16).indexOf('██') < 0 &&
       rowB('curious')[5].indexOf('████') >= 0 && rowB('curious')[6].indexOf('████') >= 0 && rowB('curious')[6].indexOf('████████') < 0);
     check('v1.1.8.3: triumph — поднятые брови и большой оскал; ghost/dead по-прежнему читаются',
-      rowB('triumph')[0].indexOf('██') >= 0 && rowB('triumph')[5].indexOf('██████████████') >= 0 &&
+      rowB('triumph')[1].indexOf('██████') >= 0 && rowB('triumph')[5].indexOf('██████████████') >= 0 &&
       rowB('ghost').join('').indexOf('▒▒') >= 0 && rowB('dead')[1].indexOf('██      ██') >= 0);
 
     // --- вспышки эмоций от событий ---

@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.8.4';
+  LOS.BUILD = 'v1.1.8.5';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
