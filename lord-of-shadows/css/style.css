@@ -1446,6 +1446,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .node-label.is-scanned { animation: scannedPulse 1.1s ease-in-out infinite; }
 @keyframes scannedPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
+/* v1.1.8: лицо Князя на верхней длинной консоли — едет влево/вправо за курсором */
+.prince-slot { margin: 0 auto; text-align: center; min-width: 170px; will-change: transform; }
+.prince-slot .prince-face { font-size: 15px; line-height: 1.3; margin: 0; }
+.prince-slot .prince-caption { margin: 1px 0 0; }
+
 /* v1.1.7: лицо Князя — подвешенная CRT-голова, подпись-реплика, цвета по настроениям */
 .prince-face {
   font-family: ui-monospace, "Courier New", monospace;

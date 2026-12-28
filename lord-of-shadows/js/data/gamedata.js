@@ -91,9 +91,9 @@
         { id: 'OFF-1', kind: 'pc', name: 'OFF-1 · Офис с выделенной линией', x: 420, y: -60, z: -330, owned: false, hidden: false, power: 30, defense: 3, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
         { id: 'CAFE-1', kind: 'pc', name: 'CAFE-1 · Интернет-кафе', x: -380, y: 300, z: -520, owned: false, hidden: false, power: 15, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
         { id: 'BC-1', kind: 'pc', name: 'BC-1 · Бизнес-центр', x: 380, y: 300, z: -520, owned: false, hidden: false, power: 40, defense: 3, hackReq: 3, hintFile: '/docs/passwd.txt', appearsYear: 1998 },
-        { id: 'ISP-2', kind: 'isp', name: 'ISP-2 · ADSL-провайдер', x: 0, y: 420, z: -700, owned: false, hidden: false, power: 350, defense: 6, hackReq: 4, hintFile: '/sys/av.log', appearsYear: 1999 },
+        { id: 'ISP-2', kind: 'isp', name: 'ISP-2 · «НЕВАЛАЙН» · ADSL-провайдер', x: 0, y: 420, z: -700, owned: false, hidden: false, power: 350, defense: 6, hackReq: 4, hintFile: '/sys/av.log', appearsYear: 1999 },
         { id: 'SW-LAN', kind: 'switch', name: 'SW-LAN', x: 0, y: 0, z: -40, owned: true, hidden: false, power: 50, defense: 3, hackReq: 2, hintFile: '/sys/net_map.cfg' },
-        { id: 'ISP-1', kind: 'isp', name: 'ISP-1', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hackReq: 3, hintFile: '/sys/av.log' },
+        { id: 'ISP-1', kind: 'isp', name: 'ISP-1 · «МОСТЕЛЕКОМ»', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hackReq: 3, hintFile: '/sys/av.log' },
         // Скрытое кольцо — не рисуется до захвата ISP-1
         { id: 'PC-04', kind: 'ring', name: 'PC-04', x: -300, y: 0, z: -760, owned: false, hidden: true, power: 10, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt' },
         { id: 'PC-05', kind: 'ring', name: 'PC-05', x: -150, y: 260, z: -760, owned: false, hidden: true, power: 10, defense: 2, hackReq: 3, hintFile: '/docs/passwd.txt' },
@@ -619,7 +619,7 @@
     // -------------------------------------------------------------- движок 3D
     engine: {
       // Глитч: параметры в одном месте (слои RGB-расщепления, вспышка, тряска).
-      glitch: { layers: 3, patchLayers: 2, layerMs: 620, flashMs: 250, shakeMs: 300 },
+      glitch: { layers: 3, patchLayers: 2, layerMs: 620, flashMs: 250, shakeMs: 300, textShare: 0.5, textMs: 750 },
       colors: {
         bg: '#0a0e12',
         grid: '#14202a',
@@ -629,6 +629,7 @@
         isp: '#ff5c7a',
         ring: '#b07cff',
         lost: '#ff4d5e',
+        offline: '#77808a',
         link: '#24404f',
         linkOwned: '#00ff9c',
         linkTrunk: '#2f6f8f',
@@ -695,7 +696,7 @@
       captureDone: 'Узел {node} захвачен. +{cpu} CPU/нед.',
       captureFail: 'Захват {node} прерван.',
       avVector: 'Разведданные: вектор обхода «{name}» добавлен.',
-      avSuccess: 'ISP-1 захвачен: провайдер под контролем червя.',
+      avSuccess: '{node} захвачен: провайдер под контролем червя.',
       avFail: 'Провайдер отбил атаку. Потеряна только попытка.',
       avRetreat: 'Отступление: детекция +{d}, кулдаун {cd} тиков.',
       avHit: 'AV-действие «{action}» отражено контр-мероприятием.',

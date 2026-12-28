@@ -25,6 +25,7 @@
     penalty: false,
     modal: null,
     bodyEl: null,
+    targetNodeId: 'ISP-1',
     pausedBefore: false,
     _cleanups: [],
     patch: { active: false, progress: 0, hits: 0, head: 0, last: null, startedAt: 0, endAt: 0,
@@ -60,9 +61,14 @@
   };
 
   // Атаки и ответы видны на сцене; отключение анимаций не меняет механику.
+  function targetName() {
+    var n = LOS.state.nodes[LOS.av.targetNodeId || 'ISP-1'];
+    return n ? n.name : (LOS.av.targetNodeId || 'ISP-1');
+  }
+
   function spawnAvVfx(kind) {
     var scene = LOS.ui && LOS.ui.scene;
-    var node = LOS.state.nodes['ISP-1'];
+    var node = LOS.state.nodes[LOS.av.targetNodeId || 'ISP-1'] || LOS.state.nodes['ISP-1'];
     if (!scene || !node || LOS.settings.anims === false) return;
     if (kind === 'open') {
       scene.spawnWave(node.x, node.y, node.z, 180);
@@ -99,6 +105,7 @@
         if (modal.parentNode) modal.parentNode.removeChild(modal);
       });
     }
+    LOS.av.targetNodeId = (nodeId && LOS.state.nodes[nodeId]) ? nodeId : 'ISP-1';
     LOS.av.phase = 0;
     LOS.av.chosen = [];
     LOS.av.wave = 0;
@@ -120,7 +127,8 @@
   function renderChoose() {
     var H = DATA.av.duel;
     var unlocked = LOS.state.avUnlockedExploit || LOS.state.avVectors.indexOf('exploit') >= 0;
-    var html = '<div class="av-hint">' + DATA.av.chooseHint + '</div>';
+    var html = '<div class="av-hint">Цель: ' + targetName() + '</div>';
+    html += '<div class="av-hint">' + DATA.av.chooseHint + '</div>';
     html += '<div class="av-vectors">';
     DATA.av.vectors.forEach(function (v) {
       var isLocked = v.id === 'exploit' && !unlocked;
@@ -446,11 +454,17 @@
     // Шанс выбранных векторов реально участвует в финальном броске.
     var success = Math.random() < LOS.avSuccessChance();
     if (success) {
-      LOS.avSucceed();
+      var targetId = LOS.av.targetNodeId || 'ISP-1';
+      LOS.avSucceed(targetId);
+      var ringSuffix = targetId === 'ISP-1' ? ' Кольцо раскрыто.' : '';
       LOS.av.bodyEl.innerHTML =
-        '<div class="av-result av-result--ok">✓ AV-GUARD повержен. ISP-1 захвачен. Кольцо раскрыто.</div>';
+        '<div class="av-result av-result--ok">✓ AV-GUARD повержен. ' + targetName() + ' захвачен.' + ringSuffix + '</div>';
       if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('success', 0.8);
-      global.setTimeout(function () { LOS.av.close(false); }, 1800);
+      global.setTimeout(function () {
+        LOS.av.close(false);
+        // захваченный провайдер сразу открывается панелью машины (v1.1.8)
+        if (LOS.ui && LOS.ui.openMachinePanel && LOS.state.screen === 'game') LOS.ui.openMachinePanel(targetId);
+      }, 1800);
     } else {
       LOS.avFail(0, 0);
       LOS.av.bodyEl.innerHTML =

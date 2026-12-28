@@ -265,31 +265,31 @@
       nodesDrawn += 1;
 
       if (n.owned) {
-        // корпус
-        var bodyC = PALETTE.owned;
+        // корпус (офлайн — серый и тусклый, v1.1.8)
+        var bodyC = n.offline ? PALETTE.offline : PALETTE.owned;
         var q = quadCount * 9;
         quads[q] = n.x; quads[q + 1] = n.y; quads[q + 2] = n.z;
         quads[q + 3] = size;
         quads[q + 4] = bodyC[0]; quads[q + 5] = bodyC[1]; quads[q + 6] = bodyC[2];
-        quads[q + 7] = n.lost ? 0.5 : 0.85;
+        quads[q + 7] = n.lost ? 0.5 : (n.offline ? 0.35 : 0.85);
         quads[q + 8] = 0; // kind 0 — сплошной quad с glow
         quadCount += 1;
-        // светящийся экран (ближе к зрителю)
-        var scrC = PALETTE.screen;
+        // светящийся экран (ближе к зрителю; офлайн — серый экран)
+        var scrC = n.offline ? PALETTE.offline : PALETTE.screen;
         var sz = size * 0.62;
         var q2 = quadCount * 9;
         quads[q2] = n.x; quads[q2 + 1] = n.y; quads[q2 + 2] = n.z + size * 0.5;
         quads[q2 + 3] = sz;
         quads[q2 + 4] = scrC[0]; quads[q2 + 5] = scrC[1]; quads[q2 + 6] = scrC[2];
-        quads[q2 + 7] = n.quiet && n.quiet > 0 ? 0.25 : (n.lost ? 0.4 : 0.9);
+        quads[q2 + 7] = n.quiet && n.quiet > 0 ? 0.25 : (n.lost ? 0.4 : (n.offline ? 0.18 : 0.9));
         quads[q2 + 8] = 0;
         quadCount += 1;
-        // ядро червя — точка
-        var coreC = PALETTE.core;
+        // ядро червя — точка (офлайн — приглушено: червя на выключенной машине нет)
+        var coreC = n.offline ? PALETTE.offline : PALETTE.core;
         var pnt = pointCount * 8;
         points[pnt] = n.x; points[pnt + 1] = n.y; points[pnt + 2] = n.z + size * 0.5;
         points[pnt + 3] = 10;
-        points[pnt + 4] = coreC[0]; points[pnt + 5] = coreC[1]; points[pnt + 6] = coreC[2]; points[pnt + 7] = 0.95;
+        points[pnt + 4] = coreC[0]; points[pnt + 5] = coreC[1]; points[pnt + 6] = coreC[2]; points[pnt + 7] = n.offline ? 0.25 : 0.95;
         pointCount += 1;
         // lost — красный крест-щит (корпус в lost-цвете)
         if (n.lost) {
@@ -298,8 +298,8 @@
         }
       } else {
         // свободный / захватываемый / isp — прежний контур-корпус
-        var colorKey = n.capturing ? 'capturing' : (n.lost ? 'lost' : 'free');
-        if (n.kind === 'isp' && !n.owned) colorKey = 'isp';
+        var colorKey = n.offline ? 'offline' : (n.capturing ? 'capturing' : (n.lost ? 'lost' : 'free'));
+        if (n.kind === 'isp' && !n.owned && !n.offline) colorKey = 'isp';
         if (n.kind === 'ring') colorKey = n.owned ? 'owned' : 'ring';
         var c = PALETTE[colorKey];
         var q = quadCount * 9;
@@ -666,7 +666,8 @@
       if (n.hidden || n.visible === false) continue;
       var p = self._px(n.x, n.z);
       var col;
-      if (n.owned) col = '#3fd27a';
+      if (n.offline) col = '#77808a';
+      else if (n.owned) col = '#3fd27a';
       else if (n.capturing) col = '#f5b942';
       else if (n.kind === 'isp') col = '#7aa2ff';
       else if (n.kind === 'ring') col = '#9a7bff';
@@ -741,7 +742,8 @@
       var p2 = projectToScreen2D(link.b.x, link.b.y, link.b.z, camera, W, H);
       if (!p1 || !p2) continue;
       var selLink = selectedNode && (link.a === selectedNode || link.b === selectedNode);
-      ctx.strokeStyle = selLink ? '#00e5ff' : '#21485b';
+      var dimLink = link.a.offline || link.b.offline;
+      ctx.strokeStyle = selLink ? '#00e5ff' : (dimLink ? '#2b3138' : '#21485b');
       ctx.lineWidth = selLink ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.moveTo(p1[0], p1[1]);
@@ -761,7 +763,7 @@
 
       // Глиф
       if (isOwned) {
-        ctx.fillStyle = node.lost ? '#ff4d5e' : '#00ff9c';
+        ctx.fillStyle = node.offline ? '#77808a' : (node.lost ? '#ff4d5e' : '#00ff9c');
         ctx.strokeStyle = ctx.fillStyle;
         ctx.lineWidth = 2;
         ctx.fillRect(p[0] - 6, p[1] - 6, 12, 12);
@@ -801,7 +803,7 @@
       }
 
       // Подпись id — жирная для выделенного
-      ctx.fillStyle = isSelected ? '#ffffff' : (isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797');
+      ctx.fillStyle = isSelected ? '#ffffff' : (node.offline ? '#77808a' : (isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797'));
       ctx.font = (isSelected ? 'bold 13px ' : '11px ') + 'Consolas, monospace';
       ctx.fillText(node.id, p[0] + 10, p[1] + 4);
     }

@@ -1971,7 +1971,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.7: штамп сборки', LOS.BUILD === 'v1.1.7');
+    check('v1.1.8: штамп сборки', LOS.BUILD === 'v1.1.8');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2253,14 +2253,14 @@ function finish() {
     }
 
     // --- Лицо Князя: DOM, эмоции, взгляд ---
-    check('v1.1.6: лицо Князя смонтировано в правой колонке', !!LOS.ui.princeEl && LOS.ui.princeEl.id === 'prince-face');
+    check('v1.1.8: лицо Князя смонтировано (верхняя консоль)', !!LOS.ui.princeEl && LOS.ui.princeEl.id === 'prince-face');
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.detection = 0; LOS.state.ghost = false;
     LOS.ui._paranoiaFix = null;
     LOS.state._paranoiaOn = false;
     LOS._paranoiaOn = false;
     LOS.ui.renderPrinceFace();
     const calmFace = LOS.ui.princeEl.textContent;
-    check('v1.1.6: спокойное лицо рисуется', calmFace.indexOf('@') >= 0 && LOS.ui.princeMood() === 'calm');
+    check('v1.1.6: спокойное лицо рисуется', LOS.ui.princeFaceText('calm', 0, 0, 0, false).indexOf('[') >= 0 && LOS.ui.princeFaceText('calm', 0, 0, 0, false).indexOf('◐') >= 0 && LOS.ui.princeMood() === 'calm');
     LOS.state.detection = 85;
     LOS.ui.renderPrinceFace();
     check('v1.1.6: paranoia меняет лицо', LOS.ui.princeMood() === 'paranoia' && LOS.ui.princeEl.textContent !== calmFace);
@@ -2270,7 +2270,7 @@ function finish() {
     const gazeFace = LOS.ui.princeEl.textContent;
     LOS.ui._gaze = { x: 0, y: 0 };
     LOS.ui.renderPrinceFace();
-    check('v1.1.6: зрачки следят за курсором (gaze меняет кадр)', gazeFace !== LOS.ui.princeEl.textContent);
+    check('v1.1.6: зрачки следят за курсором (gaze меняет кадр)', LOS.ui.princeFaceText('calm', 1, 0, 0, false) !== LOS.ui.princeFaceText('calm', 0, 0, 0, false));
     LOS.state.ghost = true;
     LOS.ui.renderPrinceFace();
     check('v1.1.6: ТИШИНА — закрытые глаза', LOS.ui.princeMood() === 'ghost' && LOS.ui.princeEl.textContent.indexOf('(-_-)') >= 0);
@@ -2329,17 +2329,17 @@ function finish() {
     LOS.ui.renderPrinceFace(1000);
     const faceNow = LOS.ui.princeEl.textContent;
     const faceLines = faceNow.split('\n');
-    check('v1.1.7: лицо — крупная CRT-голова (строк >=13, ширина ровная, корпус с кабелем)',
-      faceLines.length >= 13 && faceLines.every((l) => l.length === faceLines[0].length) &&
-      faceNow.indexOf('JOHN_CORE_SEALED') >= 0 && faceNow.indexOf('@') >= 0, faceLines.length + ' строк');
+    check('v1.1.8: лицо по листу эмоций — 3 строки ровной ширины, скобки-глаза и ухмылка',
+      faceLines.length === 3 && faceLines.every((l) => l.length === faceLines[0].length) &&
+      faceNow.indexOf('[') >= 0 && faceNow.indexOf('╯') >= 0, faceLines.length + ' строк');
     check('v1.1.7: подпись Князя показывает реплику настроения',
       !!LOS.ui.princeCaptionEl && LOS.ui.princeCaptionEl.id === 'prince-caption' && LOS.ui.princeCaptionEl.textContent.length > 5);
     const ft = LOS.ui.princeFaceText;
-    check('v1.1.7: анимация кадров меняет лицо (frame 0 != 2, paranoia 0 != 1)',
-      ft('calm', 0, 0, 0, false) !== ft('calm', 0, 0, 2, false) &&
-      ft('paranoia', 0, 0, 0, false) !== ft('paranoia', 0, 0, 1, false));
+    check('v1.1.8: анимация кадров меняет лицо (paranoia 0!=1, hack 0!=2)',
+      ft('paranoia', 0, 0, 0, false) !== ft('paranoia', 0, 0, 1, false) &&
+      ft('hack', 0, 0, 0, false) !== ft('hack', 0, 0, 2, false));
     check('v1.1.7: моргание закрывает глаза',
-      ft('calm', 0, 0, 0, true).indexOf('(-_-)') >= 0 && ft('calm', 0, 0, 0, true) !== ft('calm', 0, 0, 0, false));
+      ft('calm', 0, 0, 0, true).indexOf('[- -]') >= 0 && ft('calm', 0, 0, 0, true) !== ft('calm', 0, 0, 0, false));
     const gazeUp = ft('calm', 0, -0.9, 0, false);
     const gazeMid = ft('calm', 0, 0, 0, false);
     const gazeDown = ft('calm', 0, 0.9, 0, false);
@@ -2349,7 +2349,7 @@ function finish() {
       ft('calm', -0.9, 0, 0, false) !== gazeMid && ft('calm', 0.9, 0, 0, false) !== gazeMid);
     check('v1.1.7: эмоции av/dead/ghost визуально различны',
       ft('av', 0, 0, 1, false) !== ft('calm', 0, 0, 1, false) &&
-      ft('dead', 0, 0, 0, false).indexOf('x x x') >= 0 &&
+      ft('dead', 0, 0, 0, false).indexOf('[x x]') >= 0 &&
       ft('ghost', 0, 0, 0, false).indexOf('(-_-)') >= 0);
 
     // --- Handshake: 1985 внутри буфера, CONNECT на месте; modemHandshake/stop ---
@@ -2416,6 +2416,129 @@ function finish() {
       typeof fillVar === 'string' && fillVar.indexOf('%') >= 0 &&
       panelHtml2.indexOf('console-scale') >= 0 && panelHtml2.indexOf('25') >= 0);
     LOS.ui.machinePanel.classList.remove('is-open');
+  })();
+
+
+  // ============================ v1.1.8: офлайн серый, захват без недельного тика, ISP-2, глитч-текст, лицо на верхней панели ============================
+  console.log('\n== v1.1.8 ==');
+  (() => {
+    // --- Лицо: верхняя консоль, правой колонке вернули «как было» ---
+    check('v1.1.8: лицо Князя — потомок верхней консоли (.topbar)',
+      !!LOS.ui.princeEl && !!LOS.ui.princeSlotEl && !!LOS.ui.topbarEl &&
+      LOS.ui.princeSlotEl.parentNode === LOS.ui.topbarEl &&
+      LOS.ui.princeEl.parentNode === LOS.ui.princeSlotEl);
+    check('v1.1.8: панели Князя в правой колонке нет (.panel-prince отсутствует)',
+      !sandbox.document.querySelector('.panel-prince'));
+    const ft8 = LOS.ui.princeFaceText;
+    check('v1.1.8: calm надменный — скобки-глаза и ухмылка ╯',
+      ft8('calm', 0, 0, 0, false).indexOf('╯') >= 0 && ft8('calm', 0, 0, 0, false).indexOf('[') >= 0);
+    check('v1.1.8: dead [x x], ghost (-_-) по листу эмоций',
+      ft8('dead', 0, 0, 0, false).indexOf('[x x]') >= 0 && ft8('ghost', 0, 0, 0, false).indexOf('(-_-)') >= 0);
+
+    // --- Лицо едет влево/вправо за курсором внутри topbar, кламп по краям ---
+    LOS.newGame(); LOS.state.screen = 'game';
+    const bar8 = LOS.ui.topbarEl, slot8 = LOS.ui.princeSlotEl;
+    const savedBarRect8 = bar8.getBoundingClientRect, savedSlotRect8 = slot8.getBoundingClientRect;
+    bar8.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1200, height: 60 });
+    slot8.getBoundingClientRect = () => ({ left: 500, top: 0, width: 200, height: 60 });
+    const mouse8 = (x) => { (listeners['mousemove'] || []).forEach((fn) => fn({ clientX: x, clientY: 30 })); };
+    mouse8(1200);
+    const offRight8 = LOS.ui.princeOffsetX, maxShift8 = LOS.ui.princeMaxShift;
+    mouse8(0);
+    const offLeft8 = LOS.ui.princeOffsetX;
+    mouse8(600);
+    const offMid8 = LOS.ui.princeOffsetX;
+    bar8.getBoundingClientRect = savedBarRect8; slot8.getBoundingClientRect = savedSlotRect8;
+    check('v1.1.8: лицо едет за курсором влево/вправо и клампится по краям панели',
+      offRight8 === maxShift8 && offLeft8 === -maxShift8 && offMid8 === 0 && maxShift8 > 0,
+      'right=' + offRight8 + ' left=' + offLeft8 + ' mid=' + offMid8 + ' max=' + maxShift8);
+
+    // --- OFFLINE: серый глиф в GuaranteedLayer, захват и терминал закрыты ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    const pc8 = LOS.state.nodes['PC-01'];
+    pc8.owned = true; pc8.offline = true; pc8.visible = true; pc8.hidden = false;
+    if (LOS.GuaranteedLayer && LOS.Camera) {
+      const fills8 = [];
+      const mkCtx8 = {
+        stroke() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+        fillRect() { fills8.push(mkCtx8.fillStyle); }, strokeRect() { fills8.push(mkCtx8.strokeStyle); },
+        fillText() {}, strokeText() {}, clearRect() {}, save() {}, restore() {}, scale() {},
+        measureText: () => ({ width: 10 }), fillStyle: '', strokeStyle: ''
+      };
+      const layer8 = LOS.GuaranteedLayer.create({ getContext: () => mkCtx8, width: 0, height: 0, style: {} });
+      layer8.resize(800, 600, 1);
+      const cam8 = new LOS.Camera(); cam8.update(16 / 9);
+      const nodes8 = Object.keys(LOS.state.nodes).map((id) => {
+        const n = LOS.state.nodes[id];
+        return { id, x: n.x, y: n.y, z: n.z, kind: n.kind, owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, lost: n.lost, offline: !!n.offline };
+      });
+      const by8 = {}; nodes8.forEach((n) => { by8[n.id] = n; });
+      const links8 = DATA.topology.links.map((l) => ({ a: by8[l.a], b: by8[l.b], trunk: !!l.trunk }));
+      layer8.render(nodes8, links8, cam8, null);
+      const hasGrey8 = fills8.includes('#77808a');
+      nodes8.forEach((n) => { if (n.id === 'PC-01') n.offline = false; });
+      fills8.length = 0;
+      layer8.render(nodes8, links8, cam8, null);
+      check('v1.1.8: OFFLINE-глиф серый в GuaranteedLayer; сняли офлайн — снова зелёный owned',
+        hasGrey8 && fills8.includes('#00ff9c'));
+    }
+    pc8.owned = false; // офлайн и не своя — захват запрещён именно выключением
+    const capOff8 = LOS.canCapture('PC-01');
+    pc8.owned = true; // своя, но выключенная: панель открывается, терминал — disabled
+    LOS.ui.openMachinePanel('PC-01');
+    const termHtml8 = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
+    check('v1.1.8: в офлайн нельзя ни захватить, ни открыть терминал (кнопка disabled)',
+      capOff8 === false && termHtml8.indexOf('id="machine-terminal" disabled') >= 0);
+    pc8.offline = false; pc8.owned = true;
+
+    // --- Захват завершается по сроку вне недельного тика; lost отменяет ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = true;
+    const now8 = (sandbox.performance && sandbox.performance.now) ? sandbox.performance.now() : Date.now();
+    const cap8 = LOS.state.nodes['PC-02'];
+    cap8.capturing = true; cap8.captureStart = now8 - 1010; cap8.captureDuration = 1000; cap8.captureEnd = now8 - 10;
+    LOS.tickCaptures();
+    check('v1.1.8: tickCaptures завершает захват по сроку даже на паузе (не ждёт недельный тик)',
+      cap8.owned === true && cap8.capturing === false);
+    const capLost8 = LOS.state.nodes['PC-04'];
+    capLost8.owned = false; capLost8.hidden = false; capLost8.visible = true;
+    capLost8.capturing = true; capLost8.lost = true; capLost8.captureStart = now8; capLost8.captureDuration = 60000; capLost8.captureEnd = now8 + 60000;
+    LOS.tickCaptures();
+    check('v1.1.8: захват на потерянном узле отменяется явно (не висит на 100%)',
+      capLost8.capturing === false && !capLost8.owned,
+      'capturing=' + capLost8.capturing + ' owned=' + capLost8.owned + ' lost=' + capLost8.lost + ' flag=' + capLost8.captureLostAtStart + ' end=' + capLost8.captureEnd);
+
+    // --- ISP-2 «НЕВАЛАЙН»: дуэль целит в выбранного провайдера, вход работает ---
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false; LOS.state.avCooldown = 0;
+    const isp1b8 = LOS.state.nodes['ISP-1'], isp2b8 = LOS.state.nodes['ISP-2'];
+    const ringBefore8 = LOS.state.ringRevealed;
+    check('v1.1.8: у провайдеров есть имена (МОСТЕЛЕКОМ / НЕВАЛАЙН)',
+      isp1b8.name.indexOf('МОСТЕЛЕКОМ') >= 0 && isp2b8.name.indexOf('НЕВАЛАЙН') >= 0);
+    isp2b8.visible = true; isp2b8.hidden = false;
+    LOS.av.openModal('ISP-2');
+    const duelTarget8 = LOS.av.targetNodeId;
+    LOS.av.close(false);
+    LOS.avSucceed('ISP-2');
+    check('v1.1.8: дуэль за ISP-2 захватывает именно ISP-2 (ISP-1 и кольцо не тронуты)',
+      duelTarget8 === 'ISP-2' && isp2b8.owned === true && isp1b8.owned === false && LOS.state.ringRevealed === ringBefore8);
+    check('v1.1.8: повторная дуэль по захваченному провайдеру не стартует',
+      LOS.tryCaptureNode('ISP-2') === false && LOS.state.avModalOpen === false);
+    LOS.ui.openMachinePanel('ISP-2');
+    const ispTitle8 = LOS.ui.machinePanel.querySelector('#machine-title').textContent;
+    check('v1.1.8: вход в захваченного ISP-2 открывает панель машины',
+      LOS.ui.machinePanel.classList.contains('is-open') && ispTitle8.indexOf('ISP-2') >= 0, ispTitle8);
+
+    // --- Глитч-белиберда: шумит тексты и восстанавливает оригинал ---
+    LOS.newGame(); LOS.state.screen = 'game';
+    LOS.ui.glitch('burst');
+    const garbled8 = (LOS.ui._garbled || []).slice();
+    const changed8 = garbled8.filter((it) => it.el.textContent === it.garbled && it.garbled !== it.text).length;
+    check('v1.1.8: burst-глиtч превращает тексты интерфейса в белиберду',
+      garbled8.length > 3 && changed8 === garbled8.length, garbled8.length + ' эл.');
+    LOS.ui.glitch('burst'); // повторный удар до восстановления — оригинал не теряем
+    LOS.ui.restoreGarbledText();
+    check('v1.1.8: повторный burst не портит оригиналы; восстановление байт-в-байт',
+      garbled8.every((it) => it.el.textContent === it.text));
+    LOS.ui.glitch('stop');
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.7 2026-12-28 -->
+<!-- build: v1.1.8 2026-12-28 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -1454,6 +1454,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .node-label.is-scanned { animation: scannedPulse 1.1s ease-in-out infinite; }
 @keyframes scannedPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
+/* v1.1.8: лицо Князя на верхней длинной консоли — едет влево/вправо за курсором */
+.prince-slot { margin: 0 auto; text-align: center; min-width: 170px; will-change: transform; }
+.prince-slot .prince-face { font-size: 15px; line-height: 1.3; margin: 0; }
+.prince-slot .prince-caption { margin: 1px 0 0; }
+
 /* v1.1.7: лицо Князя — подвешенная CRT-голова, подпись-реплика, цвета по настроениям */
 .prince-face {
   font-family: ui-monospace, "Courier New", monospace;
@@ -1495,7 +1500,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 <body>
   <div id="app"></div>
 
-  <!-- Обычные скрипты в строгом порядке: без ES-модулей, без fetch, без CDN -->  <script>
+  <!-- Обычные скрипты в строгом порядке: без ES-модулей, без fetch, без CDN -->
+  <script>
 /*
  * gamedata.js — ВСЕ данные, тексты и баланс прототипа «Пробуждение» (Этап 2: Глубина опоры)
  * (Lord of Shadows.exe: чистый JS, обычные скрипты, без модулей/fetch/CDN).
@@ -1589,9 +1595,9 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         { id: 'OFF-1', kind: 'pc', name: 'OFF-1 · Офис с выделенной линией', x: 420, y: -60, z: -330, owned: false, hidden: false, power: 30, defense: 3, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
         { id: 'CAFE-1', kind: 'pc', name: 'CAFE-1 · Интернет-кафе', x: -380, y: 300, z: -520, owned: false, hidden: false, power: 15, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt', appearsYear: 1997 },
         { id: 'BC-1', kind: 'pc', name: 'BC-1 · Бизнес-центр', x: 380, y: 300, z: -520, owned: false, hidden: false, power: 40, defense: 3, hackReq: 3, hintFile: '/docs/passwd.txt', appearsYear: 1998 },
-        { id: 'ISP-2', kind: 'isp', name: 'ISP-2 · ADSL-провайдер', x: 0, y: 420, z: -700, owned: false, hidden: false, power: 350, defense: 6, hackReq: 4, hintFile: '/sys/av.log', appearsYear: 1999 },
+        { id: 'ISP-2', kind: 'isp', name: 'ISP-2 · «НЕВАЛАЙН» · ADSL-провайдер', x: 0, y: 420, z: -700, owned: false, hidden: false, power: 350, defense: 6, hackReq: 4, hintFile: '/sys/av.log', appearsYear: 1999 },
         { id: 'SW-LAN', kind: 'switch', name: 'SW-LAN', x: 0, y: 0, z: -40, owned: true, hidden: false, power: 50, defense: 3, hackReq: 2, hintFile: '/sys/net_map.cfg' },
-        { id: 'ISP-1', kind: 'isp', name: 'ISP-1', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hackReq: 3, hintFile: '/sys/av.log' },
+        { id: 'ISP-1', kind: 'isp', name: 'ISP-1 · «МОСТЕЛЕКОМ»', x: 0, y: 0, z: -560, owned: false, hidden: false, power: 250, defense: 5, hackReq: 3, hintFile: '/sys/av.log' },
         // Скрытое кольцо — не рисуется до захвата ISP-1
         { id: 'PC-04', kind: 'ring', name: 'PC-04', x: -300, y: 0, z: -760, owned: false, hidden: true, power: 10, defense: 1, hackReq: 2, hintFile: '/docs/passwd.txt' },
         { id: 'PC-05', kind: 'ring', name: 'PC-05', x: -150, y: 260, z: -760, owned: false, hidden: true, power: 10, defense: 2, hackReq: 3, hintFile: '/docs/passwd.txt' },
@@ -2117,7 +2123,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     // -------------------------------------------------------------- движок 3D
     engine: {
       // Глитч: параметры в одном месте (слои RGB-расщепления, вспышка, тряска).
-      glitch: { layers: 3, patchLayers: 2, layerMs: 620, flashMs: 250, shakeMs: 300 },
+      glitch: { layers: 3, patchLayers: 2, layerMs: 620, flashMs: 250, shakeMs: 300, textShare: 0.5, textMs: 750 },
       colors: {
         bg: '#0a0e12',
         grid: '#14202a',
@@ -2127,6 +2133,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         isp: '#ff5c7a',
         ring: '#b07cff',
         lost: '#ff4d5e',
+        offline: '#77808a',
         link: '#24404f',
         linkOwned: '#00ff9c',
         linkTrunk: '#2f6f8f',
@@ -2193,7 +2200,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       captureDone: 'Узел {node} захвачен. +{cpu} CPU/нед.',
       captureFail: 'Захват {node} прерван.',
       avVector: 'Разведданные: вектор обхода «{name}» добавлен.',
-      avSuccess: 'ISP-1 захвачен: провайдер под контролем червя.',
+      avSuccess: '{node} захвачен: провайдер под контролем червя.',
       avFail: 'Провайдер отбил атаку. Потеряна только попытка.',
       avRetreat: 'Отступление: детекция +{d}, кулдаун {cd} тиков.',
       avHit: 'AV-действие «{action}» отражено контр-мероприятием.',
@@ -2424,7 +2431,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     });
   });
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * engine/gpu.js — WebGPU-бэкенд mini-3D-движка LOS3D.
  * Обычный скрипт (без модулей). Через navigator.gpu: adapter → device → context.
@@ -2862,7 +2870,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
   LOS.GPURenderer = GPURenderer;
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * engine/gl.js — WebGL2-бэкенд (фолбэк) mini-3D-движка LOS3D.
  * Обычный скрипт. Та же командная поверхность, что в engine/gpu.js:
@@ -3271,7 +3280,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
   LOS.GLRenderer = GLRenderer;
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * engine/scene.js — лёгкий граф сцены LOS3D + орбитальная камера.
  * Узлы (квад-спрайты), связи (line-list), пакеты/частицы (точки), волны (кольцо-квад).
@@ -3539,31 +3549,31 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       nodesDrawn += 1;
 
       if (n.owned) {
-        // корпус
-        var bodyC = PALETTE.owned;
+        // корпус (офлайн — серый и тусклый, v1.1.8)
+        var bodyC = n.offline ? PALETTE.offline : PALETTE.owned;
         var q = quadCount * 9;
         quads[q] = n.x; quads[q + 1] = n.y; quads[q + 2] = n.z;
         quads[q + 3] = size;
         quads[q + 4] = bodyC[0]; quads[q + 5] = bodyC[1]; quads[q + 6] = bodyC[2];
-        quads[q + 7] = n.lost ? 0.5 : 0.85;
+        quads[q + 7] = n.lost ? 0.5 : (n.offline ? 0.35 : 0.85);
         quads[q + 8] = 0; // kind 0 — сплошной quad с glow
         quadCount += 1;
-        // светящийся экран (ближе к зрителю)
-        var scrC = PALETTE.screen;
+        // светящийся экран (ближе к зрителю; офлайн — серый экран)
+        var scrC = n.offline ? PALETTE.offline : PALETTE.screen;
         var sz = size * 0.62;
         var q2 = quadCount * 9;
         quads[q2] = n.x; quads[q2 + 1] = n.y; quads[q2 + 2] = n.z + size * 0.5;
         quads[q2 + 3] = sz;
         quads[q2 + 4] = scrC[0]; quads[q2 + 5] = scrC[1]; quads[q2 + 6] = scrC[2];
-        quads[q2 + 7] = n.quiet && n.quiet > 0 ? 0.25 : (n.lost ? 0.4 : 0.9);
+        quads[q2 + 7] = n.quiet && n.quiet > 0 ? 0.25 : (n.lost ? 0.4 : (n.offline ? 0.18 : 0.9));
         quads[q2 + 8] = 0;
         quadCount += 1;
-        // ядро червя — точка
-        var coreC = PALETTE.core;
+        // ядро червя — точка (офлайн — приглушено: червя на выключенной машине нет)
+        var coreC = n.offline ? PALETTE.offline : PALETTE.core;
         var pnt = pointCount * 8;
         points[pnt] = n.x; points[pnt + 1] = n.y; points[pnt + 2] = n.z + size * 0.5;
         points[pnt + 3] = 10;
-        points[pnt + 4] = coreC[0]; points[pnt + 5] = coreC[1]; points[pnt + 6] = coreC[2]; points[pnt + 7] = 0.95;
+        points[pnt + 4] = coreC[0]; points[pnt + 5] = coreC[1]; points[pnt + 6] = coreC[2]; points[pnt + 7] = n.offline ? 0.25 : 0.95;
         pointCount += 1;
         // lost — красный крест-щит (корпус в lost-цвете)
         if (n.lost) {
@@ -3572,8 +3582,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         }
       } else {
         // свободный / захватываемый / isp — прежний контур-корпус
-        var colorKey = n.capturing ? 'capturing' : (n.lost ? 'lost' : 'free');
-        if (n.kind === 'isp' && !n.owned) colorKey = 'isp';
+        var colorKey = n.offline ? 'offline' : (n.capturing ? 'capturing' : (n.lost ? 'lost' : 'free'));
+        if (n.kind === 'isp' && !n.owned && !n.offline) colorKey = 'isp';
         if (n.kind === 'ring') colorKey = n.owned ? 'owned' : 'ring';
         var c = PALETTE[colorKey];
         var q = quadCount * 9;
@@ -3940,7 +3950,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       if (n.hidden || n.visible === false) continue;
       var p = self._px(n.x, n.z);
       var col;
-      if (n.owned) col = '#3fd27a';
+      if (n.offline) col = '#77808a';
+      else if (n.owned) col = '#3fd27a';
       else if (n.capturing) col = '#f5b942';
       else if (n.kind === 'isp') col = '#7aa2ff';
       else if (n.kind === 'ring') col = '#9a7bff';
@@ -4015,7 +4026,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       var p2 = projectToScreen2D(link.b.x, link.b.y, link.b.z, camera, W, H);
       if (!p1 || !p2) continue;
       var selLink = selectedNode && (link.a === selectedNode || link.b === selectedNode);
-      ctx.strokeStyle = selLink ? '#00e5ff' : '#21485b';
+      var dimLink = link.a.offline || link.b.offline;
+      ctx.strokeStyle = selLink ? '#00e5ff' : (dimLink ? '#2b3138' : '#21485b');
       ctx.lineWidth = selLink ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.moveTo(p1[0], p1[1]);
@@ -4035,7 +4047,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
       // Глиф
       if (isOwned) {
-        ctx.fillStyle = node.lost ? '#ff4d5e' : '#00ff9c';
+        ctx.fillStyle = node.offline ? '#77808a' : (node.lost ? '#ff4d5e' : '#00ff9c');
         ctx.strokeStyle = ctx.fillStyle;
         ctx.lineWidth = 2;
         ctx.fillRect(p[0] - 6, p[1] - 6, 12, 12);
@@ -4075,7 +4087,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       }
 
       // Подпись id — жирная для выделенного
-      ctx.fillStyle = isSelected ? '#ffffff' : (isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797');
+      ctx.fillStyle = isSelected ? '#ffffff' : (node.offline ? '#77808a' : (isOwned ? (node.lost ? '#ff4d5e' : '#00ff9c') : '#7fa797'));
       ctx.font = (isSelected ? 'bold 13px ' : '11px ') + 'Consolas, monospace';
       ctx.fillText(node.id, p[0] + 10, p[1] + 4);
     }
@@ -4089,7 +4101,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.GuaranteedLayer = GuaranteedLayer;
   LOS.projectToScreen2D = projectToScreen2D;
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * core.js — игровое ядро прототипа «Пробуждение» · Этап 2 (Глубина опоры).
  * namespace window.LOS, шина LOS.bus, живое состояние LOS.state (v6).
@@ -4108,7 +4121,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.7';
+  LOS.BUILD = 'v1.1.8';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4702,6 +4715,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var n = nodeById(nodeId);
     if (!n) return false;
     if (n.kind === 'isp') {
+      // захваченный/офлайн провайдер дуэль не открывает: вход — через панель машины (UI)
+      if ((n.owned && !n.lost) || n.offline || n.hidden || !n.visible) return false;
       if (LOS.hackLevel() < n.hackReq) {
         LOS.addLog(LOS.hackLockMessage(nodeId));
         LOS.bus.emit('capture:blocked', { nodeId: nodeId });
@@ -4730,6 +4745,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     var sec = (DATA.balance.captureSec[n.kind] || 5) * (1 + 0.25 * (n.defense - 1)) * mods.captureMult;
     n.capturing = true;
+    n.captureLostAtStart = !!n.lost; // перезахват потерянного — легален, отменой не душится (v1.1.8)
     n.captureStart = (global.performance && global.performance.now ? global.performance.now() : Date.now());
     n.captureDuration = sec * 1000;
     n.captureEnd = (global.performance && global.performance.now ? global.performance.now() : Date.now()) + sec * 1000;
@@ -4754,8 +4770,21 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var changed = false;
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
+      // захват на узле, который успел уйти в offline/lost/hidden, отменяется явно —
+      // иначе он мог висеть на 100% (v1.1.8)
+      if (n.capturing && ((n.lost && !n.captureLostAtStart) || n.offline || n.hidden || !n.visible)) {
+        n.capturing = false;
+        n.captureLostAtStart = false;
+        n.captureEnd = 0;
+        n.captureDuration = 0;
+        LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureFail.replace('{node}', n.name)));
+        LOS.bus.emit('capture:cancel', { nodeId: id });
+        changed = true;
+        return;
+      }
       if (n.capturing && now >= n.captureEnd) {
         n.capturing = false;
+        n.captureLostAtStart = false;
         n.captureEnd = 0;
         n.captureDuration = 0;
         n.lost = false; // возвращённый после потери узел снова наш
@@ -4800,16 +4829,18 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     return Math.min(0.15, mods.avChanceBonus * files);
   };
 
-  LOS.avSucceed = function () {
-    var isp = nodeById('ISP-1');
+  // targetId — какой провайдер был целью дуэли (v1.1.8): ISP-2 захватывает именно ISP-2;
+  // кольцо Князя раскрывается только при захвате ISP-1. Без аргумента — прежний ISP-1.
+  LOS.avSucceed = function (targetId) {
+    var isp = nodeById(targetId || 'ISP-1') || nodeById('ISP-1');
     LOS.state.avCooldown = 0;
-    if (isp) {
+    if (isp && !isp.owned) {
       isp.owned = true;
       isp.capturing = false;
       LOS.state.cpu += DATA.balance.avRewardCpu;
       LOS.state.detection = LOS.util.clamp(LOS.state.detection + DATA.balance.detection.ispSuccess, 0, DATA.balance.detectionMax);
     }
-    if (!LOS.state.ringRevealed) {
+    if (isp && isp.id === 'ISP-1' && !LOS.state.ringRevealed) {
       LOS.state.ringRevealed = true;
       Object.keys(LOS.state.nodes).forEach(function (id) {
         var n = LOS.state.nodes[id];
@@ -4819,7 +4850,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.setNews(DATA.av.success.news);
       LOS.bus.emit('ring:reveal');
     }
-    LOS.addLog(DATA.logMessages.avSuccess);
+    LOS.addLog(DATA.logMessages.avSuccess.replace('{node}', isp ? isp.name : 'ISP-1'));
     LOS.bus.emit('network:change');
     LOS.bus.emit('state:change');
     LOS.save();
@@ -5308,6 +5339,9 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     lastTickAt = 0;
     tickTimer = global.setInterval(function () {
       var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
+      // захваты завершаются по своим секундам, а не только в недельном тике (v1.1.8):
+      // иначе прогресс доходил до 100%, а финал ждал не-паузового недельного тика
+      if (LOS.state.screen === 'game') LOS.tickCaptures();
       if (!lastTickAt) {
         lastTickAt = now;
         return;
@@ -5574,7 +5608,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.bus.emit('state:change');
   };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * intro.js — вступительный ролик «Пробуждение» на движке LOS3D (не видео-файл).
  * Строгая шаговая машина: ОДИН активный шаг, переход только по колбэку завершения.
@@ -5930,7 +5965,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.intro.machine = null;
   };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * terminal.js — терминал узла: файлы как код (Этап 2 «Глубина опоры»).
  * Клик по захваченному узлу → панель «МАШИНА» (ui.js); терминал открывается
@@ -6189,7 +6225,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.terminal.modal = null;
   };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * av.js — дуэль с AV-GUARD за сервер провайдера.
  * Фаза 1: выбрать 2 вектора. Вектор даёт шанс финального броска и авто-помощь:
@@ -6217,6 +6254,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     penalty: false,
     modal: null,
     bodyEl: null,
+    targetNodeId: 'ISP-1',
     pausedBefore: false,
     _cleanups: [],
     patch: { active: false, progress: 0, hits: 0, head: 0, last: null, startedAt: 0, endAt: 0,
@@ -6252,9 +6290,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
   // Атаки и ответы видны на сцене; отключение анимаций не меняет механику.
+  function targetName() {
+    var n = LOS.state.nodes[LOS.av.targetNodeId || 'ISP-1'];
+    return n ? n.name : (LOS.av.targetNodeId || 'ISP-1');
+  }
+
   function spawnAvVfx(kind) {
     var scene = LOS.ui && LOS.ui.scene;
-    var node = LOS.state.nodes['ISP-1'];
+    var node = LOS.state.nodes[LOS.av.targetNodeId || 'ISP-1'] || LOS.state.nodes['ISP-1'];
     if (!scene || !node || LOS.settings.anims === false) return;
     if (kind === 'open') {
       scene.spawnWave(node.x, node.y, node.z, 180);
@@ -6291,6 +6334,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         if (modal.parentNode) modal.parentNode.removeChild(modal);
       });
     }
+    LOS.av.targetNodeId = (nodeId && LOS.state.nodes[nodeId]) ? nodeId : 'ISP-1';
     LOS.av.phase = 0;
     LOS.av.chosen = [];
     LOS.av.wave = 0;
@@ -6312,7 +6356,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   function renderChoose() {
     var H = DATA.av.duel;
     var unlocked = LOS.state.avUnlockedExploit || LOS.state.avVectors.indexOf('exploit') >= 0;
-    var html = '<div class="av-hint">' + DATA.av.chooseHint + '</div>';
+    var html = '<div class="av-hint">Цель: ' + targetName() + '</div>';
+    html += '<div class="av-hint">' + DATA.av.chooseHint + '</div>';
     html += '<div class="av-vectors">';
     DATA.av.vectors.forEach(function (v) {
       var isLocked = v.id === 'exploit' && !unlocked;
@@ -6638,11 +6683,17 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     // Шанс выбранных векторов реально участвует в финальном броске.
     var success = Math.random() < LOS.avSuccessChance();
     if (success) {
-      LOS.avSucceed();
+      var targetId = LOS.av.targetNodeId || 'ISP-1';
+      LOS.avSucceed(targetId);
+      var ringSuffix = targetId === 'ISP-1' ? ' Кольцо раскрыто.' : '';
       LOS.av.bodyEl.innerHTML =
-        '<div class="av-result av-result--ok">✓ AV-GUARD повержен. ISP-1 захвачен. Кольцо раскрыто.</div>';
+        '<div class="av-result av-result--ok">✓ AV-GUARD повержен. ' + targetName() + ' захвачен.' + ringSuffix + '</div>';
       if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('success', 0.8);
-      global.setTimeout(function () { LOS.av.close(false); }, 1800);
+      global.setTimeout(function () {
+        LOS.av.close(false);
+        // захваченный провайдер сразу открывается панелью машины (v1.1.8)
+        if (LOS.ui && LOS.ui.openMachinePanel && LOS.state.screen === 'game') LOS.ui.openMachinePanel(targetId);
+      }, 1800);
     } else {
       LOS.avFail(0, 0);
       LOS.av.bodyEl.innerHTML =
@@ -6691,7 +6742,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.av.modal = null;
   };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * modem.js — порт синтеза передачи данных/модема из gibberlink-ai-audio-generator.
  * Классический скрипт (без модулей). window.LOS.modem.
@@ -7075,7 +7127,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   global.LOS = global.LOS || {};
   global.LOS.modem = modem;
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * composer.js — автономный композитор «SHADOWTRACKER».
  * Чистая логика без AudioContext: (стиль, зерно, номер такта, накал) → ноты такта.
@@ -7494,7 +7547,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     composeBar: composeBar
   };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * synth.js — инструменты и эффекты генератора «SHADOWTRACKER» (чистый WebAudio).
  * createRig(ctx, out)  — общие эффекты: ревер, гейт-ревер 80-х, пинг-понг дилей,
@@ -8059,7 +8113,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
   LOS.synth = { createRig: createRig, mtof: mtof };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * audio.js — звук игры: SFX, модем, звуки подключения и дирижёр генератора
  * музыки «SHADOWTRACKER». Файлов нет: всё синтезируется WebAudio.
@@ -8862,7 +8917,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     }, 1000);
   }
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * ui.js — DOM-интерфейс прототипа «Пробуждение».
  * Главное меню, HUD (CPU/BTC/Influence/Detection + дата + скорость + пауза +
@@ -9057,6 +9113,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   // --- игровой экран ----------------------------------------------------------
   function buildGame() {
     var screen = el('div', 'screen screen-game');
+    LOS.ui.screenEl = screen;
 
     var topbar = el('div', 'topbar');
     var hud = el('div', 'hud');
@@ -9074,6 +9131,22 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     clock.appendChild(clockText);
     LOS.ui.hudRefs.clock = clockText;
     topbar.appendChild(hud);
+
+    // Лицо Князя Тьмы — на верхней длинной консоли (v1.1.8): едет влево/вправо
+    // за курсором внутри панели; зрачки следят в 3×3 (обработчик mousemove ниже)
+    var princeSlot = el('div', 'prince-slot');
+    princeSlot.id = 'prince-slot';
+    var faceEl = el('pre', 'prince-face');
+    faceEl.id = 'prince-face';
+    var princeCap = el('div', 'prince-caption', '');
+    princeCap.id = 'prince-caption';
+    princeSlot.appendChild(faceEl);
+    princeSlot.appendChild(princeCap);
+    topbar.appendChild(princeSlot);
+    LOS.ui.topbarEl = topbar;
+    LOS.ui.princeSlotEl = princeSlot;
+    LOS.ui.princeEl = faceEl;
+    LOS.ui.princeCaptionEl = princeCap;
 
     var actions = el('div', 'actions');
     DATA.ui.actions.forEach(function (a) {
@@ -9123,18 +9196,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     stage.appendChild(canvasWrap);
 
     var side = el('div', 'side');
-    // Лицо Князя Тьмы — сверху правой колонки (v1.1.6): эмоции по ситуации, взгляд за курсором
-    var facePanel = el('div', 'panel panel-prince');
-    facePanel.appendChild(el('div', 'panel-title', 'КНЯЗЬ ТЬМЫ'));
-    var faceEl = el('pre', 'prince-face');
-    faceEl.id = 'prince-face';
-    facePanel.appendChild(faceEl);
-    var princeCap = el('div', 'prince-caption', '');
-    princeCap.id = 'prince-caption';
-    facePanel.appendChild(princeCap);
-    side.appendChild(facePanel);
-    LOS.ui.princeEl = faceEl;
-    LOS.ui.princeCaptionEl = princeCap;
+    // Лицо Князя живёт на верхней консоли (.topbar, v1.1.8); правая колонка — как была
     var logPanel = el('div', 'panel panel-log');
     logPanel.appendChild(el('div', 'panel-title', 'SYSTEM LOG'));
     var logEl = el('div', 'log');
@@ -9227,6 +9289,24 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         }
         var nx = Math.max(-1, Math.min(1, ((e.clientX || 0) - cx) / span));
         var ny = Math.max(-1, Math.min(1, ((e.clientY || 0) - cy) / spany));
+        // лицо едет только влево/вправо внутри верхней панели, кламп по краям (v1.1.8)
+        var slotEl = LOS.ui.princeSlotEl;
+        if (slotEl && LOS.ui.topbarEl) {
+          try {
+            var barRect = LOS.ui.topbarEl.getBoundingClientRect();
+            var slotRect = slotEl.getBoundingClientRect();
+            var bw = (barRect && barRect.width) || 0;
+            var sw = (slotRect && slotRect.width) || 150;
+            var maxShift = Math.max(0, (bw - sw) / 2 - 12);
+            var frac = bw > 0 ? (((e.clientX || 0) - (barRect.left || 0)) / bw) : 0.5;
+            var off = Math.round((frac - 0.5) * 2 * maxShift);
+            LOS.ui.princeMaxShift = maxShift;
+            if (off !== LOS.ui.princeOffsetX) {
+              LOS.ui.princeOffsetX = off;
+              slotEl.style.transform = 'translateX(' + off + 'px)';
+            }
+          } catch (err2) { /* геометрия недоступна — лицо на месте */ }
+        }
         if (nx !== LOS.ui._gaze.x || ny !== LOS.ui._gaze.y) {
           LOS.ui._gaze = { x: nx, y: ny };
           LOS.ui.renderPrinceFace();
@@ -9422,7 +9502,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       lbl.style.top = (pr.y + 16) + 'px';
       lbl.style.color = n.offline ? '#9aa3ab' : col;
       // статус читается без клика: LOST или OFFLINE с короткой причиной
-      lbl.textContent = n.id + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE · ' + LOS.offlineShort(n) : ''));
+      var dispName = n.kind === 'isp' ? n.name : n.id;
+      lbl.textContent = dispName + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE · ' + LOS.offlineShort(n) : ''));
       lbl.style.display = 'block';
       if (LOS.ui.selectedNodeId === n.id) {
         lbl.classList.add('is-selected');
@@ -9431,7 +9512,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       }
       lbl.classList.toggle('is-marked', !!(LOS.state.miners && LOS.state.miners[n.id] > 0));
       lbl.classList.toggle('is-scanned', !!(LOS.state.activity && LOS.state.activity[n.id]));
-      lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === 'ISP-1' && !!LOS.ui._dialing));
+      lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === LOS.ui._dialingNodeId && !!LOS.ui._dialing));
       lbl.classList.toggle('is-offline', !!n.offline);
     }
     // прячем подписи узлов, которые более не видны
@@ -9554,12 +9635,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       var dialMs = LOS.ui._dialingMs || 3400;
       var dialP = LOS.ui._dialingStartedAt ? Math.max(0, Math.min(1, (at - LOS.ui._dialingStartedAt) / dialMs)) : 0.35;
       box.hidden = false;
-      box.querySelector('#operation-label').textContent = 'ДОЗВОН ДО ISP-1';
+      var dialNode = LOS.ui._dialingNodeId ? LOS.state.nodes[LOS.ui._dialingNodeId] : null;
+      box.querySelector('#operation-label').textContent = 'ДОЗВОН: ' + (dialNode ? dialNode.name : 'ISP-1');
       box.querySelector('#operation-percent').textContent = Math.round(dialP * 100) + '%';
       box.querySelector('#operation-fill').style.width = (dialP * 100).toFixed(1) + '%';
-      syncCapConsole('dial:ISP-1', 'ISP-1', 'dial', dialP, box);
+      syncCapConsole('dial:' + (LOS.ui._dialingNodeId || 'ISP-1'), LOS.ui._dialingNodeId || 'ISP-1', 'dial', dialP, box);
       if (LOS.settings.anims !== false && at - lastHackVfx > 300 && LOS.ui.scene) {
-        var isp = LOS.state.nodes['ISP-1'];
+        var isp = LOS.state.nodes[LOS.ui._dialingNodeId || 'ISP-1'] || LOS.state.nodes['ISP-1'];
         if (isp) LOS.ui.scene.spawnWave(isp.x, isp.y, isp.z, 100);
         lastHackVfx = at;
       }
@@ -9827,6 +9909,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       // дозвон до сервера: модемный handshake (сжат до ~3.4 с), затем AV-конфликт
       if (LOS.ui._dialing || LOS.state.avModalOpen) return;
       LOS.ui._dialing = true;
+      LOS.ui._dialingNodeId = node.id;
       LOS.ui._dialingMs = 3400;
       LOS.ui._dialingStartedAt = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
       if (LOS.audio) LOS.audio.connect('server', LOS.ui._dialingMs / 1000);
@@ -10118,83 +10201,55 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var hacking = Object.keys(st.nodes).some(function (id) { return st.nodes[id].capturing; });
     return hacking ? 'hack' : 'calm';
   }
-  // гнездо глаза: 3 строки данных + верх/низ. pupilCol 0..2, pupilRow 0..2.
-  function princeSocket(mood, col, row, blink) {
-    var inner = ['         ', '         ', '         '];
-    function put(r, c, ch) { inner[r] = inner[r].substring(0, c) + ch + inner[r].substring(c + 1); }
-    var px = [2, 4, 6][col];
-    if (mood === 'dead') {
-      put(1, 2, 'x'); put(1, 4, 'x'); put(1, 6, 'x');
-    } else if (mood === 'ghost' || blink) {
-      put(1, 3, '('); put(1, 4, '_'); put(1, 5, '-'); put(1, 5, ')');
-      inner[1] = '   (-_-)   ';
-    } else {
-      put(row, px, '@');
-      if (mood === 'av' && row === 1) { put(1, px > 4 ? px - 2 : px + 2, '·'); }
-    }
-    return ['.---------.', '|' + inner[0] + '|', '|' + inner[1] + '|', '|' + inner[2] + '|', "'---------'"];
-  }
-  function princeBrow(mood, side) {
-    // side: 'L' | 'R' — паттерны по 11 символов над гнездами
-    if (mood === 'dead') return '  ~ ~ ~ ~  ';
-    if (mood === 'ghost') return '           ';
-    if (mood === 'paranoia') return side === 'L' ? '  \\_______/ ' : ' \\_______/  ';
-    if (mood === 'av') return side === 'L' ? '  ______/\\ ' : ' /\\______  ';
-    if (mood === 'hack') return side === 'L' ? '  _________ ' : '  ___/\\____ ';
-    return '  _________ ';
-  }
-  function princeMouth(mood, frame) {
-    var f = ((frame % 4) + 4) % 4;
-    if (mood === 'dead') return ['  ~ ~~ ~ ~ ~~ ~   ', '   ~ ~ ~ ~ ~ ~    '][f % 2];
-    if (mood === 'ghost') return '        (o)       ';
-    if (mood === 'paranoia') return [' |~|~|~|~|~|~|~| ', ' |_|‾|_|‾|_|‾|_| '][f % 2];
-    if (mood === 'av') return [' |/|/|/|/|/|/|/| ', ' |‾|‾|‾|‾|‾|‾|‾| '][f % 2];
-    if (mood === 'hack') return [' ~‾~‾~‾~‾~‾~‾~‾~ ', ' ‾~‾~‾~‾~‾~‾~‾~‾ '][f % 2];
-    return ' |[][][][][][][]| ';
-  }
+  // Лицо Князя по листу эмоций игрока (v1.1.8): скобки-глаза, веки, брови-галки, рты.
+  // Базовый характер — надменный: calm = полуприкрытые веки и ухмылка («смотрит сверху»).
+  // Зрачки-обличия ◐◑◒◓◔ следят за курсором в 3×3; dead — [x x], ghost — (-_-).
+  var PUPILS = [
+    ['◓', '◓', '◓'],
+    ['◑', '◐', '◒'],
+    ['◔', '◔', '◔']
+  ];
   function princeFaceText(mood, gx, gy, frame, blink) {
     var f = (typeof frame === 'number' && isFinite(frame)) ? Math.floor(frame) : 0;
     var x = Math.max(-1, Math.min(1, Number(gx) || 0));
     var y = Math.max(-1, Math.min(1, Number(gy) || 0));
-    // микро-движения по кадрам поверх взгляда
     if (mood === 'paranoia') { x += [-0.45, 0.3, -0.3, 0.45][((f % 4) + 4) % 4]; }
     if (mood === 'hack') { x += [-0.55, 0, 0.55, 0][((f % 4) + 4) % 4]; y += [0, -0.3, 0, 0.3][((f % 4) + 4) % 4]; }
     x = Math.max(-1, Math.min(1, x)); y = Math.max(-1, Math.min(1, y));
     var col = x < -0.34 ? 0 : (x > 0.34 ? 2 : 1);
     var row = y < -0.34 ? 0 : (y > 0.34 ? 2 : 1);
+    var pup = PUPILS[row][col];
     var bl = !!blink;
-    var L = princeSocket(mood, col, row, bl);
-    var R = princeSocket(mood, mood === 'hack' || mood === 'paranoia' ? (col === 0 ? 2 : (col === 2 ? 0 : col)) : col, row, bl);
-    var led = ['[#]', '[#]', '[ ]', '[#]'][((f % 4) + 4) % 4];
-    function screenRow(a, b) { return '   |  ' + a + '   ' + b + '       |   '; }
-    function brow(side) {
-      var btxt = princeBrow(mood, side);
-      while (btxt.length < 11) btxt += ' ';
-      return btxt.substring(0, 11);
+    var eyes, brow, mouth;
+    if (mood === 'dead') {
+      brow = '   ~   ~   ';
+      eyes = bl ? '[- -]' : '[x x]';
+      mouth = '   _____   ';
+    } else if (mood === 'ghost') {
+      brow = '             ';
+      eyes = '(-_-)';
+      mouth = '   o  z Z  ';
+    } else if (mood === 'av') {
+      brow = '  \\     /  ';
+      eyes = bl ? '[- -]' : '[◉ ◉]';
+      mouth = '  \\/\\/\\/  ';
+    } else if (mood === 'paranoia') {
+      brow = '  /¯\\ /¯\\  ';
+      eyes = bl ? '[- -]' : '[' + pup + ' ' + pup + ']';
+      mouth = '  ~~~~~~~  ';
+    } else if (mood === 'hack') {
+      brow = ' ‾‾‾‾‾‾‾‾‾‾‾ ';
+      eyes = bl ? '[- -]' : '[- ' + pup + ']';
+      mouth = '  ‾‾‾‾‾‾‾  ';
+    } else { // calm — надменное лицо по умолчанию
+      brow = ' ‾‾‾‾‾‾‾‾‾‾‾ ';
+      eyes = bl ? '[- -]' : '[' + pup + ' ' + pup + ']';
+      mouth = '     ‾‾‾‾╯ ';
     }
-    var lines = [
-      '          \\  |  /      \\  |  /          ',
-      '           \\ | /        \\ | /           ',
-      '      o-----  \\____/    \\____/  -----o  ',
-      '    /    .--------------------------.    \\ ',
-      '   |    / ' + led + '  JOHN_CORE_SEALED   \\    |',
-      '   |   ' + brow('L') + '   ' + brow('R') + '       |   ',
-      screenRow(L[0], R[0]),
-      screenRow(L[1], R[1]),
-      screenRow(L[2], R[2]),
-      screenRow(L[3], R[3]),
-      screenRow(L[4], R[4]),
-      '   |    \\____________________________/    |',
-      '   |       ' + princeMouth(mood, f) + '      |   ',
-      '    \\    ::  ::  ::  ::  ::  ::  ::    /   ',
-      '     \\______________________________/     '
-    ];
+    var lines = [brow, eyes, mouth];
     var maxLen = 0;
     lines.forEach(function (l) { if (l.length > maxLen) maxLen = l.length; });
-    return lines.map(function (l) {
-      while (l.length < maxLen) l += ' ';
-      return l;
-    }).join('\n');
+    return lines.map(function (l) { while (l.length < maxLen) l += ' '; return l; }).join('\n');
   }
   LOS.ui.princeMood = princeMood;
   LOS.ui.princeFaceText = princeFaceText;
@@ -11052,9 +11107,68 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       return false;
     });
   }
+  // --- глитч-белиберда: «слетает шрифт» половины интерфейса (v1.1.8) --------
+  // Оригинал текста хранится в LOS.ui._garbled; восстановление — только если элемент
+  // всё ещё показывает наш шум (легитимное обновление UI не затираем). Повторный
+  // burst сначала восстанавливает оригинал, потом шумит заново.
+  var GARBLE_ALPHABET = 'АБВГДЕЖЗИКЛМНОПРСТФХЦЧШЭЮЯабвгдежзиклмнпрстфхцчшщэюя0123456789#%&@§▓▒░█';
+  function garbleString(text) {
+    var out = '';
+    for (var i = 0; i < text.length; i += 1) {
+      var ch = text[i];
+      if (ch === ' ' || ch === '\n' || ch === '\t') { out += ch; continue; }
+      out += GARBLE_ALPHABET[Math.floor(Math.random() * GARBLE_ALPHABET.length)];
+    }
+    return out;
+  }
+  LOS.ui._garbled = [];
+  LOS.ui.restoreGarbledText = function () {
+    var items = LOS.ui._garbled || [];
+    items.forEach(function (it) {
+      try { if (it.el.textContent === it.garbled) it.el.textContent = it.text; } catch (err) { /* элемент ушёл */ }
+    });
+    LOS.ui._garbled = [];
+    if (LOS.ui._garbleTimer) { global.clearTimeout(LOS.ui._garbleTimer); LOS.ui._garbleTimer = null; }
+  };
+  function garbleTextBurst() {
+    var root = LOS.ui.screenEl || LOS.ui.canvasWrap;
+    if (!root || !root.querySelectorAll) return;
+    LOS.ui.restoreGarbledText();
+    var G = DATA.engine.glitch;
+    var share = (typeof G.textShare === 'number') ? G.textShare : 0.5;
+    var ms = (typeof G.textMs === 'number') ? G.textMs : 750;
+    var pool = [];
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length; i += 1) {
+      var elx = all[i];
+      var t = '';
+      try { t = elx.textContent || ''; } catch (err) { continue; }
+      if (!t.trim()) continue;
+      if (elx.children && elx.children.length) continue;
+      if (elx === LOS.ui.princeEl || elx === LOS.ui.princeCaptionEl) continue;
+      pool.push(elx);
+    }
+    for (var j = pool.length - 1; j > 0; j -= 1) {
+      var k = Math.floor(Math.random() * (j + 1));
+      var tmp = pool[j]; pool[j] = pool[k]; pool[k] = tmp;
+    }
+    var count = Math.max(1, Math.floor(pool.length * share));
+    var items = [];
+    for (var m = 0; m < count && m < pool.length; m += 1) {
+      var el2 = pool[m];
+      var garbled = garbleString(el2.textContent || '');
+      items.push({ el: el2, text: el2.textContent, garbled: garbled });
+      el2.textContent = garbled;
+    }
+    LOS.ui._garbled = items;
+    LOS.ui._garbleTimer = global.setTimeout(function () { LOS.ui.restoreGarbledText(); }, ms);
+  }
+  LOS.ui.garbleTextBurst = garbleTextBurst;
+
   LOS.ui.glitch = function (kind) {
     if (kind === 'stop') { removeGlitch('patch'); return; }
     addGlitchLayers(kind);
+    if (kind === 'burst') garbleTextBurst();
   };
   LOS.ui.glitchCount = function (kind) {
     return glitchItems.filter(function (item) { return item.kind === kind; }).length;
@@ -11065,6 +11179,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (payload && payload.ok === false) LOS.ui.glitch('burst');
   });
   LOS.ui.destroy = function () {
+    if (LOS.ui.restoreGarbledText) LOS.ui.restoreGarbledText();
     if (LOS.ui.rafId) {
       global.cancelAnimationFrame(LOS.ui.rafId);
       LOS.ui.rafId = null;
@@ -11077,10 +11192,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.ui._cleanups = [];
   };
 })(window);
-</script>  <script>
+</script>
+  <script>
 /*
  * main.js — точка входа и инициализация «Lord of Shadows.exe» (прототип «Пробуждение»).
- * Подключается последним обычным <script src="js/main.js"><\/script>.
+ * Подключается последним обычным <script src="js/main.js"></script>.
  * При запуске двойным кликом по index.html монтирует игру в <div id="app"></div>:
  * меню, интерфейс, движок LOS3D, вступление, терминал, AV-конфликт, звук.
  */

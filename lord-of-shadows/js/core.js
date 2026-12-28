@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.7';
+  LOS.BUILD = 'v1.1.8';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -610,6 +610,8 @@
     var n = nodeById(nodeId);
     if (!n) return false;
     if (n.kind === 'isp') {
+      // захваченный/офлайн провайдер дуэль не открывает: вход — через панель машины (UI)
+      if ((n.owned && !n.lost) || n.offline || n.hidden || !n.visible) return false;
       if (LOS.hackLevel() < n.hackReq) {
         LOS.addLog(LOS.hackLockMessage(nodeId));
         LOS.bus.emit('capture:blocked', { nodeId: nodeId });
@@ -638,6 +640,7 @@
     var mods = LOS.moduleMods();
     var sec = (DATA.balance.captureSec[n.kind] || 5) * (1 + 0.25 * (n.defense - 1)) * mods.captureMult;
     n.capturing = true;
+    n.captureLostAtStart = !!n.lost; // перезахват потерянного — легален, отменой не душится (v1.1.8)
     n.captureStart = (global.performance && global.performance.now ? global.performance.now() : Date.now());
     n.captureDuration = sec * 1000;
     n.captureEnd = (global.performance && global.performance.now ? global.performance.now() : Date.now()) + sec * 1000;
@@ -662,8 +665,21 @@
     var changed = false;
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
+      // захват на узле, который успел уйти в offline/lost/hidden, отменяется явно —
+      // иначе он мог висеть на 100% (v1.1.8)
+      if (n.capturing && ((n.lost && !n.captureLostAtStart) || n.offline || n.hidden || !n.visible)) {
+        n.capturing = false;
+        n.captureLostAtStart = false;
+        n.captureEnd = 0;
+        n.captureDuration = 0;
+        LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.captureFail.replace('{node}', n.name)));
+        LOS.bus.emit('capture:cancel', { nodeId: id });
+        changed = true;
+        return;
+      }
       if (n.capturing && now >= n.captureEnd) {
         n.capturing = false;
+        n.captureLostAtStart = false;
         n.captureEnd = 0;
         n.captureDuration = 0;
         n.lost = false; // возвращённый после потери узел снова наш
@@ -708,16 +724,18 @@
     return Math.min(0.15, mods.avChanceBonus * files);
   };
 
-  LOS.avSucceed = function () {
-    var isp = nodeById('ISP-1');
+  // targetId — какой провайдер был целью дуэли (v1.1.8): ISP-2 захватывает именно ISP-2;
+  // кольцо Князя раскрывается только при захвате ISP-1. Без аргумента — прежний ISP-1.
+  LOS.avSucceed = function (targetId) {
+    var isp = nodeById(targetId || 'ISP-1') || nodeById('ISP-1');
     LOS.state.avCooldown = 0;
-    if (isp) {
+    if (isp && !isp.owned) {
       isp.owned = true;
       isp.capturing = false;
       LOS.state.cpu += DATA.balance.avRewardCpu;
       LOS.state.detection = LOS.util.clamp(LOS.state.detection + DATA.balance.detection.ispSuccess, 0, DATA.balance.detectionMax);
     }
-    if (!LOS.state.ringRevealed) {
+    if (isp && isp.id === 'ISP-1' && !LOS.state.ringRevealed) {
       LOS.state.ringRevealed = true;
       Object.keys(LOS.state.nodes).forEach(function (id) {
         var n = LOS.state.nodes[id];
@@ -727,7 +745,7 @@
       LOS.setNews(DATA.av.success.news);
       LOS.bus.emit('ring:reveal');
     }
-    LOS.addLog(DATA.logMessages.avSuccess);
+    LOS.addLog(DATA.logMessages.avSuccess.replace('{node}', isp ? isp.name : 'ISP-1'));
     LOS.bus.emit('network:change');
     LOS.bus.emit('state:change');
     LOS.save();
@@ -1216,6 +1234,9 @@
     lastTickAt = 0;
     tickTimer = global.setInterval(function () {
       var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
+      // захваты завершаются по своим секундам, а не только в недельном тике (v1.1.8):
+      // иначе прогресс доходил до 100%, а финал ждал не-паузового недельного тика
+      if (LOS.state.screen === 'game') LOS.tickCaptures();
       if (!lastTickAt) {
         lastTickAt = now;
         return;

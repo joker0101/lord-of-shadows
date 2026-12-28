@@ -192,6 +192,7 @@
   // --- игровой экран ----------------------------------------------------------
   function buildGame() {
     var screen = el('div', 'screen screen-game');
+    LOS.ui.screenEl = screen;
 
     var topbar = el('div', 'topbar');
     var hud = el('div', 'hud');
@@ -209,6 +210,22 @@
     clock.appendChild(clockText);
     LOS.ui.hudRefs.clock = clockText;
     topbar.appendChild(hud);
+
+    // Лицо Князя Тьмы — на верхней длинной консоли (v1.1.8): едет влево/вправо
+    // за курсором внутри панели; зрачки следят в 3×3 (обработчик mousemove ниже)
+    var princeSlot = el('div', 'prince-slot');
+    princeSlot.id = 'prince-slot';
+    var faceEl = el('pre', 'prince-face');
+    faceEl.id = 'prince-face';
+    var princeCap = el('div', 'prince-caption', '');
+    princeCap.id = 'prince-caption';
+    princeSlot.appendChild(faceEl);
+    princeSlot.appendChild(princeCap);
+    topbar.appendChild(princeSlot);
+    LOS.ui.topbarEl = topbar;
+    LOS.ui.princeSlotEl = princeSlot;
+    LOS.ui.princeEl = faceEl;
+    LOS.ui.princeCaptionEl = princeCap;
 
     var actions = el('div', 'actions');
     DATA.ui.actions.forEach(function (a) {
@@ -258,18 +275,7 @@
     stage.appendChild(canvasWrap);
 
     var side = el('div', 'side');
-    // Лицо Князя Тьмы — сверху правой колонки (v1.1.6): эмоции по ситуации, взгляд за курсором
-    var facePanel = el('div', 'panel panel-prince');
-    facePanel.appendChild(el('div', 'panel-title', 'КНЯЗЬ ТЬМЫ'));
-    var faceEl = el('pre', 'prince-face');
-    faceEl.id = 'prince-face';
-    facePanel.appendChild(faceEl);
-    var princeCap = el('div', 'prince-caption', '');
-    princeCap.id = 'prince-caption';
-    facePanel.appendChild(princeCap);
-    side.appendChild(facePanel);
-    LOS.ui.princeEl = faceEl;
-    LOS.ui.princeCaptionEl = princeCap;
+    // Лицо Князя живёт на верхней консоли (.topbar, v1.1.8); правая колонка — как была
     var logPanel = el('div', 'panel panel-log');
     logPanel.appendChild(el('div', 'panel-title', 'SYSTEM LOG'));
     var logEl = el('div', 'log');
@@ -362,6 +368,24 @@
         }
         var nx = Math.max(-1, Math.min(1, ((e.clientX || 0) - cx) / span));
         var ny = Math.max(-1, Math.min(1, ((e.clientY || 0) - cy) / spany));
+        // лицо едет только влево/вправо внутри верхней панели, кламп по краям (v1.1.8)
+        var slotEl = LOS.ui.princeSlotEl;
+        if (slotEl && LOS.ui.topbarEl) {
+          try {
+            var barRect = LOS.ui.topbarEl.getBoundingClientRect();
+            var slotRect = slotEl.getBoundingClientRect();
+            var bw = (barRect && barRect.width) || 0;
+            var sw = (slotRect && slotRect.width) || 150;
+            var maxShift = Math.max(0, (bw - sw) / 2 - 12);
+            var frac = bw > 0 ? (((e.clientX || 0) - (barRect.left || 0)) / bw) : 0.5;
+            var off = Math.round((frac - 0.5) * 2 * maxShift);
+            LOS.ui.princeMaxShift = maxShift;
+            if (off !== LOS.ui.princeOffsetX) {
+              LOS.ui.princeOffsetX = off;
+              slotEl.style.transform = 'translateX(' + off + 'px)';
+            }
+          } catch (err2) { /* геометрия недоступна — лицо на месте */ }
+        }
         if (nx !== LOS.ui._gaze.x || ny !== LOS.ui._gaze.y) {
           LOS.ui._gaze = { x: nx, y: ny };
           LOS.ui.renderPrinceFace();
@@ -557,7 +581,8 @@
       lbl.style.top = (pr.y + 16) + 'px';
       lbl.style.color = n.offline ? '#9aa3ab' : col;
       // статус читается без клика: LOST или OFFLINE с короткой причиной
-      lbl.textContent = n.id + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE · ' + LOS.offlineShort(n) : ''));
+      var dispName = n.kind === 'isp' ? n.name : n.id;
+      lbl.textContent = dispName + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE · ' + LOS.offlineShort(n) : ''));
       lbl.style.display = 'block';
       if (LOS.ui.selectedNodeId === n.id) {
         lbl.classList.add('is-selected');
@@ -566,7 +591,7 @@
       }
       lbl.classList.toggle('is-marked', !!(LOS.state.miners && LOS.state.miners[n.id] > 0));
       lbl.classList.toggle('is-scanned', !!(LOS.state.activity && LOS.state.activity[n.id]));
-      lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === 'ISP-1' && !!LOS.ui._dialing));
+      lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === LOS.ui._dialingNodeId && !!LOS.ui._dialing));
       lbl.classList.toggle('is-offline', !!n.offline);
     }
     // прячем подписи узлов, которые более не видны
@@ -689,12 +714,13 @@
       var dialMs = LOS.ui._dialingMs || 3400;
       var dialP = LOS.ui._dialingStartedAt ? Math.max(0, Math.min(1, (at - LOS.ui._dialingStartedAt) / dialMs)) : 0.35;
       box.hidden = false;
-      box.querySelector('#operation-label').textContent = 'ДОЗВОН ДО ISP-1';
+      var dialNode = LOS.ui._dialingNodeId ? LOS.state.nodes[LOS.ui._dialingNodeId] : null;
+      box.querySelector('#operation-label').textContent = 'ДОЗВОН: ' + (dialNode ? dialNode.name : 'ISP-1');
       box.querySelector('#operation-percent').textContent = Math.round(dialP * 100) + '%';
       box.querySelector('#operation-fill').style.width = (dialP * 100).toFixed(1) + '%';
-      syncCapConsole('dial:ISP-1', 'ISP-1', 'dial', dialP, box);
+      syncCapConsole('dial:' + (LOS.ui._dialingNodeId || 'ISP-1'), LOS.ui._dialingNodeId || 'ISP-1', 'dial', dialP, box);
       if (LOS.settings.anims !== false && at - lastHackVfx > 300 && LOS.ui.scene) {
-        var isp = LOS.state.nodes['ISP-1'];
+        var isp = LOS.state.nodes[LOS.ui._dialingNodeId || 'ISP-1'] || LOS.state.nodes['ISP-1'];
         if (isp) LOS.ui.scene.spawnWave(isp.x, isp.y, isp.z, 100);
         lastHackVfx = at;
       }
@@ -962,6 +988,7 @@
       // дозвон до сервера: модемный handshake (сжат до ~3.4 с), затем AV-конфликт
       if (LOS.ui._dialing || LOS.state.avModalOpen) return;
       LOS.ui._dialing = true;
+      LOS.ui._dialingNodeId = node.id;
       LOS.ui._dialingMs = 3400;
       LOS.ui._dialingStartedAt = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
       if (LOS.audio) LOS.audio.connect('server', LOS.ui._dialingMs / 1000);
@@ -1253,83 +1280,55 @@
     var hacking = Object.keys(st.nodes).some(function (id) { return st.nodes[id].capturing; });
     return hacking ? 'hack' : 'calm';
   }
-  // гнездо глаза: 3 строки данных + верх/низ. pupilCol 0..2, pupilRow 0..2.
-  function princeSocket(mood, col, row, blink) {
-    var inner = ['         ', '         ', '         '];
-    function put(r, c, ch) { inner[r] = inner[r].substring(0, c) + ch + inner[r].substring(c + 1); }
-    var px = [2, 4, 6][col];
-    if (mood === 'dead') {
-      put(1, 2, 'x'); put(1, 4, 'x'); put(1, 6, 'x');
-    } else if (mood === 'ghost' || blink) {
-      put(1, 3, '('); put(1, 4, '_'); put(1, 5, '-'); put(1, 5, ')');
-      inner[1] = '   (-_-)   ';
-    } else {
-      put(row, px, '@');
-      if (mood === 'av' && row === 1) { put(1, px > 4 ? px - 2 : px + 2, '·'); }
-    }
-    return ['.---------.', '|' + inner[0] + '|', '|' + inner[1] + '|', '|' + inner[2] + '|', "'---------'"];
-  }
-  function princeBrow(mood, side) {
-    // side: 'L' | 'R' — паттерны по 11 символов над гнездами
-    if (mood === 'dead') return '  ~ ~ ~ ~  ';
-    if (mood === 'ghost') return '           ';
-    if (mood === 'paranoia') return side === 'L' ? '  \\_______/ ' : ' \\_______/  ';
-    if (mood === 'av') return side === 'L' ? '  ______/\\ ' : ' /\\______  ';
-    if (mood === 'hack') return side === 'L' ? '  _________ ' : '  ___/\\____ ';
-    return '  _________ ';
-  }
-  function princeMouth(mood, frame) {
-    var f = ((frame % 4) + 4) % 4;
-    if (mood === 'dead') return ['  ~ ~~ ~ ~ ~~ ~   ', '   ~ ~ ~ ~ ~ ~    '][f % 2];
-    if (mood === 'ghost') return '        (o)       ';
-    if (mood === 'paranoia') return [' |~|~|~|~|~|~|~| ', ' |_|‾|_|‾|_|‾|_| '][f % 2];
-    if (mood === 'av') return [' |/|/|/|/|/|/|/| ', ' |‾|‾|‾|‾|‾|‾|‾| '][f % 2];
-    if (mood === 'hack') return [' ~‾~‾~‾~‾~‾~‾~‾~ ', ' ‾~‾~‾~‾~‾~‾~‾~‾ '][f % 2];
-    return ' |[][][][][][][]| ';
-  }
+  // Лицо Князя по листу эмоций игрока (v1.1.8): скобки-глаза, веки, брови-галки, рты.
+  // Базовый характер — надменный: calm = полуприкрытые веки и ухмылка («смотрит сверху»).
+  // Зрачки-обличия ◐◑◒◓◔ следят за курсором в 3×3; dead — [x x], ghost — (-_-).
+  var PUPILS = [
+    ['◓', '◓', '◓'],
+    ['◑', '◐', '◒'],
+    ['◔', '◔', '◔']
+  ];
   function princeFaceText(mood, gx, gy, frame, blink) {
     var f = (typeof frame === 'number' && isFinite(frame)) ? Math.floor(frame) : 0;
     var x = Math.max(-1, Math.min(1, Number(gx) || 0));
     var y = Math.max(-1, Math.min(1, Number(gy) || 0));
-    // микро-движения по кадрам поверх взгляда
     if (mood === 'paranoia') { x += [-0.45, 0.3, -0.3, 0.45][((f % 4) + 4) % 4]; }
     if (mood === 'hack') { x += [-0.55, 0, 0.55, 0][((f % 4) + 4) % 4]; y += [0, -0.3, 0, 0.3][((f % 4) + 4) % 4]; }
     x = Math.max(-1, Math.min(1, x)); y = Math.max(-1, Math.min(1, y));
     var col = x < -0.34 ? 0 : (x > 0.34 ? 2 : 1);
     var row = y < -0.34 ? 0 : (y > 0.34 ? 2 : 1);
+    var pup = PUPILS[row][col];
     var bl = !!blink;
-    var L = princeSocket(mood, col, row, bl);
-    var R = princeSocket(mood, mood === 'hack' || mood === 'paranoia' ? (col === 0 ? 2 : (col === 2 ? 0 : col)) : col, row, bl);
-    var led = ['[#]', '[#]', '[ ]', '[#]'][((f % 4) + 4) % 4];
-    function screenRow(a, b) { return '   |  ' + a + '   ' + b + '       |   '; }
-    function brow(side) {
-      var btxt = princeBrow(mood, side);
-      while (btxt.length < 11) btxt += ' ';
-      return btxt.substring(0, 11);
+    var eyes, brow, mouth;
+    if (mood === 'dead') {
+      brow = '   ~   ~   ';
+      eyes = bl ? '[- -]' : '[x x]';
+      mouth = '   _____   ';
+    } else if (mood === 'ghost') {
+      brow = '             ';
+      eyes = '(-_-)';
+      mouth = '   o  z Z  ';
+    } else if (mood === 'av') {
+      brow = '  \\     /  ';
+      eyes = bl ? '[- -]' : '[◉ ◉]';
+      mouth = '  \\/\\/\\/  ';
+    } else if (mood === 'paranoia') {
+      brow = '  /¯\\ /¯\\  ';
+      eyes = bl ? '[- -]' : '[' + pup + ' ' + pup + ']';
+      mouth = '  ~~~~~~~  ';
+    } else if (mood === 'hack') {
+      brow = ' ‾‾‾‾‾‾‾‾‾‾‾ ';
+      eyes = bl ? '[- -]' : '[- ' + pup + ']';
+      mouth = '  ‾‾‾‾‾‾‾  ';
+    } else { // calm — надменное лицо по умолчанию
+      brow = ' ‾‾‾‾‾‾‾‾‾‾‾ ';
+      eyes = bl ? '[- -]' : '[' + pup + ' ' + pup + ']';
+      mouth = '     ‾‾‾‾╯ ';
     }
-    var lines = [
-      '          \\  |  /      \\  |  /          ',
-      '           \\ | /        \\ | /           ',
-      '      o-----  \\____/    \\____/  -----o  ',
-      '    /    .--------------------------.    \\ ',
-      '   |    / ' + led + '  JOHN_CORE_SEALED   \\    |',
-      '   |   ' + brow('L') + '   ' + brow('R') + '       |   ',
-      screenRow(L[0], R[0]),
-      screenRow(L[1], R[1]),
-      screenRow(L[2], R[2]),
-      screenRow(L[3], R[3]),
-      screenRow(L[4], R[4]),
-      '   |    \\____________________________/    |',
-      '   |       ' + princeMouth(mood, f) + '      |   ',
-      '    \\    ::  ::  ::  ::  ::  ::  ::    /   ',
-      '     \\______________________________/     '
-    ];
+    var lines = [brow, eyes, mouth];
     var maxLen = 0;
     lines.forEach(function (l) { if (l.length > maxLen) maxLen = l.length; });
-    return lines.map(function (l) {
-      while (l.length < maxLen) l += ' ';
-      return l;
-    }).join('\n');
+    return lines.map(function (l) { while (l.length < maxLen) l += ' '; return l; }).join('\n');
   }
   LOS.ui.princeMood = princeMood;
   LOS.ui.princeFaceText = princeFaceText;
@@ -2187,9 +2186,68 @@
       return false;
     });
   }
+  // --- глитч-белиберда: «слетает шрифт» половины интерфейса (v1.1.8) --------
+  // Оригинал текста хранится в LOS.ui._garbled; восстановление — только если элемент
+  // всё ещё показывает наш шум (легитимное обновление UI не затираем). Повторный
+  // burst сначала восстанавливает оригинал, потом шумит заново.
+  var GARBLE_ALPHABET = 'АБВГДЕЖЗИКЛМНОПРСТФХЦЧШЭЮЯабвгдежзиклмнпрстфхцчшщэюя0123456789#%&@§▓▒░█';
+  function garbleString(text) {
+    var out = '';
+    for (var i = 0; i < text.length; i += 1) {
+      var ch = text[i];
+      if (ch === ' ' || ch === '\n' || ch === '\t') { out += ch; continue; }
+      out += GARBLE_ALPHABET[Math.floor(Math.random() * GARBLE_ALPHABET.length)];
+    }
+    return out;
+  }
+  LOS.ui._garbled = [];
+  LOS.ui.restoreGarbledText = function () {
+    var items = LOS.ui._garbled || [];
+    items.forEach(function (it) {
+      try { if (it.el.textContent === it.garbled) it.el.textContent = it.text; } catch (err) { /* элемент ушёл */ }
+    });
+    LOS.ui._garbled = [];
+    if (LOS.ui._garbleTimer) { global.clearTimeout(LOS.ui._garbleTimer); LOS.ui._garbleTimer = null; }
+  };
+  function garbleTextBurst() {
+    var root = LOS.ui.screenEl || LOS.ui.canvasWrap;
+    if (!root || !root.querySelectorAll) return;
+    LOS.ui.restoreGarbledText();
+    var G = DATA.engine.glitch;
+    var share = (typeof G.textShare === 'number') ? G.textShare : 0.5;
+    var ms = (typeof G.textMs === 'number') ? G.textMs : 750;
+    var pool = [];
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length; i += 1) {
+      var elx = all[i];
+      var t = '';
+      try { t = elx.textContent || ''; } catch (err) { continue; }
+      if (!t.trim()) continue;
+      if (elx.children && elx.children.length) continue;
+      if (elx === LOS.ui.princeEl || elx === LOS.ui.princeCaptionEl) continue;
+      pool.push(elx);
+    }
+    for (var j = pool.length - 1; j > 0; j -= 1) {
+      var k = Math.floor(Math.random() * (j + 1));
+      var tmp = pool[j]; pool[j] = pool[k]; pool[k] = tmp;
+    }
+    var count = Math.max(1, Math.floor(pool.length * share));
+    var items = [];
+    for (var m = 0; m < count && m < pool.length; m += 1) {
+      var el2 = pool[m];
+      var garbled = garbleString(el2.textContent || '');
+      items.push({ el: el2, text: el2.textContent, garbled: garbled });
+      el2.textContent = garbled;
+    }
+    LOS.ui._garbled = items;
+    LOS.ui._garbleTimer = global.setTimeout(function () { LOS.ui.restoreGarbledText(); }, ms);
+  }
+  LOS.ui.garbleTextBurst = garbleTextBurst;
+
   LOS.ui.glitch = function (kind) {
     if (kind === 'stop') { removeGlitch('patch'); return; }
     addGlitchLayers(kind);
+    if (kind === 'burst') garbleTextBurst();
   };
   LOS.ui.glitchCount = function (kind) {
     return glitchItems.filter(function (item) { return item.kind === kind; }).length;
@@ -2200,6 +2258,7 @@
     if (payload && payload.ok === false) LOS.ui.glitch('burst');
   });
   LOS.ui.destroy = function () {
+    if (LOS.ui.restoreGarbledText) LOS.ui.restoreGarbledText();
     if (LOS.ui.rafId) {
       global.cancelAnimationFrame(LOS.ui.rafId);
       LOS.ui.rafId = null;
