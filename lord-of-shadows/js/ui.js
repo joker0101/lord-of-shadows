@@ -567,7 +567,7 @@
       lbl.style.color = n.offline ? '#9aa3ab' : col;
       // статус читается без клика: LOST или OFFLINE с короткой причиной
       var dispName = n.kind === 'isp' ? n.name : n.id;
-      lbl.textContent = dispName + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE · ' + LOS.offlineShort(n) : ''));
+      lbl.textContent = dispName + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE' : ''));
       lbl.style.display = 'block';
       if (LOS.ui.selectedNodeId === n.id) {
         lbl.classList.add('is-selected');
@@ -1035,7 +1035,7 @@
       rows.push('<div class="tooltip__row">Дренаж: ' + drain + '%</div>');
       rows.push('<div class="tooltip__row">Доход: ' + income + ' CPU/нед</div>');
       rows.push('<div class="tooltip__row">Защита: ' + def + ' · риск ' + riskTxt + '</div>');
-      if (st.offline) rows.push('<div class="tooltip__row" style="color:#ffb020">OFFLINE: ' + st.offlineReason + ' · вернётся через ' + st.offlineWeeks + ' нед.</div>');
+      if (st.offline) rows.push('<div class="tooltip__row" style="color:#ffb020">OFFLINE</div>');
       if (st.lost) rows.push('<div class="tooltip__row" style="color:#ff4d5e">УТЕРЯН: копия удалена AV</div>');
       else if (st.quiet > 0) rows.push('<div class="tooltip__row" style="color:#29d9ff">Тихий режим</div>');
     } else {
@@ -1046,7 +1046,7 @@
       var lvl = LOS.hackLevel();
       var okLevel = lvl >= req;
       if (st.lost) rows.push('<div class="tooltip__row" style="color:#ff4d5e">Утерян: можно вернуть, взломав заново</div>');
-      if (st.offline) rows.push('<div class="tooltip__row" style="color:#ffb020">OFFLINE: ' + st.offlineReason + ' · вернётся через ' + st.offlineWeeks + ' нед.</div>');
+      if (st.offline) rows.push('<div class="tooltip__row" style="color:#ffb020">OFFLINE</div>');
       if (LOS.canRestore(node.id)) rows.push('<div class="tooltip__row" style="color:#00ff9c">Есть резервная копия: восстановить из копии</div>');
       if (node.kind === 'isp' || st.ispRevealed) {
         rows.push('<div class="tooltip__row" style="color:' + (okLevel ? '#ffb020' : '#ff4d5e') + '">Защита: ур. ' + req + ' · твой взлом: ур. ' + lvl + '</div>');
@@ -1199,6 +1199,7 @@
   function openMachinePanel(nodeId) {
     var node = LOS.state.nodes[nodeId];
     if (!node || (!node.owned && !(node.lost && LOS.canRestore(nodeId)))) return;
+    if (node.offline) { if (LOS.addLog) LOS.addLog('Машина отключена: панель недоступна.'); return; }
     var doc = global.document;
     if (!LOS.ui.machinePanel) {
       var modal = doc.createElement('div');
@@ -1282,10 +1283,12 @@
   // Пиксельное лицо Князя (v1.1.8.2): спрайт 15x7 блочными символами (пиксель = '██'),
   // глаза-клинья и рты по референсу игрока; взгляд — сдвиг глаз на пиксель (3x3).
   var FACE_PATTERNS = {
-    calmL: ['#####', '.####', '..###'],
-    calmR: ['#####', '####.', '###..'],
+    calmL: ['##...', '####.', '#####'],
+    calmR: ['...##', '.####', '#####'],
     wideL: ['.###.', '#####', '#####'],
     wideR: ['.###.', '#####', '#####'],
+    angryL: ['#####', '.####', '..###'],
+    angryR: ['#####', '####.', '###..'],
     shut: ['.....', '+++++', '.....'],
     xeye: ['#...#', '.###.', '#...#']
   };
@@ -1293,11 +1296,9 @@
     smile: [[3,5],[11,5],[4,6],[5,6],[6,6],[7,6],[8,6],[9,6],[10,6]],
     frown: [[5,5],[6,5],[7,5],[8,5],[9,5],[4,6],[10,6]],
     grin: [[4,5],[5,5],[6,5],[7,5],[8,5],[9,5],[10,5],[5,6],[6,6],[7,6],[8,6],[9,6]],
-    grinFang: [[4,5],[5,5],[6,5],[7,5],[8,5],[9,5],[10,5],[5,6],[6,6],[8,6],[9,6]],
-    smirk: [[3,5],[4,6],[5,6],[6,6],[7,6],[8,6],[9,6],[10,6]],
+    smirk: [[4,6],[5,6],[6,6],[7,6],[8,6],[9,6],[10,5],[11,5]],
     omouth: [[6,5],[7,5],[6,6],[7,6]],
     flat: [[5,6],[6,6],[7,6],[8,6],[9,6]],
-    flat3: [[6,6],[7,6],[8,6]],
     tiny: [[6,6],[7,6]]
   };
   function princeFaceText(mood, gx, gy, frame, blink) {
@@ -1310,13 +1311,12 @@
     var dx = x < -0.34 ? -1 : (x > 0.34 ? 1 : 0);
     var dy = y < -0.34 ? -1 : (y > 0.34 ? 1 : 0);
     var bl = !!blink;
-    var BROW_HEAVY = [[0,0],[1,0],[2,1],[3,1],[11,1],[12,1],[13,0],[14,0]];
-    var BROW_STEEP = [[0,0],[1,0],[2,1],[3,2],[11,2],[12,1],[13,0],[14,0]];
+    var BROW_FLAT = [[1,0],[2,0],[3,0],[4,0],[10,0],[11,0],[12,0],[13,0]];
     var BROW_RAISED = [[1,1],[2,0],[3,0],[11,0],[12,0],[13,1]];
     var BROW_SAD = [[2,1],[3,0],[4,0],[10,0],[11,0],[12,1]];
     var BROW_ONE = [[1,1],[2,0],[3,0]];
     var eyeL = FACE_PATTERNS.calmL, eyeR = FACE_PATTERNS.calmR;
-    var mouth = FACE_MOUTHS.smirk, brows = BROW_HEAVY;
+    var mouth = FACE_MOUTHS.smirk, brows = BROW_FLAT;
     var wantShift = true;
     if (mood === 'dead') {
       eyeL = FACE_PATTERNS.xeye; eyeR = FACE_PATTERNS.xeye;
@@ -1329,27 +1329,28 @@
       brows = [];
       wantShift = false;
     } else if (mood === 'av') {
+      eyeL = FACE_PATTERNS.angryL; eyeR = FACE_PATTERNS.angryR;
       mouth = FACE_MOUTHS.frown;
-      brows = BROW_STEEP;
+      brows = [];
     } else if (mood === 'paranoia') {
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
       mouth = FACE_MOUTHS.frown;
       brows = BROW_SAD;
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
     } else if (mood === 'hack') {
-      mouth = FACE_MOUTHS.grinFang;
+      mouth = FACE_MOUTHS.grin;
       if (((f % 4) + 4) % 4 === 2) { eyeR = FACE_PATTERNS.shut; } // подмигивание по кадрам
     } else if (mood === 'triumph') {
       eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
       mouth = FACE_MOUTHS.grin;
       brows = BROW_RAISED;
     } else if (mood === 'curious') {
-      // один глаз широкий, второй — щель; одна бровь поднята: подозрительный интерес, без милоты
-      eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.calmR;
-      mouth = FACE_MOUTHS.flat3;
+      // широко раскрытые глаза + «o»; одна бровь поднята — надменное любопытство
+      eyeL = FACE_PATTERNS.wideL; eyeR = FACE_PATTERNS.wideR;
+      mouth = FACE_MOUTHS.omouth;
       brows = BROW_ONE;
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; }
-    } else { // calm — тяжёлая бровь, глаза-щели, асимметричная ухмылка: меньше няшности
+    } else { // calm — клинья v1.1.8.2 + прямая тяжёлая бровь + ухмылка вбок: надменность
       if (bl) { eyeL = FACE_PATTERNS.shut; eyeR = FACE_PATTERNS.shut; brows = []; }
     }
     var stepX = wantShift ? dx : 0;
@@ -1607,6 +1608,7 @@
   });
   LOS.bus.on('av:open', function () { LOS.ui.princeSay(pickPhrase('avopen')); });
   LOS.bus.on('av:win', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('avwin')); });
+  LOS.bus.on('module:install', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('evo')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {
@@ -1680,13 +1682,11 @@
     }, 110);
   }
 
-  // Строка статуса: статус + причина + срок возврата.
+  // Строка статуса: LOST / OFFLINE / ONLINE. Причину и срок возврата не показываем (v1.1.8.4).
   function machineStatus(node) {
     var M = DATA.ui.machine;
     if (node.lost) return 'LOST';
-    if (node.offline) {
-      return M.offline + ' · ' + LOS.offlineShort(node) + ' · ' + M.offlineWeeks.replace('{n}', String(node.offlineWeeks));
-    }
+    if (node.offline) return M.offline;
     return node.quiet > 0 ? M.quiet : 'ONLINE';
   }
 
@@ -1797,8 +1797,7 @@
       '    <div class="machine-row"><span>' + M.cpuTemp + '</span><b id="machine-temp-val">' + thPanel.temp + '°C</b></div>',
       '    <div class="machine-row"><span>' + M.cpuFan + '</span><b id="machine-fan-val">' + (thPanel.fanActive ? M.cpuFanOn.replace('{n}', String(thPanel.fanRpm)) : M.cpuFanPassive) + '</b></div>',
       '    <div class="machine-row"><span>' + M.backup + '</span><b>' + (hasBackup ? M.backupYes : M.backupNo) + '</b></div>',
-      (node.offline ? '    <div class="machine-offline">OFFLINE: ' + node.offlineReason + ' · ' +
-        M.offlineWeeks.replace('{n}', String(node.offlineWeeks)) + '<br>' + M.offlineHint + '</div>' : ''),
+      (node.offline ? '    <div class="machine-offline">' + M.offline + '<br>' + M.offlineHint + '</div>' : ''),
       (LOS.throttleActive() ? '    <div class="machine-offline">' + M.throttled.replace('{n}', String(DATA.balance.throttle.incomeMult)) + '</div>' : ''),
       '  </div>',
       '</div>',

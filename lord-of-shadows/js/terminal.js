@@ -96,7 +96,7 @@
     if (guardNode && (guardNode.offline || guardNode.lost)) {
       if (LOS.addLog) LOS.addLog(guardNode.lost
         ? 'Узел потерян: терминал недоступен.'
-        : 'Машина отключена (' + LOS.offlineShort(guardNode) + '): терминал недоступен.');
+        : 'Машина отключена: терминал недоступен.');
       return;
     }
     if (!LOS.terminal.modal) {

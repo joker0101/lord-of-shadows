@@ -1451,7 +1451,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .prince-slot { position: absolute; left: 0; top: 5px; display: flex; align-items: flex-start; gap: 12px; will-change: transform; }
 .prince-card { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 10px; background: #070b0f; padding: 4px 10px 2px; }
 .prince-slot .prince-face { font-size: 10px; line-height: 1.2; margin: 0; }
-.prince-phrase { font-family: ui-monospace, "Courier New", monospace; font-size: 11px; line-height: 1.35; color: #7dffce; max-width: 320px; min-height: 30px; padding-top: 12px; text-align: left; }
+.prince-phrase { font-family: ui-monospace, "Courier New", monospace; font-size: 16px; line-height: 1.35; color: #7dffce; max-width: 380px; min-height: 44px; padding-top: 10px; text-align: left; }
 
 /* v1.1.7: лицо Князя — подвешенная CRT-голова, подпись-реплика, цвета по настроениям */
 .prince-face {

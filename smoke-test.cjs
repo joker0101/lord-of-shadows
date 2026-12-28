@@ -1875,16 +1875,14 @@ function finish() {
       String(offlineDelta));
     check('v1.1.5: майнер не сбрасывается при offline, но платит только после возврата',
       LOS.state.miners['PC-01'] === true && LOS.state.markedId === 'PC-01');
+    if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
     LOS.ui.openMachinePanel('PC-01');
-    const offlineHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
-    check('v1.1.3: в панели OFFLINE + причина + срок',
-      offlineHtml.indexOf('OFFLINE') >= 0 && offlineHtml.indexOf('нет электричества') >= 0 &&
-      offlineHtml.indexOf('вернётся через') >= 0);
+    check('v1.1.8.4: в выключенный ПК войти нельзя — панель не открывается',
+      !!LOS.ui.machinePanel && !LOS.ui.machinePanel.classList.contains('is-open'));
     LOS.bus.emit('network:change'); LOS.ui.updateLabels();
-    check('v1.1.3: подпись узла содержит OFFLINE и причину',
-      LOS.ui.labels['PC-01'].textContent.indexOf('OFFLINE') >= 0 &&
-      LOS.ui.labels['PC-01'].textContent.indexOf('нет света') >= 0 &&
-      LOS.ui.scene.getNode('PC-01').offline === true);
+    check('v1.1.8.4: подпись узла — просто OFFLINE, без причины',
+      LOS.ui.labels['PC-01'].textContent === 'PC-01 · OFFLINE' &&
+      LOS.ui.scene.getNode('PC-01').offline === true, LOS.ui.labels['PC-01'].textContent);
     check('v1.1.3: шанс offline при дренаже ≥40 заметно выше',
       DATA.balance.offline.highDrain === 40 && DATA.balance.offline.highDrainMult >= 3 &&
       DATA.balance.offline.baseChance > 0 && DATA.balance.offline.maxOffline <= 2);
@@ -1971,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.8.3: штамп сборки', LOS.BUILD === 'v1.1.8.3');
+    check('v1.1.8.4: штамп сборки', LOS.BUILD === 'v1.1.8.4');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -1979,20 +1977,24 @@ function finish() {
     DATA.balance.offline.reasons.forEach((reason) => {
       LOS.newGame(); LOS.state.screen = 'game';
       LOS.setOffline('PC-01', reason.id);
-      check('v1.1.4: подпись «OFFLINE · ' + reason.short + '»',
-        label('PC-01') === 'PC-01 · OFFLINE · ' + reason.short && LOS.ui.labels['PC-01'].style.color === '#9aa3ab', label('PC-01'));
+      check('v1.1.8.4: подпись «OFFLINE» без причины (' + reason.id + ')',
+        label('PC-01') === 'PC-01 · OFFLINE' && LOS.ui.labels['PC-01'].style.color === '#9aa3ab', label('PC-01'));
     });
     check('v1.1.4: короткие причины — выключен / нет света / поломка',
       DATA.balance.offline.reasons.map((r) => r.short).join('/') === 'выключен/нет света/поломка');
     LOS.newGame(); LOS.state.screen = 'game'; LOS.setOffline('PC-01', 'power');
-    LOS.ui.selectedNodeId = 'PC-01'; LOS.ui.openMachinePanel('PC-01');
-    const bodyHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
-    check('v1.1.4: панель — статус, причина и срок', bodyHtml.indexOf('>OFFLINE · нет света · вернётся через 3 нед.</b>') >= 0);
+    LOS.ui.selectedNodeId = 'PC-01';
+    if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.ui.openMachinePanel('PC-01');
+    check('v1.1.8.4: панель выключенной машины не открывается (причина/срок не показываются)',
+      !LOS.ui.machinePanel.classList.contains('is-open'));
     LOS.tickWeek();
-    check('v1.1.4: срок в открытой панели обновляется', status() === 'OFFLINE · нет света · вернётся через 2 нед.', status());
+    check('v1.1.8.4: срок тикает внутри (2 нед. осталось), но наружу не показывается',
+      LOS.state.nodes['PC-01'].offlineWeeks === 2 && LOS.state.nodes['PC-01'].offline === true);
     LOS.tickWeek(); LOS.tickWeek();
-    check('v1.1.4: после возврата статус ONLINE и подпись без пометки',
-      LOS.ui.machinePanel.querySelector('#machine-body').innerHTML.indexOf('>ONLINE</b>') >= 0 && label('PC-01') === 'PC-01');
+    LOS.ui.openMachinePanel('PC-01');
+    check('v1.1.4: после возврата панель открывается, статус ONLINE, подпись без пометки',
+      LOS.ui.machinePanel.classList.contains('is-open') && LOS.ui.machinePanel.querySelector('#machine-body').innerHTML.indexOf('>ONLINE</b>') >= 0 && label('PC-01') === 'PC-01');
     LOS.ui.machinePanel.classList.remove('is-open');
     LOS.newGame(); LOS.state.screen = 'game'; LOS.setOffline('PC-02', 'owner'); LOS.hidingFail('PC-02');
     check('v1.1.4: подпись «LOST», offline снят', label('PC-02') === 'PC-02 · LOST' && LOS.state.nodes['PC-02'].offline === false, label('PC-02'));
@@ -2468,11 +2470,11 @@ function finish() {
     }
     pc8.owned = false; // офлайн и не своя — захват запрещён именно выключением
     const capOff8 = LOS.canCapture('PC-01');
-    pc8.owned = true; // своя, но выключенная: панель открывается, терминал — disabled
+    pc8.owned = true; // своя, но выключенная: в v1.1.8.4 панель вообще не открывается
+    if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
     LOS.ui.openMachinePanel('PC-01');
-    const termHtml8 = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
-    check('v1.1.8: в офлайн нельзя ни захватить, ни открыть терминал (кнопка disabled)',
-      capOff8 === false && termHtml8.indexOf('id="machine-terminal" disabled') >= 0);
+    check('v1.1.8.4: в офлайн нельзя ни захватить, ни зайти в машину (панель закрыта)',
+      capOff8 === false && !!LOS.ui.machinePanel && !LOS.ui.machinePanel.classList.contains('is-open'));
     pc8.offline = false; pc8.owned = true;
 
     // --- Захват завершается по сроку вне недельного тика; lost отменяет ---
@@ -2546,18 +2548,18 @@ function finish() {
     check('v1.1.8.3: пулы фраз по обучению (l0..l3 ≥5, l0 с «Кто я?», learnUp и реакции на месте)',
       ['l0','l1','l2','l3'].every((k) => Array.isArray(PHB[k]) && PHB[k].length >= 5) &&
       PHB.l0.indexOf('Кто я?') >= 0 && !!PHB.learnUp && !!PHB.learnUp[3] &&
-      !!PHB.reactions && !!PHB.reactions.steal && !!PHB.reactions.avwin);
+      !!PHB.reactions && !!PHB.reactions.steal && !!PHB.reactions.avwin && Array.isArray(PHB.reactions.evo) && PHB.reactions.evo.length >= 5);
     const ftB = LOS.ui.princeFaceText;
     const rowB = (mood) => ftB(mood, 0, 0, 0, false).split('\n');
-    check('v1.1.8.3: calm злее — тяжёлая бровь в верхней строке + асимметричная ухмылка (низ сплошной)',
-      rowB('calm')[0].indexOf('██') >= 0 && rowB('calm')[6].indexOf('██████████████') >= 0);
-    check('v1.1.8.3: av — крутая бровь и дуга вниз (внизу нет сплошной полосы)',
-      rowB('av')[0].indexOf('██') >= 0 && rowB('av')[6].indexOf('████') < 0);
-    check('v1.1.8.3: hack — оскал с зазором-клыком (верхняя строка рта сплошная, нижняя с разрывом)',
-      rowB('hack')[5].indexOf('██████████████') >= 0 && rowB('hack')[6].indexOf('██████████') < 0 && rowB('hack')[6].indexOf('████') >= 0);
-    check('v1.1.8.3: curious без милоты — одна поднятая бровь слева и короткая черта рта',
-      rowB('curious')[0].indexOf('██') >= 0 && rowB('curious')[0].substring(16).indexOf('██') < 0 &&
-      rowB('curious')[6].indexOf('██████') >= 0 && rowB('curious')[5].indexOf('████') < 0);
+    check('v1.1.8.4: calm надменный — прямая бровь в строке 0, клинья v1.1.8.2, ухмылка с приподнятым правым углом',
+      rowB('calm')[0].indexOf('████████') >= 0 && rowB('calm')[6].indexOf('████████████') >= 0 && rowB('calm')[5].indexOf('████') >= 0);
+    check('v1.1.8.4: av — злые клинья в полную ширину сверху + дуга вниз, внизу нет сплошной полосы',
+      rowB('av')[1].indexOf('██████████') >= 0 && rowB('av')[5].indexOf('██████████') >= 0 && rowB('av')[6].indexOf('████████') < 0);
+    check('v1.1.8.4: hack — grin-трапеция v1.1.8.2 (верх шире низа)',
+      rowB('hack')[5].indexOf('██████████████') >= 0 && rowB('hack')[6].indexOf('██████████') >= 0);
+    check('v1.1.8.4: curious — одна бровь поднята, широкие глаза, рот «o» по центру',
+      rowB('curious')[0].indexOf('████') >= 0 && rowB('curious')[0].substring(16).indexOf('██') < 0 &&
+      rowB('curious')[5].indexOf('████') >= 0 && rowB('curious')[6].indexOf('████') >= 0 && rowB('curious')[6].indexOf('████████') < 0);
     check('v1.1.8.3: triumph — поднятые брови и большой оскал; ghost/dead по-прежнему читаются',
       rowB('triumph')[0].indexOf('██') >= 0 && rowB('triumph')[5].indexOf('██████████████') >= 0 &&
       rowB('ghost').join('').indexOf('▒▒') >= 0 && rowB('dead')[1].indexOf('██      ██') >= 0);
@@ -2575,6 +2577,32 @@ function finish() {
     check('v1.1.8.3: узел потерян — вспышка злого av', LOS.ui.princeMood() === 'av');
     PB.flashUntil = 0;
     check('v1.1.8.3: вспышки прошли — обратно calm', LOS.ui.princeMood() === 'calm');
+
+    // эволюция: эмоция + реплика
+    PB.flashUntil = 0; PB.phraseQueue.length = 0;
+    LOS.bus.emit('module:install', 'mod_test');
+    check('v1.1.8.4: эволюция — Князь эмоционально реагирует (triumph + реплика из evo-пула)',
+      LOS.ui.princeMood() === 'triumph' && PB.phraseQueue.some((t) => PHB.reactions.evo.indexOf(t) >= 0),
+      'queue=' + JSON.stringify(PB.phraseQueue));
+    PB.flashUntil = 0;
+    // офлайн: войти нельзя, причину не светим; лог без причины/срока
+    LOS.state.nodes['PC-01'].owned = true;
+    LOS.state.nodes['PC-01'].offline = true;
+    LOS.state.nodes['PC-01'].offlineReason = 'нет электричества';
+    LOS.state.nodes['PC-01'].offlineWeeks = 3;
+    if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+    LOS.ui.openMachinePanel('PC-01');
+    const lastLogB = (LOS.log || [])[0]; // LOS.log — unshift, новейшее первое
+    check('v1.1.8.4: офлайн-панель закрыта и в лог причина не пишется',
+      !LOS.ui.machinePanel.classList.contains('is-open') &&
+      !!lastLogB && lastLogB.text === 'Машина отключена: панель недоступна.' &&
+      DATA.logMessages.offline.indexOf('{reason}') < 0 && DATA.logMessages.offline.indexOf('{weeks}') < 0,
+      lastLogB && lastLogB.text);
+    LOS.state.nodes['PC-01'].offline = false; LOS.state.nodes['PC-01'].offlineReason = ''; LOS.state.nodes['PC-01'].offlineWeeks = 0;
+    // крупный текст фраз — CSS читаем с диска
+    const cssB = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const phraseRuleB = cssB.slice(cssB.indexOf('.prince-phrase'), cssB.indexOf('.prince-phrase') + 240);
+    check('v1.1.8.4: текст фраз крупный — 16px в CSS', phraseRuleB.indexOf('font-size: 16px') >= 0);
 
     // --- печатная машинка и парковка (с подменённой геометрией) ---
     const savedStripB = stripB.getBoundingClientRect, savedSlotB = slotB.getBoundingClientRect;
