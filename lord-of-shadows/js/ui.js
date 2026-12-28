@@ -1432,13 +1432,14 @@
   // автосмена треков по состоянию
   LOS.bus.on('screen:change', function (name) {
     if (!LOS.audio) return;
-    LOS.audio.setTrack(LOS.audio.trackFor(name));
+    if (name === 'game') LOS.audio.updateContext(LOS.gameContext());
+    else if (name === 'menu') LOS.audio.updateContext('menu');
   });
   LOS.bus.on('av:open', function () {
-    if (LOS.audio) LOS.audio.setTrack('av');
+    if (LOS.audio) LOS.audio.playTrack(LOS.audio.trackFor('av'));
   });
   LOS.bus.on('av:close', function () {
-    if (LOS.audio) LOS.audio.setTrack(LOS.state.screen === 'game' ? 'game' : 'menu');
+    if (LOS.audio) LOS.audio.updateContext(LOS.state.screen === 'game' ? LOS.gameContext() : 'menu');
   });
 
   LOS.ui.destroy = function () {
