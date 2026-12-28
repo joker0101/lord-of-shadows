@@ -244,6 +244,14 @@
     stage.appendChild(canvasWrap);
 
     var side = el('div', 'side');
+    // Лицо Князя Тьмы — сверху правой колонки (v1.1.6): эмоции по ситуации, взгляд за курсором
+    var facePanel = el('div', 'panel panel-prince');
+    facePanel.appendChild(el('div', 'panel-title', 'КНЯЗЬ ТЬМЫ'));
+    var faceEl = el('pre', 'prince-face');
+    faceEl.id = 'prince-face';
+    facePanel.appendChild(faceEl);
+    side.appendChild(facePanel);
+    LOS.ui.princeEl = faceEl;
     var logPanel = el('div', 'panel panel-log');
     logPanel.appendChild(el('div', 'panel-title', 'SYSTEM LOG'));
     var logEl = el('div', 'log');
@@ -260,10 +268,14 @@
     legendPanel.appendChild(el('div', 'panel-title', DATA.legend.title));
     var legendBody = el('div', 'legend-body');
     DATA.legend.types.forEach(function (t) {
-      legendBody.appendChild(el('div', 'legend-row', '▸ ' + t.label));
+      var rowT = el('div', 'legend-row legend-row--hot', '▸ ' + t.label);
+      rowT.addEventListener('click', function () { legendPulse('kind', t.id); });
+      legendBody.appendChild(rowT);
     });
     DATA.legend.statuses.forEach(function (t) {
-      legendBody.appendChild(el('div', 'legend-row', '▸ ' + t.label));
+      var rowS = el('div', 'legend-row legend-row--hot', '▸ ' + t.label);
+      rowS.addEventListener('click', function () { legendPulse('status', t.id); });
+      legendBody.appendChild(rowS);
     });
     DATA.legend.controls.forEach(function (t) {
       legendBody.appendChild(el('div', 'legend-row legend-row--dim', t));
@@ -317,6 +329,20 @@
 
     // цикл рендера + ввод
     bindCanvas(canvas);
+    // лицо Князя: взгляд следит за курсором; эмоции обновляются по шине событий
+    if (doc.addEventListener) {
+      doc.addEventListener('mousemove', function (e) {
+        var w = (global.innerWidth || 1280), h = (global.innerHeight || 720);
+        var nx = Math.max(-1, Math.min(1, Math.round((((e.clientX || 0) / w) - 0.5) * 2)));
+        var ny = Math.max(-1, Math.min(1, Math.round((((e.clientY || 0) / h) - 0.5) * 2)));
+        if (nx !== LOS.ui._gaze.x || ny !== LOS.ui._gaze.y) {
+          LOS.ui._gaze = { x: nx, y: ny };
+          LOS.ui.renderPrinceFace();
+        }
+      });
+    }
+    LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
+    LOS.ui.renderPrinceFace();
     return screen;
   }
 
@@ -1079,22 +1105,122 @@
     if (LOS.audio) LOS.audio.sfx('click', 0.25);
   }
 
-  // МАЙНЕР v2: свой на каждом захваченном ПК; кнопка ставит/снимает с дефолтным %
+  // --- Лицо Князя Тьмы (v1.1.6): ASCII, эмоции по ситуации, взгляд за курсором ---
+  LOS.ui._gaze = { x: 0, y: 0 };
+  function princeMood() {
+    var st = LOS.state;
+    if (!st || st.screen !== 'game') return 'calm';
+    if (LOS.gameContext() === 'loss') return 'dead';
+    if (st.avModalOpen || st.hidingOpen) return 'av';
+    if (st.ghost) return 'ghost';
+    if (LOS.paranoiaActive && LOS.paranoiaActive()) return 'paranoia';
+    var hacking = Object.keys(st.nodes).some(function (id) { return st.nodes[id].capturing; });
+    return hacking ? 'hack' : 'calm';
+  }
+  function princeEye(ch, gx) {
+    if (gx < 0) return '(' + ch + '  )';
+    if (gx > 0) return '(  ' + ch + ')';
+    return '( ' + ch + ' )';
+  }
+  function princeFaceText(mood, gx, gy) {
+    var browL = '  ‾‾‾‾      ‾‾‾‾  ';
+    var browR = browL;
+    var eyeCh = '@', mouth = '   \________/   ';
+    if (mood === 'paranoia') { browL = '  \/\/      \/\/  '; mouth = '   |‾‾‾‾‾‾‾‾|   '; }
+    else if (mood === 'av') { browL = '  \\\\      ////  '; mouth = '   |‾‾‾‾‾‾‾‾|   '; }
+    else if (mood === 'hack') { browL = '  ‾‾‾‾      ‾‾‾‾  '; mouth = '   ~‾‾‾‾‾‾‾‾~   '; }
+    else if (mood === 'ghost') { eyeCh = '-'; mouth = '       o        '; }
+    else if (mood === 'dead') { eyeCh = 'x'; mouth = '   ~~~~~~~~~~   '; }
+    var lid = gy > 0 ? '    ‾‾‾        ‾‾‾    ' : '                     ';
+    var eyes = '  ' + princeEye(eyeCh, gx) + '   ' + princeEye(eyeCh, gx) + '  ';
+    if (mood === 'ghost') eyes = '   (-_)     (-_)   ';
+    if (mood === 'dead') eyes = '   (x x)   (x x)   ';
+    return [
+      '      .--========--.      ',
+      '    /   ' + browL + ' \    ',
+      '   |    ' + lid + '    |   ',
+      '   |   ' + eyes + '   |   ',
+      '   |       ' + mouth + '  |   ',
+      '    \______________/    '
+    ].join('\n');
+  }
+  LOS.ui.princeMood = princeMood;
+  LOS.ui.renderPrinceFace = function () {
+    var elx = LOS.ui.princeEl;
+    if (!elx) return;
+    elx.textContent = princeFaceText(princeMood(), LOS.ui._gaze.x, LOS.ui._gaze.y);
+  };
+
+  // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
+  function legendPulse(kind, id) {
+    var hit = [];
+    var first = null;
+    Object.keys(LOS.state.nodes).forEach(function (nid) {
+      var n = LOS.state.nodes[nid];
+      var ok = false;
+      if (kind === 'kind') ok = n.kind === id;
+      else if (id === 'owned') ok = n.owned && !n.lost;
+      else if (id === 'free') ok = !n.owned && !n.lost && !n.hidden && n.visible;
+      else if (id === 'capturing') ok = !!n.capturing;
+      else if (id === 'lost') ok = !!n.lost;
+      if (!ok) return;
+      if (!first) first = nid;
+      var lbl = LOS.ui.labels && LOS.ui.labels[nid];
+      if (lbl) { lbl.classList.add('is-legend-pulse'); hit.push(lbl); }
+    });
+    if (first) LOS.ui.selectedNodeId = first;
+    if (hit.length) {
+      global.setTimeout(function () {
+        hit.forEach(function (l) { l.classList.remove('is-legend-pulse'); });
+      }, 1600);
+    }
+    LOS.bus.emit('state:change');
+  }
+
+  // МАЙНИНГ-КОНТУР: платная установка (цена от мощности узла); снятие бесплатно.
   function toggleMiner(nodeId) {
     var node = LOS.state.nodes[nodeId];
     if (!node || !node.owned || node.lost) return;
-    var wasOn = LOS.minerPct(nodeId) > 0;
-    if (wasOn) {
-      LOS.setMiner(nodeId, 0);
-      LOS.addLog('Майнер снят с ' + nodeId + '.');
-    } else {
-      var def = DATA.balance.miner.defaultPct;
-      LOS.setMiner(nodeId, def);
-      LOS.addLog('Майнер установлен на ' + nodeId + ': ' + def + '% загрузки, +' + LOS.minerYield(nodeId) + ' CPU/нед.');
+    if (LOS.minerInstalled(nodeId)) {
+      LOS.removeMiner(nodeId);
+      if (LOS.ui.machinePanel) renderMachineBody(nodeId);
+      LOS.bus.emit('state:change');
+      if (LOS.audio) LOS.audio.sfx('click', 0.3);
+    } else if (LOS.installMiner(nodeId)) {
+      if (LOS.audio) LOS.audio.sfx('inject', 0.3);
+      runInstallAnim(nodeId);
+      LOS.bus.emit('state:change');
+    } else if (LOS.ui.machinePanel) {
+      renderMachineBody(nodeId); // не хватило CPU — журнал уже сказал
     }
-    if (LOS.ui.machinePanel) renderMachineBody(nodeId);
-    LOS.bus.emit('state:change');
-    if (LOS.audio) LOS.audio.sfx(wasOn ? 'click' : 'inject', 0.3);
+  }
+
+  // Установка контура: поток символов в консоли панели (v1.1.6)
+  function runInstallAnim(nodeId) {
+    var body = LOS.ui.machinePanel && LOS.ui.machinePanel.querySelector('#machine-body');
+    var host = body && body.querySelector('#machine-install-anim');
+    if (!host) { renderMachineBody(nodeId); return; }
+    host.style.display = 'block';
+    var seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+    var lines = ['> miner_core.sys — инициализация контура...'];
+    for (var i = 0; i < 7; i += 1) {
+      var row = '';
+      for (var j = 0; j < 3; j += 1) {
+        var hex = Math.floor(rnd() * 65535).toString(16).toUpperCase();
+        while (hex.length < 4) hex = '0' + hex;
+        row += '0x' + hex + '  ';
+      }
+      lines.push('> ' + row + (rnd() > 0.5 ? 'OK' : '....'));
+    }
+    lines.push('> OK: контур активен, можно нагружать CPU');
+    var idx = 0;
+    host.textContent = '';
+    var timer = global.setInterval(function () {
+      host.textContent = lines.slice(0, idx + 1).join('\n');
+      idx += 1;
+      if (idx >= lines.length) { global.clearInterval(timer); renderMachineBody(nodeId); }
+    }, 110);
   }
 
   // Строка статуса: статус + причина + срок возврата.
@@ -1137,19 +1263,24 @@
     var hasBackup = !!LOS.state.backups[nodeId];
     var status = machineStatus(node);
     var statusColor = node.lost ? '#ff4d5e' : (node.offline ? '#9aa3ab' : (node.quiet > 0 ? '#29d9ff' : '#00ff9c'));
-    // --- Майнер v2: ползунок % загрузки; Сканер активности: график 24 ч + расписание ---
-    var minerBlock = '';
+    // --- Единая загрузка CPU (v1.1.6): один ползунок TOTAL; Сканер: ASCII-график + расписание W ---
+    var cpuBlock = '';
     var scanBlock = '';
+    var thPanel = LOS.thermal(node);
     if (node.owned && !node.lost && !node.hidden) {
-      var pctNow = LOS.minerPct(nodeId);
-      var yNow = LOS.minerYield(nodeId);
-      minerBlock = [
-        '<div class="machine-drain machine-miner">',
-        '  <label>' + M.minerPct + ' <span class="machine-miner-val">' + pctNow + '%</span></label>',
-        '  <input type="range" id="machine-miner-slider" min="0" max="100" step="5" value="' + pctNow + '">',
-        '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-miner-yield">+' + yNow + ' CPU/нед</b> · ' +
-          M.minerUpkeepLabel + ' <b id="machine-miner-up">−' + LOS.minerUpkeep(yNow) + '</b> · ' +
-          M.minerRiskLabel + ' <b id="machine-miner-risk">' + (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед</b></div>',
+      var bgNow = LOS.cpuBackground(nodeId);
+      var wNow = LOS.wormLoad(node);
+      var totalNow = Math.min(100, bgNow + wNow);
+      var installedNow = LOS.minerInstalled(nodeId);
+      cpuBlock = [
+        '<div class="machine-drain machine-cpu">',
+        '  <label>' + M.minerPct + ' <span class="machine-cpu-total-val">' + totalNow + '%</span></label>',
+        '  <input type="range" id="machine-cpu-slider" min="' + bgNow + '" max="100" step="1" value="' + totalNow + '"' + (installedNow ? '' : ' disabled') + '>',
+        '  <div class="machine-drain-hint">' + M.cpuBase + ' ~' + LOS.baseOsPct(nodeId) + '% · ' + M.cpuOwner + ' ~' + LOS.ownerAvgPct(nodeId) + '% · ' + M.cpuYou + ' <b id="machine-cpu-you">' + wNow + '%</b></div>',
+        '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-cpu-yield">+' + LOS.minerYield(nodeId) + ' CPU/нед</b> · ' +
+          M.minerRiskLabel + ' <b id="machine-cpu-risk">' + (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед</b></div>',
+        (installedNow ? '' : '  <div class="machine-drain-hint">' + M.minerNotInstalled + '</div>'),
+        '  <div id="machine-install-anim" class="machine-install-anim" style="display:none"></div>',
         '</div>'
       ].join('');
       var scanCfg = DATA.balance.activityScan;
@@ -1162,21 +1293,24 @@
         scanBlock = '<div class="machine-scan"><div class="machine-row"><span>' + M.scanner + '</span><b>' +
           M.scanRunning.replace('{n}', String(scanningLeft)) + '</b></div></div>';
       } else if (profile) {
-        var bars = '';
+        var glyphs = ' ▁▂▃▄▅▆▇█';
+        var aLine = '';
         for (var hb = 0; hb < 24; hb += 1) {
-          bars += '<span class="machine-activity-bar" title="' + hb + ':00 · ' + Math.round(profile[hb] * 100) + '%" style="height:' + Math.max(4, Math.round(profile[hb] * 100)) + '%"></span>';
+          var gi = Math.round(Math.max(0, Math.min(1, profile[hb])) * 7);
+          aLine += glyphs.charAt(gi);
         }
-        var schedNow = LOS.getMinerSchedule(nodeId) || [pctNow, pctNow, pctNow, pctNow];
+        var schedNow = LOS.getMinerSchedule(nodeId) || [wNow, wNow, wNow, wNow];
         var periodLabels = [M.scanPeriod0, M.scanPeriod1, M.scanPeriod2, M.scanPeriod3];
         var periodHtml = '';
         for (var pp = 0; pp < 4; pp += 1) {
           periodHtml += '<div class="machine-drain machine-scan-period"><label>' + periodLabels[pp] +
             ' <span class="machine-scan-period-val" data-period-val="' + pp + '">' + schedNow[pp] + '%</span></label>' +
-            '<input type="range" class="machine-scan-slider" data-period="' + pp + '" min="0" max="100" step="5" value="' + schedNow[pp] + '"></div>';
+            '<input type="range" class="machine-scan-slider" data-period="' + pp + '" min="0" max="80" step="5" value="' + schedNow[pp] + '"></div>';
         }
         scanBlock = '<div class="machine-scan">' +
           '<div class="machine-row"><span>' + M.scanner + '</span><b>' + M.scanDoneLabel + '</b></div>' +
-          '<div class="machine-activity-chart">' + bars + '</div>' +
+          '<pre class="machine-activity-ascii">' + aLine + '</pre>' +
+          '<div class="machine-activity-scale">' + M.scanHourScale + '</div>' +
           periodHtml +
           '<div class="machine-drain-hint">' + M.scanWeekYield + ': <b id="machine-scan-yield">+' +
             LOS.weekMinerYield(nodeId, schedNow) + ' CPU/нед</b> · риск <b id="machine-scan-risk">+' +
@@ -1196,28 +1330,26 @@
       '  <div class="machine-svg-wrap">', svgSchema(), '</div>',
       '  <div class="machine-stats">',
       '    <div class="machine-row"><span>' + M.power + '</span><b>' + node.power + '</b></div>',
-      '    <div class="machine-row"><span>' + M.drain + '</span><b>' + node.drain + '%</b></div>',
+      '    <div class="machine-row"><span>' + M.drain + '</span><b>' + LOS.wormLoad(node) + '%</b></div>',
       '    <div class="machine-row"><span>' + M.income + '</span><b>' + income + '</b></div>',
       '    <div class="machine-row"><span>' + M.defense + '</span><span class="machine-pips">' + pips + ' <b class="machine-level">' + M.defenseLevel + ' ' + node.hackReq + '</b></span></div>',
       '    <div class="machine-row"><span>' + M.risk + '</span><b id="machine-risk-val" class="machine-risk-' + riskLevel + '">' + risk.toFixed(2) + '%/нед</b></div>',
       '    <div class="machine-row"><span>' + M.avStatus + '</span><b id="machine-status" style="color:' + statusColor + '">' + status + '</b></div>',
-      '    <div class="machine-row"><span>' + M.miner + '</span><b>' + (hasMiner ? M.minerRowOn.replace('{pct}', String(LOS.minerPct(nodeId))).replace('{n}', String(LOS.minerYield(nodeId))) : '—') + '</b></div>',
+      '    <div class="machine-row"><span>' + M.miner + '</span><b>' + (hasMiner ? M.minerRowOn.replace('{w}', String(LOS.wormLoad(node))) : '—') + '</b></div>',
+      '    <div class="machine-row"><span>' + M.cpuTemp + '</span><b id="machine-temp-val">' + thPanel.temp + '°C</b></div>',
+      '    <div class="machine-row"><span>' + M.cpuFan + '</span><b id="machine-fan-val">' + (thPanel.fanActive ? M.cpuFanOn.replace('{n}', String(thPanel.fanRpm)) : M.cpuFanPassive) + '</b></div>',
       '    <div class="machine-row"><span>' + M.backup + '</span><b>' + (hasBackup ? M.backupYes : M.backupNo) + '</b></div>',
       (node.offline ? '    <div class="machine-offline">OFFLINE: ' + node.offlineReason + ' · ' +
         M.offlineWeeks.replace('{n}', String(node.offlineWeeks)) + '<br>' + M.offlineHint + '</div>' : ''),
       (LOS.throttleActive() ? '    <div class="machine-offline">' + M.throttled.replace('{n}', String(DATA.balance.throttle.incomeMult)) + '</div>' : ''),
       '  </div>',
       '</div>',
-      '<div class="machine-drain">',
-      '  <label>ДРЕНАЖ <span class="machine-drain-val">' + node.drain + '%</span></label>',
-      '  <input type="range" id="machine-drain-slider" min="' + DATA.balance.drain.min + '" max="' + DATA.balance.drain.max + '" step="' + DATA.balance.drain.step + '" value="' + node.drain + '">',
-      '  <div class="machine-drain-hint">Выше дренаж → выше доход и выше риск заметности.</div>',
-      '</div>',
-      minerBlock,
+      cpuBlock,
       scanBlock,
       '<div class="machine-actions">',
       '  <button type="button" class="btn" id="machine-terminal"' + (node.offline ? ' disabled' : '') + '>Открыть терминал</button>',
-      '  <button type="button" class="btn" id="machine-mark">' + (hasMiner ? M.minerOff : M.minerOn) + '</button>',
+      '  <button type="button" class="btn" id="machine-mark"' + (!hasMiner && LOS.state.cpu < LOS.minerInstallCost(nodeId) ? ' disabled' : '') + '>' +
+        (hasMiner ? M.minerOff : M.minerInstallBtn.replace('{c}', String(LOS.minerInstallCost(nodeId)))) + '</button>',
       (node.lost && hasBackup ? '  <button type="button" class="btn" id="machine-restore">' +
         M.backupRestore.replace('{n}', String(DATA.balance.backup.restoreCost)) + '</button>' :
         (!node.lost && !hasBackup ? '  <button type="button" class="btn" id="machine-backup">' +
@@ -1226,38 +1358,36 @@
       '<div class="machine-hint">' + M.minerHint + '</div>'
     ].join('');
     body.innerHTML = bodyHtml;
-    var slider = body.querySelector('#machine-drain-slider');
-    slider.addEventListener('input', function () {
-      var v = Number(slider.value);
-      node.drain = v;
-      body.querySelector('.machine-drain-val').textContent = v + '%';
-      // пересчёт риска в реальном времени
-      var r = 100 * LOS.nodeNoticeChance(node);
-      var lvl = r < 1 ? 'low' : (r < 5 ? 'mid' : 'high');
-      var riskEl = body.querySelector('#machine-risk-val');
-      if (riskEl) {
-        riskEl.textContent = r.toFixed(2) + '%/нед';
-        riskEl.className = 'machine-risk-' + lvl;
-      }
-      LOS.bus.emit('state:change');
-    });
-    // Майнер v2: ползунок % загрузки — доход/обслуживание/риск пересчитываются живьём
-    var minerSlider = body.querySelector('#machine-miner-slider');
-    if (minerSlider) {
-      minerSlider.addEventListener('input', function () {
-        var v = Number(minerSlider.value);
-        LOS.setMiner(nodeId, v);
-        var valEl = body.querySelector('.machine-miner-val');
-        if (valEl) valEl.textContent = v + '%';
-        var yv = LOS.minerYield(nodeId, v);
-        var yEl = body.querySelector('#machine-miner-yield');
-        if (yEl) yEl.textContent = '+' + yv + ' CPU/нед';
-        var uEl = body.querySelector('#machine-miner-up');
-        if (uEl) uEl.textContent = '−' + LOS.minerUpkeep(yv);
-        var rEl = body.querySelector('#machine-miner-risk');
-        if (rEl) rEl.textContent = (100 * LOS.minerRisk(nodeId, v)).toFixed(2) + '%/нед';
-        var markBtn2 = body.querySelector('#machine-mark');
-        if (markBtn2) markBtn2.textContent = v > 0 ? M.minerOff : M.minerOn;
+    // Единая загрузка CPU: ползунок TOTAL — доход/риск/температура пересчитываются живьём
+    var cpuSlider = body.querySelector('#machine-cpu-slider');
+    if (cpuSlider) {
+      cpuSlider.addEventListener('input', function () {
+        if (!LOS.minerInstalled(nodeId)) return;
+        var bg = LOS.cpuBackground(nodeId);
+        var w = Math.round(Math.max(0, Math.min(DATA.balance.miner.maxW, Number(cpuSlider.value) - bg)));
+        node.drain = w;
+        if (LOS.state.minerSchedule[nodeId]) { delete LOS.state.minerSchedule[nodeId]; LOS.save(); }
+        var totalVal = body.querySelector('.machine-cpu-total-val');
+        if (totalVal) totalVal.textContent = Math.min(100, bg + w) + '%';
+        var youEl = body.querySelector('#machine-cpu-you');
+        if (youEl) youEl.textContent = w + '%';
+        var yEl = body.querySelector('#machine-cpu-yield');
+        if (yEl) yEl.textContent = '+' + LOS.minerYield(nodeId) + ' CPU/нед';
+        var rEl = body.querySelector('#machine-cpu-risk');
+        if (rEl) rEl.textContent = (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед';
+        var th2 = LOS.thermal(node);
+        var tEl = body.querySelector('#machine-temp-val');
+        if (tEl) tEl.textContent = th2.temp + '°C';
+        var fEl = body.querySelector('#machine-fan-val');
+        if (fEl) fEl.textContent = th2.fanActive ? M.cpuFanOn.replace('{n}', String(th2.fanRpm)) : M.cpuFanPassive;
+        var r = 100 * LOS.nodeNoticeChance(node);
+        var lvl = r < 1 ? 'low' : (r < 5 ? 'mid' : 'high');
+        var riskEl = body.querySelector('#machine-risk-val');
+        if (riskEl) {
+          riskEl.textContent = r.toFixed(2) + '%/нед';
+          riskEl.className = 'machine-risk-' + lvl;
+        }
+        LOS.bus.emit('state:change');
       });
     }
     var scanBtn = body.querySelector('#machine-scan-start');
@@ -1282,11 +1412,13 @@
           if (sy) sy.textContent = '+' + LOS.weekMinerYield(nodeId, vals) + ' CPU/нед';
           var sr = body.querySelector('#machine-scan-risk');
           if (sr) sr.textContent = '+' + (100 * LOS.weekMinerRisk(nodeId, vals)).toFixed(2) + '%/нед';
-          var avgPct = Math.round((vals[0] + vals[1] + vals[2] + vals[3]) / 4);
-          var ms = body.querySelector('#machine-miner-slider');
-          if (ms) ms.value = avgPct;
-          var mv = body.querySelector('.machine-miner-val');
-          if (mv) mv.textContent = avgPct + '%';
+          var avgW = Math.round((vals[0] + vals[1] + vals[2] + vals[3]) / 4);
+          var ms = body.querySelector('#machine-cpu-slider');
+          if (ms) ms.value = Math.min(100, LOS.cpuBackground(nodeId) + avgW);
+          var mv = body.querySelector('.machine-cpu-total-val');
+          if (mv) mv.textContent = Math.min(100, LOS.cpuBackground(nodeId) + avgW) + '%';
+          var my = body.querySelector('#machine-cpu-you');
+          if (my) my.textContent = avgW + '%';
         });
       });
     }

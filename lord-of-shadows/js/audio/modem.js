@@ -295,6 +295,53 @@
       src.buffer = buffer;
       return src;
     },
+    // классический dial-up handshake: гудок -> набор -> звонки -> ответ 2100 ->
+    // свипы/кваки -> шум согласования -> финальная несущая (профиль по году)
+    renderHandshake: function (ctx, year) {
+      var modern = (year || 1995) >= 2000;
+      var dur = modern ? 4.6 : 7.4;
+      var out = new Float32Array(Math.ceil(dur * SAMPLE_RATE));
+      var random = createRandom(0x1995);
+      // гудок готовности (350+440)
+      addVoice(out, 0, 0.45, { freq: 350, gain: 0.28, attack: 0.01, release: 0.02 });
+      addVoice(out, 0, 0.45, { freq: 440, gain: 0.18, attack: 0.01, release: 0.02 });
+      // DTMF-набор номера
+      var num = '84955550195';
+      for (var i = 0; i < num.length; i += 1) addKey(out, 0.55 + i * 0.13, 0.09, num[i], 0.75);
+      var t = 0.55 + num.length * 0.13 + 0.15;
+      // звонки: длинные гудки 440 Гц
+      addVoice(out, t, 1.1, { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
+      addVoice(out, t + 1.9, 1.1, { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
+      var a = t + 3.2;
+      // ответ станции: 2100 Гц
+      addVoice(out, a, 0.55, { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
+      // V.34: свип 300->3000 и тренировочные кваки
+      addVoice(out, a + 0.6, modern ? 0.9 : 1.4, {
+        freq: function (p) { return 300 + (3000 - 300) * p; }, gain: 0.22, attack: 0.02, release: 0.08 });
+      for (var k = 0; k < 6; k += 1) {
+        addVoice(out, a + 0.7 + k * 0.22, 0.03, { freq: 2100 + k * 120, gain: 0.13, attack: 0.002, release: 0.002 });
+      }
+      // шум согласования + FSK-варбл
+      var nStart = a + (modern ? 1.6 : 2.2);
+      addNoise(out, nStart, modern ? 0.8 : 1.2, { gain: 0.24, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
+      var bits = [];
+      for (var b = 0; b < 16; b += 1) bits.push(b % 2 === 0 ? 1 : 0);
+      addFsk(out, nStart + 0.1, bits, { baud: 9, mark: 1270, space: 1070 }, 0.3);
+      // финальная несущая: CONNECT
+      var c = nStart + (modern ? 1.0 : 1.5);
+      addVoice(out, c, 0.45, { freq: 1800, gain: 0.3, attack: 0.005, release: 0.02 });
+      addVoice(out, c, 0.45, { freq: 2400, gain: 0.3, attack: 0.005, release: 0.02 });
+      normalize(out, 0.75);
+      return out;
+    },
+    playHandshake: function (ctx, year) {
+      var samples = modem.renderHandshake(ctx, year);
+      var buffer = ctx.createBuffer(1, samples.length, SAMPLE_RATE);
+      buffer.getChannelData(0).set(samples);
+      var src = ctx.createBufferSource();
+      src.buffer = buffer;
+      return src;
+    },
     // carrier-drop + noise-burst + нисходящий buzz (обрыв связи)
     playDrop: function (ctx) {
       var out = new Float32Array(Math.ceil(0.6 * SAMPLE_RATE));

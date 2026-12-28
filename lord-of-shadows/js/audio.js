@@ -200,17 +200,26 @@
       [523, 659, 784, 1047].forEach(function (f, k) { blip(t + k * 0.09, f, 0.065, 'triangle', 0.055); });
       noise(t + 0.39, 0.045, 0.035, 6000, 1.5);
     } else if (kind === 'server') {
-      // 0–0.84: дозвон. 0.95–1.35: ответ. 1.5–2.15: рукопожатие.
+      // классический dial-up handshake по эпохам (LOS.modem): набор, звонки, V.34/V.90
+      if (LOS.modem && LOS.modem.playHandshake) {
+        try {
+          var src = LOS.modem.playHandshake(ctx, (LOS.state && LOS.state.year) || 1995);
+          var g = ctx.createGain();
+          g.gain.value = 0.85;
+          src.connect(g);
+          g.connect(A.sfxGain);
+          src.start(t);
+          var rig = A.rig || ensureRig();
+          if (rig) rig.duck(0.35, src.buffer ? src.buffer.duration : 5);
+          return;
+        } catch (e) { /* ниже — запасной короткий сигнал */ }
+      }
       DTMF.forEach(function (pair, k) {
         var at = t + k * 0.14;
         blip(at, pair[0], 0.09, 'sine', 0.055);
         blip(at, pair[1], 0.09, 'sine', 0.055);
       });
       blip(t + 0.95, 2100, 0.4, 'sine', 0.075);
-      noise(t + 1.5, 0.55, 0.075, 1800, 0.6);
-      for (i = 0; i < 6; i += 1) blip(t + 1.5 + i * 0.09, 900 + i * 170, 0.055, 'square', 0.025);
-      var rig = A.rig || ensureRig();
-      if (rig) rig.duck(0.45, 2.2);
     } else if (kind === 'disconnect') {
       blip(t, 1400, 0.18, 'square', 0.05, 180);
       noise(t + 0.18, 0.012, 0.22, 2500, 0.7);
@@ -714,7 +723,6 @@
     on('capture:start', function (p) {
       var sec = (p && p.sec) || 5;
       A._hack = { start: now(), end: now() + sec * 1000 };
-      if (LOS.modem && LOS.state) A.modem(LOS.modem.profileForYear(LOS.state.year));
       A.stinger('hack');
       refreshSoon();
     });

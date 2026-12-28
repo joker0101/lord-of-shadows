@@ -612,41 +612,42 @@ console.log('\n== Механики v1.0.6 (M1 ghost / M2 mark) ==');
   check('M1: ghost — notice не бросается', notices === 0, String(notices));
   LOS.state.ghost = false;
 
-  // M2 -> v1.1.5: майнер v2 — свой % на каждом ПК, доход от мощности, обслуживание вычитается
-  const minerNet = (id, pct) => LOS.minerYield(id, pct) - LOS.minerUpkeep(LOS.minerYield(id, pct));
+  // M2 -> v1.1.6: майнер = платный контур; доход узла идёт от «вашей части» W (поле drain)
   cpu0 = LOS.state.cpu;
-  LOS.setMiner('PC-01', 100);
+  LOS.installMiner('PC-01');
+  check('M2(v1.1.6): установка контура списывает цену installBase+power', LOS.state.cpu === cpu0 - LOS.minerInstallCost('PC-01'));
+  cpu0 = LOS.state.cpu; // цена уже списана
   LOS.state.detection = 0; LOS.state.paused = false; // без случайного «заметил»
   LOS.tickWeek();
-  check('M2(v1.1.5): майнер v2 — доход по мощности и % минус обслуживание', LOS.state.cpu - cpu0 === incFull + minerNet('PC-01', 100), (LOS.state.cpu - cpu0) + '/' + (incFull + minerNet('PC-01', 100)));
+  check('M2(v1.1.6): доход тика с контуром = доход узлов от W', LOS.state.cpu - cpu0 === incFull && LOS.state.miners['PC-01'] === true, (LOS.state.cpu - cpu0) + '/' + incFull);
 
-  // второй майнер на другом ПК независим: оба платят одновременно
+  // второй контур на другом ПК независим
+  LOS.installMiner('PC-02');
   cpu0 = LOS.state.cpu;
-  LOS.setMiner('PC-02', 100);
   LOS.state.detection = 0; LOS.state.paused = false; // без случайного «заметил»
   LOS.tickWeek();
-  check('M2(v1.1.5): майнеры на двух ПК платят одновременно', LOS.state.cpu - cpu0 === incFull + minerNet('PC-01', 100) + minerNet('PC-02', 100) && LOS.state.miners['PC-01'] === 100 && LOS.state.miners['PC-02'] === 100);
+  check('M2(v1.1.6): два контура независимы', LOS.state.cpu - cpu0 === incFull && LOS.state.miners['PC-01'] === true && LOS.state.miners['PC-02'] === true);
 
-  // потеря узла с майнером: его запись снята на тике, остальные продолжают платить
+  // потеря узла с контуром: контур снят на тике, W обнулён
   LOS.state.nodes['PC-02'].lost = true;
   const incAfterLoss = expIncome();
   cpu0 = LOS.state.cpu;
   LOS.state.detection = 0; LOS.state.paused = false; // без случайного «заметил»
   LOS.tickWeek();
-  check('M2(v1.1.5): потеря узла снимает его майнер, второй платит', LOS.state.miners['PC-02'] === undefined && LOS.state.cpu - cpu0 === incAfterLoss + minerNet('PC-01', 100));
+  check('M2(v1.1.6): потеря узла снимает контур и W', LOS.state.miners['PC-02'] === undefined && LOS.state.nodes['PC-02'].drain === 0 && LOS.state.cpu - cpu0 === incAfterLoss);
   LOS.state.nodes['PC-02'].lost = false;
-  LOS.setMiner('PC-02', 0);
+  LOS.removeMiner('PC-02');
 
-  // сейв пишет поля; старый сейв без полей -> дефолты; markedId без miners мигрирует на defaultPct
+  // сейв пишет поля; старый сейв (markedId без miners) мигрирует в контур {id:true}
   LOS.state.ghost = true;
-  LOS.setMiner('PC-01', 0); LOS.setMiner('PC-03', 45);
+  LOS.removeMiner('PC-01'); LOS.installMiner('PC-03');
   LOS.save();
   const rawG = JSON.parse(storage['lord_of_shadows_save_v6']);
-  check('M1/M2: сейв пишет ghost/markedId/miners', rawG.ghost === true && rawG.miners && rawG.miners['PC-03'] === 45 && rawG.markedId === 'PC-03');
+  check('M1/M2: сейв пишет ghost/markedId/miners', rawG.ghost === true && rawG.miners && rawG.miners['PC-03'] === true && rawG.markedId === 'PC-03');
   delete rawG.ghost; delete rawG.miners;
   storage['lord_of_shadows_save_v6'] = JSON.stringify(rawG);
   check('M1/M2: старый сейв без полей читается', LOS.load() === true);
-  check('M1/M2->v1.1.5: старый сейв -> ghost=false, markedId мигрировал в miners@defaultPct', LOS.state.ghost === false && LOS.state.miners['PC-03'] === DATA.balance.miner.defaultPct);
+  check('M1/M2->v1.1.6: старый сейв -> ghost=false, markedId мигрировал в контур', LOS.state.ghost === false && LOS.state.miners['PC-03'] === true);
 
   // вернуть состояние как было до блока (для UI-секции ниже)
   storage['lord_of_shadows_save_v6'] = JSON.stringify(raw);
@@ -1246,35 +1247,35 @@ function finish() {
     check('v1.1.1: задержки успокоения сохранены',
       LOS.audio._contextDelay('pc') === 350 && LOS.audio._contextDelay('server') === 350 && LOS.audio._contextDelay('quiet') === 2000);
 
-    // Блок 2 (v1.1.5): майнер v2 платит по мощности/%, переживает сейв, снимается с машиной.
+    // Блок 2 (v1.1.6): контур за цену платит доходом узла от W, переживает сейв, снимается с машиной.
     fresh();
-    LOS.setMiner('PC-01', 100);
-    const net100 = LOS.minerYield('PC-01', 100) - LOS.minerUpkeep(LOS.minerYield('PC-01', 100));
+    LOS.installMiner('PC-01');
+    LOS.state.nodes['PC-01'].drain = 50;
+    const wIncome = LOS.nodeIncome(LOS.state.nodes['PC-01']);
     let cpuBefore = LOS.state.cpu;
     LOS.tickWeek(); LOS.tickWeek();
-    check('v1.1.5: майнер v2 за 2 тика даёт ровно 2×(yield−обслуживание)', LOS.state.cpu - cpuBefore === 2 * net100, String(LOS.state.cpu - cpuBefore) + '/' + 2 * net100);
-    const minerLine = DATA.logMessages.minerTwo.replace('{node}', 'PC-01')
-      .replace('{n}', String(LOS.minerYield('PC-01', 100))).replace('{c}', String(LOS.minerUpkeep(LOS.minerYield('PC-01', 100))));
-    check('v1.1.5: каждое начисление майнера пишется в журнал (доход и обслуживание)',
-      LOS.log.filter((entry) => entry.text === minerLine).length >= 2);
+    check('v1.1.6: контур за 2 тика даёт ровно 2×доход узла от W', LOS.state.cpu - cpuBefore === 2 * wIncome, String(LOS.state.cpu - cpuBefore) + '/' + 2 * wIncome);
+    const installLine = DATA.logMessages.minerInstalled.replace('{node}', 'PC-01').replace('{c}', String(LOS.minerInstallCost('PC-01')));
+    check('v1.1.6: установка контура пишется в журнал с ценой',
+      LOS.log.some((entry) => entry.text === installLine));
     LOS.save();
     LOS.state.cpu = 0;
-    check('v1.1.5: сейв с майнером v2 загружается', LOS.load() === true && LOS.state.miners['PC-01'] === 100);
+    check('v1.1.6: сейв с контуром загружается', LOS.load() === true && LOS.state.miners['PC-01'] === true);
     cpuBefore = LOS.state.cpu; LOS.tickWeek();
-    check('v1.1.5: загруженный майнер v2 продолжает платить', LOS.state.cpu - cpuBefore === net100);
+    check('v1.1.6: загруженный контур продолжает платить (W в сейве)', LOS.state.cpu - cpuBefore === wIncome);
     LOS.hidingFail('PC-01');
-    check('v1.1.5: потеря машины снимает её майнер (markedId-зеркало пусто)', LOS.state.miners['PC-01'] === undefined && LOS.state.markedId === null);
+    check('v1.1.6: потеря машины снимает контур и W (зеркало пусто)', LOS.state.miners['PC-01'] === undefined && LOS.state.markedId === null && LOS.state.nodes['PC-01'].drain === 0);
     cpuBefore = LOS.state.cpu; LOS.tickWeek();
-    check('v1.1.5: после потери майнер не начисляет CPU', LOS.state.cpu === cpuBefore);
-    fresh(); LOS.setMiner('PC-02', 100); LOS.state.nodes['PC-02'].hidden = true;
+    check('v1.1.6: после потери контура начислений нет', LOS.state.cpu === cpuBefore);
+    fresh(); LOS.installMiner('PC-02'); LOS.state.nodes['PC-02'].hidden = true;
     cpuBefore = LOS.state.cpu; LOS.tickWeek();
-    check('v1.1.5: скрытие машины снимает майнер без начисления', LOS.state.miners['PC-02'] === undefined && LOS.state.cpu === cpuBefore);
+    check('v1.1.6: скрытие машины снимает контур без начислений', LOS.state.miners['PC-02'] === undefined && LOS.state.cpu === cpuBefore);
     fresh();
     Object.keys(LOS.state.nodes).forEach((id) => { if (LOS.state.nodes[id].owned) LOS.state.nodes[id].drain = 30; });
     const fullIncome = Object.keys(LOS.state.nodes).reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0);
-    LOS.setMiner('PC-01', 100); LOS.state.ghost = true; cpuBefore = LOS.state.cpu; LOS.tickWeek();
-    check('v1.1.5: в ТИШИНЕ сначала ×0.5 по узлам, затем майнер v2 целиком',
-      LOS.state.cpu - cpuBefore === Math.floor(fullIncome * 0.5) + net100);
+    LOS.installMiner('PC-01'); LOS.state.ghost = true; cpuBefore = LOS.state.cpu; LOS.tickWeek();
+    check('v1.1.6: в ТИШИНЕ доход ×0.5 по узлам (контур доход не добавляет сверх W)',
+      LOS.state.cpu - cpuBefore === Math.floor(fullIncome * 0.5));
 
     // Блок 3: все connect(...) работают на mock-AudioContext; server делает duck.
     const oldEnsure = LOS.audio.ensure, oldCtx = LOS.audio.ctx, oldSfx = LOS.audio.sfxGain;
@@ -1499,11 +1500,12 @@ function finish() {
     check('audit: F3-оверлей реально переключается', LOS.ui.overlayF3.classList.contains('is-on') !== f3Before);
     LOS.ui.toggleF3();
 
-    // Ползунок дренажа меняет и доход, и живой риск в панели.
-    fresh(); LOS.ui.openMachinePanel('PC-01');
-    const slider = LOS.ui.machinePanel.querySelector('#machine-drain-slider');
-    const oldRisk = LOS.nodeNoticeChance(LOS.state.nodes['PC-01']); slider.value = '50'; slider.dispatchEvent({ type: 'input' });
-    check('audit: ползунок дренажа меняет риск в панели',
+    // Единый ползунок CPU меняет W (drain) и живой риск в панели (v1.1.6).
+    fresh(); LOS.installMiner('PC-01'); LOS.ui.openMachinePanel('PC-01');
+    const slider = LOS.ui.machinePanel.querySelector('#machine-cpu-slider');
+    const oldRisk = LOS.nodeNoticeChance(LOS.state.nodes['PC-01']);
+    slider.value = String(LOS.cpuBackground('PC-01') + 50); slider.dispatchEvent({ type: 'input' });
+    check('audit(v1.1.6): ползунок загрузки CPU меняет W и риск в панели',
       LOS.state.nodes['PC-01'].drain === 50 && LOS.nodeNoticeChance(LOS.state.nodes['PC-01']) > oldRisk &&
       LOS.ui.machinePanel.querySelector('#machine-risk-val').textContent.indexOf('%') >= 0);
 
@@ -1586,10 +1588,10 @@ function finish() {
     }
     check('v1.1.2: полная прокачка ≥30 недель, каждый модуль ≥3 недель на своей стадии',
       weeks >= 30 && minWeeks >= 3, weeks.toFixed(0) + ' недель, минимум ' + minWeeks.toFixed(1));
-    check('v1.1.5: desc майнера описывает формулу v2, журнал — доход и обслуживание',
-      DATA.ui.machine.minerHint.indexOf('%') >= 0 && DATA.ui.machine.minerHint.indexOf('мощности') >= 0 &&
-      DATA.logMessages.minerTwo.indexOf('{n}') >= 0 && DATA.logMessages.minerTwo.indexOf('{c}') >= 0 &&
-      DATA.balance.miner.rate > 0 && DATA.balance.miner.upkeepK > 0);
+    check('v1.1.6: desc контура описывает единый ползунок, журнал — цену установки',
+      DATA.ui.machine.minerHint.indexOf('ползунок') >= 0 && DATA.ui.machine.minerHint.indexOf('CPU') >= 0 &&
+      DATA.logMessages.minerInstalled.indexOf('{c}') >= 0 &&
+      DATA.balance.miner.installBase > 0 && DATA.balance.miner.maxW === 80);
     console.log('  экономика: старт ' + startIncome + ' CPU/нед, середина ' + midIncome + ', конец ' + endIncome +
       ', полная прокачка ≈' + weeks.toFixed(0) + ' недель (дренаж ' + drainAvg + '%)');
 
@@ -1730,7 +1732,7 @@ function finish() {
       DATA.evolution.modules.filter((m) => m.branch === 'infect').every((m) => m.desc.indexOf('уровень взлома') >= 0));
 
     // --- Блок 5: майнер привязан к узлу ----------------------------------------
-    fresh(); LOS.setMiner('PC-01', 40);
+    fresh(); LOS.installMiner('PC-01');
     LOS.ui.openMachinePanel('PC-01'); LOS.ui.machinePanel.classList.remove('is-open');
     LOS.terminal.open('PC-01'); LOS.terminal.close(); LOS.bus.emit('ui:context');
     LOS.save(); LOS.load();
@@ -1739,11 +1741,11 @@ function finish() {
     const lostText = DATA.logMessages.minerLost.replace('{node}', 'PC-01');
     check('v1.1.2: потеря машины с майнером — сброс, журнал и новость',
       LOS.state.markedId === null && LOS.log.some((e) => e.text === lostText) && LOS.ui.newsEl.textContent === lostText);
-    fresh(); LOS.setMiner('PC-01', 50); LOS.ui.openMachinePanel('PC-02');
+    fresh(); LOS.installMiner('PC-01'); LOS.ui.openMachinePanel('PC-02');
     LOS.ui.machinePanel.querySelector('#machine-mark').dispatchEvent({ type: 'click' });
-    check('v1.1.5: второй майнер кнопкой не снимает первый, установка — с сообщением',
-      LOS.state.miners['PC-01'] === 50 && LOS.state.miners['PC-02'] === DATA.balance.miner.defaultPct &&
-      LOS.log.some((e) => e.text.indexOf('Майнер установлен на PC-02') >= 0));
+    check('v1.1.6: второй контур кнопкой не снимает первый, установка — с сообщением о цене',
+      LOS.state.miners['PC-01'] === true && LOS.state.miners['PC-02'] === true &&
+      LOS.log.some((e) => e.text.indexOf('Майнинг-контур установлен на PC-02') >= 0));
     LOS.ui.machinePanel.classList.remove('is-open');
   })();
 
@@ -1858,7 +1860,7 @@ function finish() {
 
     // --- Блок 3: OFFLINE --------------------------------------------------------
     fresh(); noRandom();
-    LOS.setMiner('PC-01', 100);
+    LOS.installMiner('PC-01');
     Object.keys(LOS.state.nodes).forEach((id) => { if (LOS.state.nodes[id].owned) LOS.state.nodes[id].drain = 30; });
     const beforeOffline = incomeFor(startIds);
     check('v1.1.3: принудительный offline по причине «нет электричества»',
@@ -1872,7 +1874,7 @@ function finish() {
       offlineDelta === beforeOffline - LOS.nodeIncome(Object.assign({}, LOS.state.nodes['PC-01'], { offline: false })) - DATA.balance.minerCpu,
       String(offlineDelta));
     check('v1.1.5: майнер не сбрасывается при offline, но платит только после возврата',
-      LOS.state.miners['PC-01'] === 100 && !LOS.log.some((e) => e.text.indexOf('Майнинг PC-01') >= 0));
+      LOS.state.miners['PC-01'] === true && LOS.state.markedId === 'PC-01');
     LOS.ui.openMachinePanel('PC-01');
     const offlineHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
     check('v1.1.3: в панели OFFLINE + причина + срок',
@@ -1896,7 +1898,7 @@ function finish() {
     LOS.tickWeek(); LOS.tickWeek();
     check('v1.1.5: через N недель узел снова в сети, майнер платит по yield',
       LOS.state.nodes['PC-01'].offline === false && LOS.state.nodes['PC-01'].offlineWeeks === 0 &&
-      LOS.log.some((e) => e.text === DATA.logMessages.offlineBackMiner.replace('{node}', 'PC-01').replace('{n}', String(LOS.minerYield('PC-01', 100)))));
+      LOS.log.some((e) => e.text === DATA.logMessages.offlineBackMiner.replace('{node}', 'PC-01').replace('{n}', String(LOS.minerYield('PC-01')))));
     restoreRandom();
 
     // --- Блок 4: резервная копия ------------------------------------------------
@@ -2131,26 +2133,44 @@ function finish() {
     LOS.state.detection = 0;
     check('v1.1.5: дирижёр отдаёт ровно один трек на контекст', !!LOS.audio.trackFor(LOS.gameContext({ ignoreLoss: true })));
 
-    // --- Блок 4: майнер v2 ---
+    // --- Блок 4 (v1.1.6): единый ползунок CPU, платный контур, тепловой режим ---
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
     Object.keys(LOS.state.nodes).forEach((id) => { LOS.state.nodes[id].drain = 0; });
-    check('v1.1.5: minerYield по формуле power×pct/100×rate',
-      LOS.minerYield('PC-01', 100) === Math.round(10 * DATA.balance.miner.rate) &&
-      LOS.minerYield('SW-LAN', 50) === Math.round(50 * 0.5 * DATA.balance.miner.rate));
-    check('v1.1.5: обслуживание = ceil(yield × upkeepK)',
-      LOS.minerUpkeep(10) === Math.ceil(10 * DATA.balance.miner.upkeepK));
-    check('v1.1.5: риск майнера растёт с % загрузки',
-      LOS.minerRisk('PC-01', 100) > LOS.minerRisk('PC-01', 50) && LOS.minerRisk('PC-01', 50) > LOS.minerRisk('PC-01', 10));
-    LOS.setMiner('PC-01', 100); LOS.setMiner('SW-LAN', 100);
+    check('v1.1.6: фон узла = ОС 15–20% + владелец (среднее профиля ×25)',
+      LOS.baseOsPct('PC-01') >= 15 && LOS.baseOsPct('PC-01') <= 20 &&
+      LOS.cpuBackground('PC-01') === LOS.baseOsPct('PC-01') + LOS.ownerAvgPct('PC-01'));
+    check('v1.1.6: цена контура = installBase + power',
+      LOS.minerInstallCost('PC-01') === DATA.balance.miner.installBase + 10);
+    LOS.state.cpu = 1000;
+    const cpuStart = LOS.state.cpu;
+    check('v1.1.6: установка контура списывает цену', LOS.installMiner('PC-01') === true && LOS.state.cpu === cpuStart - LOS.minerInstallCost('PC-01'));
+    check('v1.1.6: повторная установка запрещена', LOS.installMiner('PC-01') === false);
+    LOS.state.nodes['PC-01'].drain = 80;
+    check('v1.1.6: доход контура = доход узла от W (drain)', LOS.minerYield('PC-01') === LOS.nodeIncome(LOS.state.nodes['PC-01']));
+    check('v1.1.6: риск контура = notice-формула от W', LOS.minerRisk('PC-01') === LOS.nodeNoticeChance(LOS.state.nodes['PC-01']));
+    check('v1.1.6: thermal 1995 — пассивное охлаждение (кулер 0 об/мин)',
+      LOS.state.year === 1995 && LOS.thermal('PC-01').fanActive === false && LOS.thermal('PC-01').fanRpm === 0 && LOS.thermal('PC-01').temp > 60);
+    LOS.state.year = 1996;
+    const th96 = LOS.thermal('PC-01');
+    LOS.state.year = 1999;
+    const th99 = LOS.thermal('PC-01');
+    check('v1.1.6: thermal с 1996 — активный кулер; с 1999 тише',
+      th96.fanActive === true && th96.fanRpm > 0 && th99.fanRpm < th96.fanRpm);
+    LOS.state.year = 1996;
+    check('v1.1.6: шум кулера при total>65 даёт риск; без нагрузки риска нет',
+      LOS.noiseRisk('PC-01') > 0 && LOS.thermal('PC-01').total > DATA.balance.thermal.noisyTotal);
+    LOS.installMiner('SW-LAN');
+    LOS.state.nodes['SW-LAN'].drain = 50;
     const cpuB = LOS.state.cpu;
     LOS.tickWeek();
-    const expMiner = (LOS.minerYield('PC-01', 100) - LOS.minerUpkeep(LOS.minerYield('PC-01', 100))) +
-      (LOS.minerYield('SW-LAN', 100) - LOS.minerUpkeep(LOS.minerYield('SW-LAN', 100)));
-    check('v1.1.5: два майнера платят за тик; markedId — зеркало первого',
-      LOS.state.cpu - cpuB === expMiner && !!LOS.state.markedId && LOS.state.miners[LOS.state.markedId] > 0);
-    LOS.setMiner('PC-01', 0);
-    check('v1.1.5: снятие одного майнера не трогает другой', LOS.state.miners['PC-01'] === undefined && LOS.state.miners['SW-LAN'] === 100);
-    check('v1.1.5: setMiner на незахваченный узел запрещён', LOS.setMiner('ISP-1', 50) === false);
+    check('v1.1.6: два контура платят доходом узлов от W; markedId — зеркало',
+      LOS.state.cpu - cpuB === LOS.nodeIncome(LOS.state.nodes['PC-01']) + LOS.nodeIncome(LOS.state.nodes['SW-LAN']) && !!LOS.state.markedId && LOS.state.miners[LOS.state.markedId] === true);
+    LOS.removeMiner('PC-01');
+    check('v1.1.6: снятие контура обнуляет W и не трогает другой',
+      LOS.state.miners['PC-01'] === undefined && LOS.state.nodes['PC-01'].drain === 0 && LOS.state.miners['SW-LAN'] === true);
+    check('v1.1.6: installMiner на незахваченный узел запрещён', LOS.installMiner('ISP-1') === false);
+    LOS.state.cpu = 0;
+    check('v1.1.6: без CPU установка контура запрещена', LOS.installMiner('PC-02') === false);
 
     // --- Блок 5: сканер активности и расписание майнера ---
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
@@ -2173,26 +2193,114 @@ function finish() {
       JSON.stringify(LOS.activityProfile('PC-01')) === JSON.stringify(LOS.activityProfile('PC-01')));
     LOS.setOffline('PC-02', 'power');
     check('v1.1.5: скан на OFFLINE-машине запрещён', LOS.startActivityScan('PC-02') === false);
-    const flatRisk = LOS.weekMinerRisk('PC-01', [100, 100, 100, 100]);
-    const nightRisk = LOS.weekMinerRisk('PC-01', [100, 0, 0, 0]);
-    check('v1.1.5: weekMinerYield по расписанию — среднее % по периодам',
-      LOS.weekMinerYield('PC-01', [0, 0, 0, 100]) === Math.round(10 * 0.25 * DATA.balance.miner.rate));
-    check('v1.1.5: weekMinerRisk конечен; ночной-only ≤ плоского 100%',
+    const flatRisk = LOS.weekMinerRisk('PC-01', [80, 80, 80, 80]);
+    const nightRisk = LOS.weekMinerRisk('PC-01', [80, 0, 0, 0]);
+    check('v1.1.6: weekMinerYield по расписанию — среднее W по периодам',
+      LOS.weekMinerYield('PC-01', [0, 0, 0, 80]) === Math.round(10 * 20 / 100));
+    check('v1.1.6: weekMinerRisk конечен; ночной-only ≤ плоского максимума',
       Number.isFinite(flatRisk) && flatRisk >= 0 && nightRisk <= flatRisk);
-    LOS.setMinerSchedule('PC-01', [0, 0, 0, 100]);
-    check('v1.1.5: расписание ставит базовый % майнера равным среднему',
-      LOS.state.miners['PC-01'] === 25 && LOS.getMinerSchedule('PC-01')[3] === 100);
+    LOS.installMiner('PC-01');
+    check('v1.1.6: расписание требует установленный контур', LOS.setMinerSchedule('PC-01', [0, 0, 0, 80]) === true);
+    check('v1.1.6: расписание ставит W недели равным среднему по периодам',
+      LOS.state.nodes['PC-01'].drain === 20 && LOS.getMinerSchedule('PC-01')[3] === 80);
     LOS.ui.openMachinePanel('PC-01');
     const panelHtml = LOS.ui.machinePanel.querySelector('#machine-body').innerHTML;
-    check('v1.1.5: панель показывает график 24 ч, ползунки периодов и майнера',
-      panelHtml.indexOf('machine-activity-chart') >= 0 && panelHtml.indexOf('machine-scan-slider') >= 0 && panelHtml.indexOf('machine-miner-slider') >= 0);
+    check('v1.1.6: панель показывает ASCII-график со шкалой, единый ползунок CPU и периоды',
+      panelHtml.indexOf('machine-activity-ascii') >= 0 && panelHtml.indexOf('machine-activity-scale') >= 0 && panelHtml.indexOf('00') >= 0 &&
+      panelHtml.indexOf('machine-scan-slider') >= 0 && panelHtml.indexOf('machine-cpu-slider') >= 0);
     LOS.ui.machinePanel.classList.remove('is-open');
-    LOS.setMiner('PC-03', 100);
+    LOS.installMiner('PC-03');
     LOS.setOffline('PC-03', 'owner');
     LOS.tickWeek();
-    check('v1.1.5: OFFLINE ставит майнер на паузу без сброса записи', LOS.state.miners['PC-03'] === 100);
+    check('v1.1.6: OFFLINE ставит контур на паузу без сброса записи', LOS.state.miners['PC-03'] === true);
 
     Math.random = realRnd;
+  })();
+
+
+  // ============================ v1.1.6: сеть без лучей, лицо Князя, handshake ============================
+  console.log('\n== v1.1.6 ==');
+  (function () {
+    // --- Сеть: GuaranteedLayer не рисует связи к непоявившимся узлам ---
+    if (LOS.GuaranteedLayer && LOS.Camera) {
+      LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+      const mkCtx = (counter) => ({
+        stroke: () => { counter.lines += 1; }, beginPath() {}, moveTo() {}, lineTo() {},
+        arc() {}, fillRect() {}, strokeRect() {}, fillText() {}, strokeText() {},
+        clearRect() {}, save() {}, restore() {}, scale() {}, measureText: () => ({ width: 10 })
+      });
+      const mkLayer = (counter) => {
+        const c = LOS.GuaranteedLayer.create({ getContext: () => mkCtx(counter), width: 0, height: 0, style: {} });
+        c.resize(800, 600, 1);
+        return c;
+      };
+      const camA = new LOS.Camera(); camA.update(16 / 9);
+      const nodesA = Object.keys(LOS.state.nodes).map((id) => {
+        const n = LOS.state.nodes[id];
+        return { id, x: n.x, y: n.y, z: n.z, kind: n.kind, owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, lost: n.lost };
+      });
+      const byA = {}; nodesA.forEach((n) => { byA[n.id] = n; });
+      const linksA = DATA.topology.links.map((l) => ({ a: byA[l.a], b: byA[l.b], trunk: !!l.trunk }));
+      const cntReal = { lines: 0 };
+      mkLayer(cntReal).render(nodesA, linksA, camA, null);
+      nodesA.forEach((n) => { n.visible = true; });
+      const cntAll = { lines: 0 };
+      mkLayer(cntAll).render(nodesA, linksA, camA, null);
+      check('v1.1.6: GuaranteedLayer не рисует связи к непоявившимся узлам (1995)',
+        cntReal.lines > 0 && cntReal.lines < cntAll.lines, cntReal.lines + '/' + cntAll.lines);
+    } else {
+      check('v1.1.6: GuaranteedLayer доступен', false);
+    }
+
+    // --- Лицо Князя: DOM, эмоции, взгляд ---
+    check('v1.1.6: лицо Князя смонтировано в правой колонке', !!LOS.ui.princeEl && LOS.ui.princeEl.id === 'prince-face');
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.detection = 0; LOS.state.ghost = false;
+    LOS.ui._paranoiaFix = null;
+    LOS.state._paranoiaOn = false;
+    LOS._paranoiaOn = false;
+    LOS.ui.renderPrinceFace();
+    const calmFace = LOS.ui.princeEl.textContent;
+    check('v1.1.6: спокойное лицо рисуется', calmFace.indexOf('@') >= 0 && LOS.ui.princeMood() === 'calm');
+    LOS.state.detection = 85;
+    LOS.ui.renderPrinceFace();
+    check('v1.1.6: paranoia меняет лицо', LOS.ui.princeMood() === 'paranoia' && LOS.ui.princeEl.textContent !== calmFace);
+    LOS.state.detection = 0;
+    LOS.ui._gaze = { x: 1, y: 0 };
+    LOS.ui.renderPrinceFace();
+    const gazeFace = LOS.ui.princeEl.textContent;
+    LOS.ui._gaze = { x: 0, y: 0 };
+    LOS.ui.renderPrinceFace();
+    check('v1.1.6: зрачки следят за курсором (gaze меняет кадр)', gazeFace !== LOS.ui.princeEl.textContent);
+    LOS.state.ghost = true;
+    LOS.ui.renderPrinceFace();
+    check('v1.1.6: ТИШИНА — закрытые глаза', LOS.ui.princeMood() === 'ghost' && LOS.ui.princeEl.textContent.indexOf('(-_)') >= 0);
+    LOS.state.ghost = false;
+
+    // --- Handshake модема: полный dial-up, профиль по году ---
+    check('v1.1.6: LOS.modem.renderHandshake существует', !!(LOS.modem && typeof LOS.modem.renderHandshake === 'function' && typeof LOS.modem.playHandshake === 'function'));
+    if (LOS.modem && LOS.modem.renderHandshake) {
+      const hs95 = LOS.modem.renderHandshake(null, 1995);
+      const hs00 = LOS.modem.renderHandshake(null, 2000);
+      check('v1.1.6: handshake 1995 длиннее 2000 (V.34 полный, V.90 короче)',
+        hs95.length > LOS.modem.SAMPLE_RATE * 5 && hs00.length < hs95.length && hs00.length > LOS.modem.SAMPLE_RATE * 2);
+    }
+    if (LOS.audio && LOS.audio.connect) {
+      const savedCtx = LOS.audio.ctx, savedEnsure = LOS.audio.ensure;
+      if (!savedCtx) {
+        LOS.audio.ensure = () => LOS.audio.ctx;
+        LOS.audio.ctx = {
+          currentTime: 0, sampleRate: 44100, destination: {},
+          createBuffer: (ch, len) => ({ length: len, duration: len / 44100, getChannelData: () => new Float32Array(len) }),
+          createBufferSource: () => ({ buffer: null, connect() {}, start() {} }),
+          createGain: () => ({ gain: { value: 1 }, connect() {} }),
+          createOscillator: () => ({ frequency: { value: 0 }, type: '', connect() {}, start() {}, stop() {} })
+        };
+        LOS.audio.sfxGain = { connect() {} };
+      }
+      LOS.audio.connect('server');
+      check('v1.1.6: connect(server) — handshake без ошибок (mock ctx)', LOS.audio._lastConnect === 'server');
+      LOS.audio.ctx = savedCtx; LOS.audio.ensure = savedEnsure;
+    }
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

@@ -105,7 +105,8 @@
     miners: {},              // майнер v2: nodeId -> % загрузки CPU узла (0..100)
     activity: {},            // nodeId -> профиль активности владельца (24 часа), после скана
     scans: {},               // nodeId -> недель до конца скана активности
-    minerSchedule: {},       // nodeId -> [pct: ночь 00-06, утро 06-12, день 12-18, вечер 18-24]
+    minerSchedule: {},       // nodeId -> [W: ночь 00-06, утро 06-12, день 12-18, вечер 18-24]
+    thermalWarnWeek: {},     // nodeId -> weekIndex последнего предупреждения о перегреве
     briefingShown: false,   // одноразовая строка брифинга в журнале
     patchLoad: 0,           // тики с повышенной нагрузкой после самопатча
     avHintShown: false,     // подсказка новичка в дуэли показана
@@ -222,6 +223,7 @@
     LOS.state.activity = {};
     LOS.state.scans = {};
     LOS.state.minerSchedule = {};
+    LOS.state.thermalWarnWeek = {};
     LOS.state.briefingShown = false;
     LOS.state.backups = {};
     LOS.state.weekIndex = 0;
@@ -280,31 +282,66 @@
     return Math.max(0, base * (1 - m.noticeMult));
   };
 
-  // --- Майнер v2 (v1.1.5) -------------------------------------------------------
-  // Майнер ставится на КАЖДЫЙ захваченный ПК: state.miners = { nodeId: pct 0..100 }.
-  // Доход = round(power x pct/100 x MINER_RATE); обслуживание = ceil(yield x upkeepK);
-  // риск = riskK x (pct/100)^2 x фактор активности периода — добавляется в detection.
-  LOS.minerPct = function (nodeId) {
-    var v = LOS.state.miners[nodeId];
-    return (typeof v === 'number' && v > 0) ? Math.round(Math.min(100, v)) : 0;
+  // --- Единая загрузка CPU и майнинг-контур (v1.1.6) -------------------------------
+  // См. хелперы ниже: фон (ОС+владелец) + «ваша часть» W в поле drain.
+  // --- Единая загрузка CPU и майнинг-контур (v1.1.6) ----------------------------
+  // Один ползунок TOTAL: фон = ОС (15-20%) + владелец (0-25%). «Ваша часть» W хранится
+  // в поле узла drain (0..80); доход/риск узла считаются от W прежними формулами.
+  // Контур майнера — платная установка: пока не установлен, W принудительно 0.
+  LOS.baseOsPct = function (nodeId) { return 15 + (nodeHash(nodeId) % 6); }; // 15..20%
+  LOS.ownerAvgPct = function (nodeId) {
+    var prof = LOS.activityProfile(nodeId);
+    var sum = 0;
+    for (var i = 0; i < 24; i += 1) sum += prof[i];
+    return Math.round((sum / 24) * 25);
   };
-  LOS.hasMiner = function (nodeId) { return LOS.minerPct(nodeId) > 0; };
-  LOS.minerYield = function (nodeId, pct) {
+  LOS.cpuBackground = function (nodeId) { return LOS.baseOsPct(nodeId) + LOS.ownerAvgPct(nodeId); };
+  LOS.wormLoad = function (node) {
+    if (!node) return 0;
+    var sched = LOS.state.minerSchedule[node.id];
+    if (sched) {
+      var sum = 0;
+      for (var p = 0; p < 4; p += 1) sum += sched[p] || 0;
+      return Math.round(sum / 4);
+    }
+    return Math.max(0, node.drain || 0);
+  };
+  LOS.cpuTotal = function (nodeId) {
     var n = nodeById(nodeId);
     if (!n) return 0;
-    var p = (typeof pct === 'number') ? pct : LOS.minerPct(nodeId);
-    if (!(p > 0)) return 0;
-    return Math.round((n.power || 0) * p / 100 * DATA.balance.miner.rate);
+    return Math.min(100, LOS.cpuBackground(nodeId) + LOS.wormLoad(n));
   };
-  LOS.minerUpkeep = function (yieldCpu) {
-    return Math.ceil((yieldCpu || 0) * DATA.balance.miner.upkeepK);
-  };
-  LOS.setMiner = function (nodeId, pct) {
+  LOS.minerInstalled = function (nodeId) { return LOS.state.miners[nodeId] === true; };
+  LOS.hasMiner = LOS.minerInstalled;
+  LOS.minerInstallCost = function (nodeId) {
     var n = nodeById(nodeId);
-    if (!n || !n.owned || n.lost || n.hidden) return false;
-    pct = Math.round(Math.max(0, Math.min(100, Number(pct) || 0)));
-    if (pct > 0) LOS.state.miners[nodeId] = pct; else delete LOS.state.miners[nodeId];
-    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null; // легаси-зеркало для старых сейвов
+    return DATA.balance.miner.installBase + (n ? (n.power || 0) : 0);
+  };
+  LOS.installMiner = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (!n || !n.owned || n.lost || n.hidden || LOS.minerInstalled(nodeId)) return false;
+    var cost = LOS.minerInstallCost(nodeId);
+    if (LOS.state.cpu < cost) {
+      LOS.addLog(DATA.logMessages.minerNoCpu.replace('{c}', String(cost)));
+      return false;
+    }
+    LOS.state.cpu -= cost;
+    LOS.state.miners[nodeId] = true;
+    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
+    LOS.addLog(DATA.logMessages.minerInstalled.replace('{node}', n.name).replace('{c}', String(cost)));
+    LOS.save();
+    LOS.bus.emit('state:change');
+    LOS.bus.emit('miner:installed', nodeId);
+    return true;
+  };
+  LOS.removeMiner = function (nodeId) {
+    var n = nodeById(nodeId);
+    if (!LOS.state.miners[nodeId]) return false;
+    delete LOS.state.miners[nodeId];
+    if (n) n.drain = 0;
+    delete LOS.state.minerSchedule[nodeId];
+    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
+    LOS.addLog(DATA.logMessages.minerRemoved.replace('{node}', n ? n.name : String(nodeId)));
     LOS.save();
     LOS.bus.emit('state:change');
     return true;
@@ -313,15 +350,15 @@
     var sc = LOS.state.minerSchedule[nodeId];
     return sc ? sc.slice() : null;
   };
+  // Расписание: «ваша часть» W по 4 периодам суток (0..maxW). Среднее пишется в drain.
   LOS.setMinerSchedule = function (nodeId, schedule) {
     var n = nodeById(nodeId);
-    if (!n || !n.owned || n.lost) return false;
+    if (!n || !n.owned || n.lost || !LOS.minerInstalled(nodeId)) return false;
+    var maxW = DATA.balance.miner.maxW;
     var out = [];
-    for (var p = 0; p < 4; p += 1) out.push(Math.round(Math.max(0, Math.min(100, Number(schedule[p]) || 0))));
+    for (var p = 0; p < 4; p += 1) out.push(Math.round(Math.max(0, Math.min(maxW, Number(schedule[p]) || 0))));
     LOS.state.minerSchedule[nodeId] = out;
-    var avg = Math.round((out[0] + out[1] + out[2] + out[3]) / 4);
-    if (avg > 0) LOS.state.miners[nodeId] = avg; else delete LOS.state.miners[nodeId];
-    LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
+    n.drain = Math.round((out[0] + out[1] + out[2] + out[3]) / 4);
     LOS.save();
     LOS.bus.emit('state:change');
     return true;
@@ -364,50 +401,72 @@
     for (var h = period * 6; h < period * 6 + 6; h += 1) sum += prof[h] || 0;
     return sum / 6;
   };
-  // Взвешенный расписанием фактор риска для тика: доля периода x риск периода.
-  LOS.activityRiskFactor = function (nodeId) {
-    var sched = LOS.state.minerSchedule[nodeId];
-    if (!sched || !LOS.state.activity[nodeId]) return 1;
-    var num = 0, den = 0;
-    for (var p = 0; p < 4; p += 1) {
-      var share = sched[p] || 0;
-      if (!(share > 0)) continue;
-      num += share * (0.3 + 0.7 * LOS.periodActivity(nodeId, p));
-      den += share;
-    }
-    return den > 0 ? num / den : 1;
-  };
-  LOS.minerRisk = function (nodeId, pct) {
-    var p = (typeof pct === 'number') ? pct : LOS.minerPct(nodeId);
-    if (!(p > 0)) return 0;
-    return DATA.balance.miner.riskK * Math.pow(p / 100, 2) * LOS.activityRiskFactor(nodeId);
-  };
-  // Недельный доход майнера по расписанию из 4 периодов (без расписания — по базовому %).
+  // Доход недели при расписании: W по периодам усредняется, доход = power x avgW/100.
   LOS.weekMinerYield = function (nodeId, schedule) {
     var n = nodeById(nodeId);
     if (!n) return 0;
     var sc = schedule || LOS.getMinerSchedule(nodeId);
-    var pct;
+    var w;
     if (sc) {
       var sum = 0;
       for (var p = 0; p < 4; p += 1) sum += (sc[p] || 0);
-      pct = sum / 4;
+      w = sum / 4;
     } else {
-      pct = LOS.minerPct(nodeId);
+      w = Math.max(0, n.drain || 0);
     }
-    return Math.round((n.power || 0) * pct / 100 * DATA.balance.miner.rate);
+    return Math.round((n.power || 0) * w / 100);
   };
-  // Недельный риск майнера по расписанию: среднее рисков 4 периодов.
+  // Риск недели при расписании: среднее по периодам от notice-формулы узла,
+  // период масштабируется активностью владельца x(0.3+0.7*activity_p) — ночью безопаснее.
   LOS.weekMinerRisk = function (nodeId, schedule) {
+    var n = nodeById(nodeId);
+    if (!n) return 0;
     var sc = schedule || LOS.getMinerSchedule(nodeId);
-    if (!sc) return LOS.minerRisk(nodeId);
+    if (!sc) return LOS.nodeNoticeChance(n);
+    var cfg = DATA.balance.drain;
     var total = 0;
     for (var p = 0; p < 4; p += 1) {
-      var v = sc[p] || 0;
-      total += DATA.balance.miner.riskK * Math.pow(v / 100, 2) * (0.3 + 0.7 * LOS.periodActivity(nodeId, p));
+      var base = cfg.noticeBase * Math.pow((sc[p] || 0) / 10, 2) * (0.7 + 0.3 * n.defense);
+      total += base * (0.3 + 0.7 * LOS.periodActivity(nodeId, p));
     }
     return total / 4;
   };
+  // Доход/риск контура для UI: с расписанием — по периодам, без — текущий drain узла.
+  LOS.minerYield = function (nodeId) {
+    return (LOS.state.minerSchedule[nodeId] && LOS.minerInstalled(nodeId))
+      ? LOS.weekMinerYield(nodeId) : LOS.nodeIncome(nodeById(nodeId));
+  };
+  LOS.minerRisk = function (nodeId) {
+    return (LOS.state.minerSchedule[nodeId] && LOS.minerInstalled(nodeId))
+      ? LOS.weekMinerRisk(nodeId) : LOS.nodeNoticeChance(nodeById(nodeId));
+  };
+
+  // --- Тепловой режим: температура CPU, кулер, шум (v1.1.6) ------------------------
+  // 1995: пассивное охлаждение (парк 486/Pentium ранних — радиаторы без вентиляторов);
+  // с 1996 — активный кулер (Pentium II 1997 — стандарт); с 1999 — тише.
+  LOS.thermal = function (node) {
+    var n = (typeof node === 'string') ? nodeById(node) : node;
+    var total = n ? LOS.cpuTotal(n.id) : 0;
+    var th = DATA.balance.thermal;
+    var year = LOS.state.year || 1995;
+    var fanActive = year >= th.fanYear;
+    var heatK = fanActive ? 0.9 : 1.4;
+    var temp = Math.min(120, Math.round(30 + total * 0.5 + Math.max(0, total - th.noisyTotal) * heatK));
+    var rpm = 0;
+    if (fanActive) {
+      rpm = total <= 25 ? 850 : Math.round(850 + ((total - 25) / 75) * 4350);
+      if (year >= th.quietYear) rpm = Math.round(rpm * 0.8);
+    }
+    return { total: total, temp: temp, fanActive: fanActive, fanRpm: rpm, noisy: fanActive && total > th.noisyTotal };
+  };
+  LOS.noiseRisk = function (node) {
+    var th = DATA.balance.thermal;
+    var t = LOS.thermal(node);
+    if (!t.noisy) return 0;
+    var quiet = (LOS.state.year || 1995) >= th.quietYear ? 0.7 : 1;
+    return 0.35 * ((t.total - th.noisyTotal) / (100 - th.noisyTotal)) * quiet;
+  };
+
   LOS.startActivityScan = function (nodeId) {
     var n = nodeById(nodeId);
     var cfg = DATA.balance.activityScan;
@@ -1040,7 +1099,7 @@
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
       if (n.owned && !n.hidden && !n.lost && !n.offline) {
-        var i = LOS.nodeIncome(n);
+        var i = (LOS.state.minerSchedule[id] && LOS.minerInstalled(id)) ? LOS.weekMinerYield(id) : LOS.nodeIncome(n);
         inc += i;
         if (n.quiet > 0) n.quiet -= 1;
       }
@@ -1048,20 +1107,6 @@
     // ТИШИНА: ТИШИНА режет доход недели вдвое (floor по сумме); M2: метка +3 после этого множителя
     if (LOS.state.ghost) inc = Math.floor(inc * 0.5);
     if (LOS.throttleActive()) inc = Math.floor(inc * DATA.balance.throttle.incomeMult);
-    // майнер v2: доход по мощности узла и %, обслуживание вычитается здесь же;
-    // строка в журнал — каждую неделю по каждому активному майнеру
-    Object.keys(LOS.state.miners).forEach(function (id) {
-      var mn = LOS.state.nodes[id];
-      if (!mn || !mn.owned || mn.lost || mn.hidden || mn.offline) return;
-      var pct = LOS.state.miners[id];
-      if (!(pct > 0)) return;
-      var y = LOS.minerYield(id, pct);
-      var up = LOS.minerUpkeep(y);
-      inc += y - up;
-      if (y > 0) {
-        LOS.addLog(DATA.logMessages.minerTwo.replace('{node}', mn.name).replace('{n}', String(y)).replace('{c}', String(up)));
-      }
-    });
     if (inc > 0) {
       LOS.state.cpu += inc;
       LOS.bus.emit('state:change');
@@ -1071,15 +1116,24 @@
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
       if (!LOS.state.ghost && n.owned && !n.lost && !n.offline && n.quiet <= 0) { // ТИШИНА: в ТИШИНЕ риска нет
-        detectionInc += LOS.nodeNoticeChance(n);
+        detectionInc += (LOS.state.minerSchedule[id] && LOS.minerInstalled(id)) ? LOS.weekMinerRisk(id) : LOS.nodeNoticeChance(n);
       }
     });
-    // риск майнера: заметность от загрузки CPU под добычу (кроме ТИШИНЫ и OFFLINE)
+    // шум кулера и перегрев добавляют заметность сверх notice-формулы (v1.1.6)
     if (!LOS.state.ghost) {
-      Object.keys(LOS.state.miners).forEach(function (id) {
-        var mn = LOS.state.nodes[id];
-        if (!mn || !mn.owned || mn.lost || mn.hidden || mn.offline) return;
-        detectionInc += LOS.minerRisk(id, LOS.state.miners[id]);
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        var n = LOS.state.nodes[id];
+        if (!n.owned || n.lost || n.offline || n.hidden || n.quiet > 0) return;
+        if (LOS.wormLoad(n) <= 0) return;
+        detectionInc += LOS.noiseRisk(n);
+        var th = LOS.thermal(n);
+        if (th.temp > DATA.balance.thermal.hotTemp) {
+          detectionInc += 0.25;
+          if ((LOS.state.thermalWarnWeek[id] || -99) + 4 <= LOS.state.weekIndex) {
+            LOS.state.thermalWarnWeek[id] = LOS.state.weekIndex;
+            LOS.addLog(DATA.logMessages.overheat.replace('{node}', n.name).replace('{t}', String(th.temp)));
+          }
+        }
       });
     }
     detectionInc *= mods.detectionGrowMult * (LOS.patchLoadActive() ? DATA.av.patch.detectionMult : 1) *
@@ -1122,11 +1176,14 @@
 
   LOS.tickWeek = tick; // для тестов механик M1/M2
 
-  // Снятие майнера с узла — всегда с сообщением в журнал и новостью.
+  // Снятие контура с узла (потеря/скрытие) — всегда с сообщением в журнал и новостью.
   function releaseMiner(reason, nodeId) {
     var node = nodeById(nodeId);
     var name = node ? node.name : String(nodeId);
+    if (!LOS.state.miners[nodeId]) return;
     delete LOS.state.miners[nodeId];
+    if (node) node.drain = 0;
+    delete LOS.state.minerSchedule[nodeId];
     LOS.state.markedId = Object.keys(LOS.state.miners)[0] || null;
     var text = (reason === 'hidden' ? DATA.logMessages.minerHidden : DATA.logMessages.minerLost).replace('{node}', name);
     LOS.addLog(text);
@@ -1192,6 +1249,7 @@
         activity: LOS.state.activity || {},
         scans: LOS.state.scans || {},
         minerSchedule: LOS.state.minerSchedule || {},
+        thermalWarnWeek: LOS.state.thermalWarnWeek || {},
         briefingShown: !!LOS.state.briefingShown,
         patchLoad: LOS.state.patchLoad || 0,
         avHintShown: !!LOS.state.avHintShown,
@@ -1289,11 +1347,16 @@
           if (!n.hidden) n.visible = true;
         }
       });
-      // майнер v2: старый сейв (markedId без miners) мигрирует на defaultPct
-      LOS.state.miners = (data.miners && typeof data.miners === 'object') ? data.miners : {};
-      if (data.markedId && !(LOS.state.miners[data.markedId] > 0)) {
-        LOS.state.miners[data.markedId] = DATA.balance.miner.defaultPct;
+      // майнер: старые форматы (v1 — markedId, v2 — miners{pct}) мигрируют в контур {id:true}
+      LOS.state.miners = {};
+      if (data.miners && typeof data.miners === 'object') {
+        Object.keys(data.miners).forEach(function (id) {
+          var v = data.miners[id];
+          if (v === true || (typeof v === 'number' && v > 0)) LOS.state.miners[id] = true;
+        });
       }
+      if (data.markedId && !LOS.state.miners[data.markedId]) LOS.state.miners[data.markedId] = true;
+      LOS.state.thermalWarnWeek = (data.thermalWarnWeek && typeof data.thermalWarnWeek === 'object') ? data.thermalWarnWeek : {};
       Object.keys(LOS.state.miners).forEach(function (id) {
         var mn = LOS.state.nodes[id];
         if (!mn || !mn.owned || mn.lost) delete LOS.state.miners[id]; // скрытый узел ещё жив

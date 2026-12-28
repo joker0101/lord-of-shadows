@@ -735,6 +735,8 @@
     for (var i = 0; i < links.length; i += 1) {
       var link = links[i];
       if (!link.a || !link.b) continue;
+      // нет лучей в никуда: связь видна только если оба конца видимы (v1.1.6)
+      if (link.a.hidden || link.b.hidden || !link.a.visible || !link.b.visible) continue;
       var p1 = projectToScreen2D(link.a.x, link.a.y, link.a.z, camera, W, H);
       var p2 = projectToScreen2D(link.b.x, link.b.y, link.b.z, camera, W, H);
       if (!p1 || !p2) continue;
