@@ -966,6 +966,57 @@ function finish() {
   check('настройки: значение сохраняется', LOS.settings.music === 42 &&
     JSON.parse(storage['lord_of_shadows_settings_v5']).music === 42);
 
+  // ============================ ЭТАП B: музыка по нотам ============================
+  // _trackEvents — чистая функция, без AudioContext
+  const B_IDS = ['basement_1985', 'dialup_seance', 'awakening', 'three_machines', 'quiet_drain',
+    'paranoia', 'av_guard', 'loss', 'prince_kernel', 'prince_theme'];
+  check('B: _trackEvents определён (без AudioContext)', typeof LOS.audio._trackEvents === 'function');
+
+  // B.3 доказательство 1: lead-частоты 1 такта трека 03 (awakening) ±0.5 Гц
+  const awakeLead = LOS.audio._trackEvents('awakening', 1)
+    .filter((e) => e.kind === 'lead').map((e) => e.freq);
+  const B_EXPECT = [440, 523.25, 659.25, 880, 659.25, 523.25, 440, 523.25,
+    783.99, 880, 1046.5, 880, 783.99, 523.25, 659.25, 523.25];
+  const awakeOk = awakeLead.length === B_EXPECT.length &&
+    awakeLead.every((f, i) => Math.abs(f - B_EXPECT[i]) <= 0.5);
+  check('B: lead-частоты awakening 1 такта ±0.5Гц', awakeOk,
+    awakeOk ? '' : 'получено: ' + awakeLead.map((f) => f.toFixed(2)).join(', '));
+
+  // B.3 доказательство 2: pairwise-различие event-списков 1 такта всех 10 треков (45 сравнений)
+  const B_lists = B_IDS.map((id) => JSON.stringify(LOS.audio._trackEvents(id, 1)));
+  let bDiff = 0;
+  for (let bi = 0; bi < B_IDS.length; bi += 1) {
+    for (let bj = bi + 1; bj < B_IDS.length; bj += 1) {
+      if (B_lists[bi] !== B_lists[bj]) bDiff += 1;
+    }
+  }
+  check('B: pairwise-различие 10 треков (45 сравнений)', bDiff === 45,
+    bDiff + '/45 различий');
+
+  // assert: ровно 1 активный трек не сломан
+  LOS.audio._activeTracks = {};
+  LOS.audio.playTrack('awakening');
+  const active1 = Object.keys(LOS.audio._activeTracks).length;
+  LOS.audio.playTrack('paranoia');
+  const active2 = Object.keys(LOS.audio._activeTracks).length;
+  check('B: ровно 1 активный трек после смены', active1 === 1 && active2 === 1);
+
+  // special-cases: 02 дрон+noise, 07 alarm, 08 crash, 10 counterLead
+  const d2 = LOS.audio._trackEvents('dialup_seance', 1);
+  check('B: трек 02 дрон на шаге 0 + шип на шаге 8',
+    d2.some((e) => e.kind === 'drone' && e.step === 0 && e.bar === 0) &&
+    d2.some((e) => e.kind === 'hat' && e.step === 8 && e.bar === 0));
+  const d7 = LOS.audio._trackEvents('av_guard', 1).filter((e) => e.kind === 'alarm');
+  check('B: трек 07 alarm 880/660 gain 0.05',
+    d7.length === 8 && d7.every((e) => e.gain === 0.05) &&
+    d7[0].freq === 880 && d7[1].freq === 660);
+  const d8 = LOS.audio._trackEvents('loss', 2);
+  check('B: трек 08 crash (noise 1.0с) на шаге 0 такта 1',
+    d8.some((e) => e.kind === 'crash' && e.step === 0 && e.bar === 1));
+  const d10 = LOS.audio._trackEvents('prince_theme', 1).filter((e) => e.kind === 'counter');
+  check('B: трек 10 counterLead +2, 16n, gain×0.5',
+    d10.length === 16 && d10.every((e) => e.gain === 0.12 * 0.5));
+
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
   process.exit(failures === 0 ? 0 : 1);
 }

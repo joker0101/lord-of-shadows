@@ -177,23 +177,6 @@
     LOS.audio._voices.push(src);
   }
 
-  // --- детерминированный шум и генератор ------------------------------------
-  function makeRng(seedStr) {
-    var h = 0x811c9dc5;
-    for (var i = 0; i < (seedStr || 'x').length; i += 1) {
-      h ^= (seedStr || 'x').charCodeAt(i);
-      h = Math.imul(h, 0x01000193);
-    }
-    var state = h >>> 0;
-    return function () {
-      state = (state + 0x6d2b79f5) >>> 0;
-      var v = state;
-      v = Math.imul(v ^ (v >>> 15), v | 1);
-      v ^= v + Math.imul(v ^ (v >>> 7), v | 61);
-      return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
   // --- SFX -------------------------------------------------------------------
   LOS.audio.sfx = function (name, gain) {
     var ctx = LOS.audio.ensure();
@@ -255,6 +238,16 @@
     return root * Math.pow(2, semi / 12);
   }
 
+  // v1.0.5: натуральный минор S=[0,2,3,5,7,8,10]; полутон степени d =
+  // S[(d-1)%7]+12*floor((d-1)/7); '2b' → 1 (ниже II).
+  var NAT_MINOR = [0, 2, 3, 5, 7, 8, 10];
+  function scaleSemi(d) {
+    if (d === '2b') return 1;
+    var idx = (d - 1) % 7;
+    if (idx < 0) idx += 7;
+    return NAT_MINOR[idx] + 12 * Math.floor((d - 1) / 7);
+  }
+
   function trackCfg(name) {
     return DATA.audio.tracks[name] || DATA.audio.tracks.awakening;
   }
@@ -292,6 +285,8 @@
     if (!name) return;
     var ctx = LOS.audio.ensure();
     LOS.audio._activeTracks = {};
+    LOS.audio._lastContext = name;
+    LOS.audio._lastReason = 'manual';
     if (LOS.audio.track === name) { return; }
     LOS.audio.track = name;
     LOS.audio.trackDisplay = trackName(name);
@@ -380,127 +375,172 @@
     var ctx = LOS.audio.ctx;
     if (!ctx) return;
     var ahead = 0.2;
+    // v1.0.5: шаг сетки — 16-я всегда (beat/4)
     while (LOS.audio.nextNoteTime < ctx.currentTime + ahead) {
       LOS.audio._playStep(LOS.audio.step, LOS.audio.nextNoteTime, beat);
       LOS.audio.step += 1;
-      LOS.audio.nextNoteTime += beat / 2;
+      LOS.audio.nextNoteTime += beat / 4;
     }
   };
 
   LOS.audio._playStep = function (step, time, beat) {
+    // v1.0.5: играть события из чистой _trackEvents (единственный источник звука)
     var cfg = trackCfg(LOS.audio.track);
-    var scale = cfg.scale;
-    var chords = cfg.chords;
-    var chord = chords[Math.floor(step / 8) % chords.length];
-    var barStep = step % 8;
-    var rng = LOS.audio._trackRng = LOS.audio._trackRng || makeRng(cfg.seed || cfg.id || LOS.audio.track);
-
-    // громкости: lead −6dB (0.5), pad −12dB (0.25), bass −9dB (0.355), drums −10dB (0.316); pad +3dB при lead
-    var leadGain = cfg.leadGain || 0.10;
-    var padGain = cfg.padGain || 0.06;
-    if (cfg.leadGain || cfg.style === 'heroic' || cfg.style === 'triumph' || cfg.style === 'battle') {
-      padGain = padGain * 1.414; // +3dB при lead
+    var bar = Math.floor(step / 16);
+    var stepInBar = step % 16;
+    var events = LOS.audio._trackEvents(LOS.audio.track, bar + 1);
+    var voicesThisStep = 0;
+    for (var i = 0; i < events.length; i += 1) {
+      var ev = events[i];
+      if (ev.bar !== bar || ev.step !== stepInBar) continue;
+      // лимит голосов ≤4 на шаг
+      if (voicesThisStep >= 4) continue;
+      switch (ev.kind) {
+        case 'lead':
+          var leadDur = cfg.leadStep === '16n' ? beat / 4 : beat / 2;
+          toneAt(ev.freq, leadDur, cfg.leadType || 'square', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
+        case 'counter':
+          toneAt(ev.freq, beat / 4, cfg.leadType || 'square', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
+        case 'bass':
+          toneAt(ev.freq, beat / 2, 'triangle', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
+        case 'pad':
+          // медленный дрим — 3 осциллятора на начало такта
+          if (LOS.audio._voices.length < 4) {
+            for (var pi = 0; pi < 3; pi += 1) {
+              var osc = LOS.audio.ctx.createOscillator();
+              var g = LOS.audio.ctx.createGain();
+              osc.type = pi === 0 ? 'triangle' : 'sawtooth';
+              osc.frequency.value = ev.freq;
+              osc.detune.value = (pi - 1) * 6;
+              g.gain.setValueAtTime(0, time);
+              g.gain.linearRampToValueAtTime(ev.gain, time + 0.8);
+              g.gain.linearRampToValueAtTime(0.0001, time + beat * 4);
+              osc.connect(g);
+              g.connect(LOS.audio.musicGain);
+              osc.start(time);
+              osc.stop(time + beat * 4 + 0.2);
+            }
+            voicesThisStep += 3;
+          }
+          break;
+        case 'kick':
+          noiseAt(beat * 0.3, ev.gain, time);
+          voicesThisStep += 1;
+          break;
+        case 'snare':
+          toneAt(80, beat * 0.3, 'sine', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
+        case 'hat':
+          noiseAt(beat * 0.12, ev.gain, time);
+          voicesThisStep += 1;
+          break;
+        case 'alarm':
+          toneAt(ev.freq, beat / 2, 'square', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
+        case 'drone':
+          toneAt(ev.freq, beat * 2, 'sine', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
+        case 'crash':
+          noiseAt(1.0, ev.gain, time);
+          voicesThisStep += 1;
+          break;
+        default:
+          break;
+      }
     }
+  };
 
-    // pad — медленный дрим
-    if (cfg.style === 'quiet' || cfg.style === 'dirge' || cfg.heroic || cfg.style === 'curious') {
-      if (barStep === 0) {
-        chord.forEach(function (semi, i) {
-          var osc = LOS.audio.ctx.createOscillator();
-          var g = LOS.audio.ctx.createGain();
-          osc.type = i === 0 ? 'triangle' : 'sawtooth';
-          osc.frequency.value = midiFreq(cfg.root, semi);
-          osc.detune.value = (i - 1) * 6;
-          g.gain.setValueAtTime(0, time);
-          g.gain.linearRampToValueAtTime(padGain, time + 0.8);
-          g.gain.linearRampToValueAtTime(0.0001, time + beat * 8);
-          osc.connect(g);
-          g.connect(LOS.audio.musicGain);
-          osc.start(time);
-          osc.stop(time + beat * 8 + 0.2);
+  // v1.0.5: чистая генерация событий трека — без AudioContext,
+  // единственный источник и для звука (_playStep), и для теста.
+  // → [{step, bar, kind, freq, gain}]
+  LOS.audio._trackEvents = function (trackId, barCount) {
+    var cfg = DATA.audio.tracks[trackId];
+    if (!cfg) return [];
+    var keyRoot = cfg.keyRoot;
+    var out = [];
+    for (var bar = 0; bar < barCount; bar += 1) {
+      var C = cfg.chordsDeg[bar % cfg.chordsDeg.length];
+      var shift = C - 1;
+      var padGain = cfg.padGain * (cfg.lead && cfg.lead.length ? 1.414 : 1); // +3dB при lead
+
+      // pad — триада [C, C+2, C+4] от keyRoot/2, начало такта
+      [C, C + 2, C + 4].forEach(function (deg) {
+        out.push({
+          step: 0, bar: bar, kind: 'pad',
+          freq: (keyRoot / 2) * Math.pow(2, scaleSemi(deg) / 12),
+          gain: padGain
+        });
+      });
+
+      // lead — мотив 1 такта (0=пауза, '2b'=пониж. II), leadStep 8n|16n
+      if (cfg.lead && cfg.lead.length) {
+        cfg.lead.forEach(function (d, i) {
+          if (d === 0) return;
+          var deg = d === '2b' ? (2 + shift) : d + shift;
+          var semi = d === '2b' ? scaleSemi(deg) - 1 : scaleSemi(deg);
+          var step = cfg.leadStep === '16n' ? i : i * 2;
+          out.push({
+            step: step, bar: bar, kind: 'lead',
+            freq: keyRoot * Math.pow(2, semi / 12),
+            gain: cfg.leadGain
+          });
+          // counterLead — +2 полутона, gain ×0.5
+          if (cfg.counterLead) {
+            out.push({
+              step: step, bar: bar, kind: 'counter',
+              freq: keyRoot * Math.pow(2, (semi + cfg.counterLead[0]) / 12),
+              gain: cfg.leadGain * 0.5
+            });
+          }
         });
       }
-    }
-    // bass-pulse — triangle-бас на каждый бит
-    if (cfg.style !== 'dialup' && step % 2 === 0) {
-      var bassSemi = cfg.bassNotes[Math.floor(step / 2) % cfg.bassNotes.length];
-      toneAt(midiFreq(cfg.root / 2, bassSemi), beat * 0.9, 'triangle', (cfg.bassGain || 0.12) * 0.355 / 0.13, time, LOS.audio.musicGain);
-    }
-    // drums (kick + snare) — только если style подразумевает ударные
-    var drumsOn = cfg.style === 'heroic' || cfg.style === 'tense' || cfg.style === 'battle' || cfg.style === 'triumph' || cfg.dirge;
-    if (drumsOn) {
-      if (step % 4 === 0) { noiseAt(beat * 0.3, (cfg.drumsGain || 0.09) * 0.316 / 0.1, time); }
-      if (step % 8 === 4) { toneAt(80, beat * 0.3, 'sine', (cfg.drumsGain || 0.09) * 0.4, time, LOS.audio.musicGain); }
-    }
-    // ₕat/шип — 8/16 ноты
-    if (cfg.style === 'lonely' || cfg.style === 'quiet' || cfg.style === 'glitch' || cfg.style === 'tense') {
-      if (step % 4 === 3) noiseAt(beat * 0.15, (cfg.drumsGain || 0.06) * 0.15, time);
-    }
-    // lead — детерминированные паттерны по стилю
-    var leadStyle = cfg.style;
-    if (cfg.glitch) {
-      if (step % 4 === 0) {
-        var gNote = scale[Math.floor(rng() * scale.length)] + 12;
-        var osc = LOS.audio.ctx.createOscillator();
-        var gg = LOS.audio.ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(midiFreq(cfg.root, gNote), time);
-        osc.frequency.setValueAtTime(midiFreq(cfg.root, gNote + 3), time + 0.08);
-        gg.gain.setValueAtTime(0, time);
-        gg.gain.linearRampToValueAtTime(leadGain, time + 0.01);
-        gg.gain.exponentialRampToValueAtTime(0.0001, time + beat * 0.6);
-        osc.connect(gg);
-        gg.connect(LOS.audio.musicGain);
-        osc.start(time);
-        osc.stop(time + beat * 0.7);
+
+      // bass — 8 значений на восьмые, транспонируется тем же сдвигом
+      cfg.bass.forEach(function (d, i) {
+        out.push({
+          step: i * 2, bar: bar, kind: 'bass',
+          freq: (keyRoot / 4) * Math.pow(2, scaleSemi(d + shift) / 12),
+          gain: cfg.bassGain
+        });
+      });
+
+      // drums — 8 символов K/S/H/. на восьмые
+      cfg.drums.split('').forEach(function (ch, i) {
+        if (ch === 'K') out.push({ step: i * 2, bar: bar, kind: 'kick', freq: 0, gain: cfg.drumsGain });
+        else if (ch === 'S') out.push({ step: i * 2, bar: bar, kind: 'snare', freq: 0, gain: cfg.drumsGain });
+        else if (ch === 'H') out.push({ step: i * 2, bar: bar, kind: 'hat', freq: 0, gain: cfg.drumsGain });
+      });
+
+      // трек 02 (dialup_seance) — дрон sine на root + noise-шип на шаге 8
+      if (trackId === 'dialup_seance') {
+        out.push({ step: 0, bar: bar, kind: 'drone', freq: cfg.root, gain: cfg.leadGain });
+        out.push({ step: 8, bar: bar, kind: 'hat', freq: 0, gain: cfg.drumsGain });
       }
-    } else if (leadStyle === 'lonely') {
-      if (step % 8 === 0 || step % 8 === 5) {
-        var n1 = scale[Math.floor(rng() * scale.length)] + 12;
-        toneAt(midiFreq(cfg.root, n1), beat * 0.7, 'square', leadGain, time, LOS.audio.musicGain);
+      // трек 07 (av_guard) — alarm 880/660 чередующимися восьмыми, gain 0.05
+      if (trackId === 'av_guard') {
+        for (var ai = 0; ai < 8; ai += 1) {
+          out.push({
+            step: ai * 2, bar: bar, kind: 'alarm',
+            freq: ai % 2 === 0 ? 880 : 660,
+            gain: 0.05
+          });
+        }
       }
-    } else if (leadStyle === 'heroic') {
-      if (step % 2 === 1) {
-        var idx = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx] + 12), beat * 0.4, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'curious') {
-      if (step % 4 === 0) {
-        var idx2 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx2] + 12), beat * 0.6, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'quiet') {
-      if (step % 16 === 0) {
-        var idx3 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx3] + 12), beat * 1.2, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'tense') {
-      if (step % 4 === 0) {
-        var idx4 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx4] + 12), beat * 0.5, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'battle') {
-      if (step % 2 === 1) {
-        var idx5 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx5] + 12), beat * 0.35, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'triumph') {
-      if (step % 2 === 0) {
-        var idx6 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx6] + 12), beat * 0.5, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'dirge') {
-      if (step % 4 === 0) {
-        var idx7 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx7] + 12), beat * 1.4, 'square', leadGain, time, LOS.audio.musicGain);
-      }
-    } else if (leadStyle === 'dialup') {
-      // дрон + шум, без мелодии
-      if (step % 4 === 0) {
-        var idx8 = Math.floor(rng() * scale.length);
-        toneAt(midiFreq(cfg.root, scale[idx8]), beat * 2.0, 'sine', leadGain * 0.6, time, LOS.audio.musicGain);
+      // трек 08 (loss) — crash (noise 1.0с) на шаге 0 такта 1
+      if (trackId === 'loss' && bar === 1) {
+        out.push({ step: 0, bar: bar, kind: 'crash', freq: 0, gain: cfg.drumsGain });
       }
     }
+    return out;
   };
 
   LOS.audio.stopMusic = function () {
@@ -555,6 +595,8 @@
 
   // обновление автоматической контекстной смены
   LOS.audio.updateContext = function (context) {
+    LOS.audio._lastContext = context;
+    LOS.audio._lastReason = 'auto';
     if (!LOS.audio.autoMode) return;
     if (LOS.audio._previewTimer) return;
     LOS.audio.playTrack(LOS.audio.trackFor(context));
