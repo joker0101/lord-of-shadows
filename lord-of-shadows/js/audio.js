@@ -265,6 +265,10 @@
     if (context === 'av') return 'av_guard';
     if (context === 'loss') return 'loss';
     if (context === 'paranoia') return 'paranoia';
+    // v1.0.6(B2): панель захваченного ПК — тревожная «крадущаяся» тема;
+    // панель/выбор сервера (ISP/кольцо) — мрачная машинная тема ядра
+    if (context === 'pc') return 'quiet_drain';
+    if (context === 'server') return 'prince_kernel';
     if (context === 'kernel') return 'prince_kernel';
     if (context === 'isp') return 'prince_theme';
     if (context === 'start') return 'three_machines';
@@ -453,11 +457,107 @@
           noiseAt(1.0, ev.gain, time);
           voicesThisStep += 1;
           break;
+        case 'chirp':
+          // v1.0.6(B2): генераторный бип (GibberLink/modem/morse/dtmf/echo слои)
+          toneAt(ev.freq, (beat / 4) * (ev.durSteps || 1), ev.wave || 'sine', ev.gain, time, LOS.audio.musicGain);
+          voicesThisStep += 1;
+          break;
         default:
           break;
       }
     }
   };
+
+  // v1.0.6(B2): генераторные слои по gibberlink-ai-audio-generator.zip
+  // (src/generators/gibberlink.ts — FSK-16: шаг 85 Гц, пакет преамбула A5 5A +
+  // длина + payload + CRC-8, нибблы; modem.ts — chirps рукопожатия;
+  // morse.ts — точка/тире 1:3; dtmf.ts — пары частот; echo/robot — повторы).
+  // В игру берутся только алгоритмы/константы: без React, без аудиофайлов.
+  function crc8(bytes) {
+    var crc = 0;
+    for (var i = 0; i < bytes.length; i += 1) {
+      crc ^= bytes[i];
+      for (var b = 0; b < 8; b += 1) {
+        crc = crc & 0x80 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff;
+      }
+    }
+    return crc;
+  }
+  function gibberNibbles(text) {
+    var payload = [];
+    for (var i = 0; i < text.length; i += 1) payload.push(text.charCodeAt(i) & 0xff);
+    var packet = [0xa5, 0x5a, (payload.length >> 8) & 0xff, payload.length & 0xff].concat(payload);
+    packet.push(crc8(payload));
+    var nibbles = [];
+    packet.forEach(function (byte) { nibbles.push((byte >> 4) & 0x0f, byte & 0x0f); });
+    return nibbles;
+  }
+  function pushChirp(out, bar, step, freq, gain, wave, durSteps) {
+    out.push({
+      step: step, bar: bar, kind: 'chirp', freq: freq, gain: gain,
+      wave: wave || 'sine', durSteps: durSteps || 1
+    });
+  }
+  function addGibber(out, bar, base, text, offset, stride, maxCount, gain) {
+    var nibbles = gibberNibbles(text);
+    for (var i = 0; i < maxCount; i += 1) {
+      var step = offset + i * stride;
+      if (step > 15) break;
+      var nib = nibbles[(bar * maxCount + i) % nibbles.length];
+      pushChirp(out, bar, step, base + nib * 85, gain, 'sine', 1);
+    }
+  }
+  function addDtmf(out, bar, steps, pairs, gain) {
+    steps.forEach(function (step, i) {
+      var pair = pairs[(i + bar) % pairs.length];
+      pushChirp(out, bar, step, pair[0], gain, 'sine', 1);
+      pushChirp(out, bar, step, pair[1], gain, 'sine', 1);
+    });
+  }
+  function addChirpLayer(trackId, cfg, bar, out) {
+    var lg = cfg.leadGain || 0.1;
+    if (trackId === 'basement_1985') {
+      // morse: точка (1 шаг) / тире (3 шага), редко, без барабанов в треке
+      [[0, 1], [3, 3], [8, 1], [12, 1]].forEach(function (p) {
+        pushChirp(out, bar, p[0], 620, lg * 0.5, 'sine', p[1]);
+      });
+    } else if (trackId === 'dialup_seance') {
+      // modem: chirps рукопожатия по кодам частот модем-профилей
+      [2250, 2295, 2630, 2740, 2295, 2225, 2440, 2300].forEach(function (f, i) {
+        pushChirp(out, bar, i * 2, f, cfg.drumsGain || 0.06, 'sine', 1);
+      });
+    } else if (trackId === 'awakening') {
+      // gibberlink-пакет поверх арпеджио меню (lead-доказательство не трогаем)
+      addGibber(out, bar, 440, 'MENU', 0, 2, 8, lg * 0.8);
+    } else if (trackId === 'three_machines') {
+      // dtmf-пары механически, каждые 4 шага
+      addDtmf(out, bar, [0, 4, 8, 12],
+        [[697, 1209], [770, 1336], [852, 1477], [941, 1633]], lg * 0.6);
+    } else if (trackId === 'quiet_drain') {
+      // тихий gibber-шепот: он же «крадущаяся» тема контекста pc
+      addGibber(out, bar, 330, 'SNEAK', 1, 2, 6, lg * 0.6);
+    } else if (trackId === 'paranoia') {
+      // dtmf-уколы рвано
+      addDtmf(out, bar, [0, 3, 6, 10, 13],
+        [[941, 1477], [697, 1209], [852, 1336], [770, 1209], [697, 1477]], lg * 0.8);
+    } else if (trackId === 'av_guard') {
+      // robot/echo: alarm-частоты квадратом + эхо на следующий шаг вдвое тише
+      for (var ai = 0; ai < 8; ai += 1) {
+        var f0 = ai % 2 === 0 ? 880 : 660;
+        pushChirp(out, bar, ai * 2, f0, 0.03, 'square', 1);
+        if (ai * 2 + 1 < 16) pushChirp(out, bar, ai * 2 + 1, f0, 0.015, 'square', 1);
+      }
+    } else if (trackId === 'loss') {
+      // morse SOS редко: точки шагом 1, тире по 3 шага
+      [[0, 1], [1, 1], [2, 1], [4, 3], [8, 3], [12, 1], [13, 1], [14, 1]].forEach(function (p) {
+        pushChirp(out, bar, p[0], 520, lg * 0.7, 'sine', p[1]);
+      });
+    } else if (trackId === 'prince_kernel') {
+      // медленный gibber-пакет: он же тема контекста server
+      addGibber(out, bar, 255, 'KERNEL', 0, 3, 6, lg * 0.7);
+    }
+    // prince_theme: без chirp-слоя — фанфары + counterLead остаются как есть
+  }
 
   // v1.0.5: чистая генерация событий трека — без AudioContext,
   // единственный источник и для звука (_playStep), и для теста.
@@ -540,6 +640,8 @@
       if (trackId === 'loss' && bar === 1) {
         out.push({ step: 0, bar: bar, kind: 'crash', freq: 0, gain: cfg.drumsGain });
       }
+      // v1.0.6(B2): генераторный chirp-слой трека (характер в стиле gibberlink-zip)
+      addChirpLayer(trackId, cfg, bar, out);
     }
     return out;
   };

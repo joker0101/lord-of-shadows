@@ -80,6 +80,7 @@
           clearSelection();
         }
         if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+        refreshMusicContext();
       }
     };
     global.addEventListener('keydown', onKey);
@@ -672,6 +673,11 @@
   }
 
   // снять выделение с любого узла
+  // v1.0.6(B2): музыка по месту — после смены панели/выбора пересчитать контекст
+  function refreshMusicContext() {
+    if (LOS.audio && LOS.gameContext) LOS.audio.updateContext(LOS.gameContext());
+  }
+
   function clearSelection() {
     var labels = LOS.ui.labels;
     var selId = LOS.ui.selectedNodeId;
@@ -689,6 +695,7 @@
         clearSelection();
       }
       if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+      refreshMusicContext();
       return;
     }
     if (LOS.audio) LOS.audio.sfx('click', 0.3);
@@ -701,12 +708,20 @@
       // v1.0.5: гейт снят — ISP-1 всегда кликом вызывает tryCaptureNode
       // (ядро само эмитит av:open, core.js). Раньше при !ringRevealed был
       // «Маршрута нет» + return, и AV-конфликт из живого клика открыть было невозможно.
+      clearSelection();
+      LOS.ui.selectedNodeId = node.id;
+      if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
+      refreshMusicContext();
       LOS.tryCaptureNode(node.id); // откроет AV-конфликт
     } else {
       if (node.kind === 'ring' && !LOS.state.ringRevealed) {
         flashTooltip(e, 'Маршрута нет: сервер провайдера закрыт');
         return;
       }
+      clearSelection();
+      LOS.ui.selectedNodeId = node.id;
+      if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
+      refreshMusicContext();
       LOS.tryCaptureNode(node.id);
     }
   }
@@ -908,12 +923,16 @@
       LOS.ui.machinePanel = modal;
       var mbox = modal.querySelector('.machine-box');
       if (mbox) mbox.style.pointerEvents = 'auto'; // v1.0.5: панель ловит клики
-      modal.querySelector('#machine-close').addEventListener('click', function () { LOS.ui.machinePanel.classList.remove('is-open'); });
+      modal.querySelector('#machine-close').addEventListener('click', function () {
+        LOS.ui.machinePanel.classList.remove('is-open');
+        refreshMusicContext();
+      });
     }
     LOS.ui.machinePanel.classList.add('is-open');
     LOS.ui.machinePanel.querySelector('#machine-title').textContent =
       DATA.ui.machine.title + ': ' + node.id;
     renderMachineBody(nodeId);
+    refreshMusicContext();
   }
   // публичный проброс для тестов (п.1.2 регресс-тест)
   LOS.ui.openMachinePanel = openMachinePanel;

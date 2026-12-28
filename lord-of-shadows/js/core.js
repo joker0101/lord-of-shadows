@@ -833,6 +833,16 @@
       if (n.owned && !n.lost && n.drain >= 25) drainHigh = true;
     });
     if (drainHigh || LOS.state.detection >= 40) return 'paranoia';
+    // v1.0.6(B2): музыка по месту — открытая панель своего ПК: тревожно
+    // «крадёмся» (pc); выбранный сервер ISP/кольца без AV-модалки: мрачно (server).
+    // Панель сервера срабатывает и после закрытия AV при неудачном захвате.
+    var selNode = (LOS.ui && LOS.ui.selectedNodeId && LOS.state.nodes[LOS.ui.selectedNodeId])
+      ? LOS.state.nodes[LOS.ui.selectedNodeId] : null;
+    var panelOpen = !!(LOS.ui && LOS.ui.machinePanel && LOS.ui.machinePanel.classList &&
+      LOS.ui.machinePanel.classList.contains && LOS.ui.machinePanel.classList.contains('is-open'));
+    if (selNode && panelOpen && selNode.owned) return 'pc';
+    if (selNode && (selNode.kind === 'isp' || selNode.kind === 'ring') &&
+        (panelOpen || (selNode.kind === 'isp' && !LOS.state.ringRevealed))) return 'server';
     // ядро — открыта панель эволюции
     if (LOS.state.evolutionOpen) return 'kernel';
     // ISP взят

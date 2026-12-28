@@ -807,6 +807,9 @@ function finish() {
   // контекстная игра (gameContext)
   LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
   LOS.state.ringRevealed = false;
+  // v1.0.6(B2): контекстные тесты стартуют с чистого выделения/панели (иначе pc/server)
+  LOS.ui.selectedNodeId = null;
+  if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
   // убедимся, что все узлы owned, detection=0, drain=0
   Object.keys(LOS.state.nodes).forEach(function (id) { LOS.state.nodes[id].drain = 0; LOS.state.nodes[id].lost = false; });
   LOS.state.detection = 0;
@@ -1045,6 +1048,57 @@ function finish() {
   check('B-правка: lead loss (08) по таблице',
     JSON.stringify(lead08) === JSON.stringify(exp08),
     JSON.stringify(lead08));
+
+  // ============================ B2 (v1.0.6): генератор + контексты pc/server ============================
+  const chirpOf = (id) => LOS.audio._trackEvents(id, 1).filter((e) => e.kind === 'chirp');
+  check('B2: chirp-слои есть у треков 01/02/03/04/05/06/07/08/09',
+    ['basement_1985', 'dialup_seance', 'awakening', 'three_machines', 'quiet_drain',
+      'paranoia', 'av_guard', 'loss', 'prince_kernel']
+      .every((id) => chirpOf(id).length >= 4));
+  const gibOk = [['awakening', 440], ['quiet_drain', 330], ['prince_kernel', 255]]
+    .every(([id, base]) => chirpOf(id).length >= 4 &&
+      chirpOf(id).every((e) => Number.isInteger(e.freq) && (e.freq - base) % 85 === 0));
+  check('B2: gibber-частоты 03/05/09 — шаг 85 Гц от базы', gibOk);
+  check('B2: morse 08 SOS — есть тире durSteps=3 и точки durSteps=1',
+    chirpOf('loss').some((e) => e.durSteps === 3) && chirpOf('loss').some((e) => e.durSteps === 1));
+  const dtmfSteps = {};
+  chirpOf('three_machines').forEach((e) => { dtmfSteps[e.step] = (dtmfSteps[e.step] || 0) + 1; });
+  check('B2: dtmf 04 — пары частот на одном шаге',
+    Object.values(dtmfSteps).some((v) => v === 2));
+  check('B2: trackFor pc→quiet_drain, server→prince_kernel',
+    LOS.audio.trackFor('pc') === 'quiet_drain' && LOS.audio.trackFor('server') === 'prince_kernel');
+
+  // контексты pc/server: панель ПК — «крадёмся», сервер — мрачно; приоритеты выше панели
+  LOS.state.avModalOpen = false; LOS.state.hidingOpen = false; LOS.state.evolutionOpen = false;
+  LOS.state.ringRevealed = false; LOS.state.detection = 0;
+  Object.keys(LOS.state.nodes).forEach(function (id) {
+    LOS.state.nodes[id].drain = 0; LOS.state.nodes[id].lost = false;
+  });
+  const pcIdB2 = Object.keys(LOS.state.nodes)
+    .find((id) => LOS.state.nodes[id].owned && !LOS.state.nodes[id].lost) || 'PC-01';
+  if (!LOS.ui.machinePanel) LOS.ui.openMachinePanel(pcIdB2);
+  LOS.ui.selectedNodeId = pcIdB2;
+  LOS.ui.machinePanel.classList.add('is-open');
+  check('B2: gameContext панель ПК → pc', LOS.gameContext() === 'pc');
+  LOS.state.detection = 40;
+  check('B2: paranoia перекрывает pc', LOS.gameContext() === 'paranoia');
+  LOS.state.detection = 0;
+  LOS.state.avModalOpen = true;
+  check('B2: av перекрывает pc', LOS.gameContext() === 'av');
+  LOS.state.avModalOpen = false;
+  LOS.ui.selectedNodeId = 'ISP-1';
+  check('B2: gameContext панель сервера → server', LOS.gameContext() === 'server');
+  LOS.ui.machinePanel.classList.remove('is-open');
+  LOS.ui.selectedNodeId = null;
+  const afterCloseCtx = LOS.gameContext();
+  check('B2: закрытие панели возвращает обычный контекст',
+    afterCloseCtx === 'start' || afterCloseCtx === 'quiet', afterCloseCtx);
+  LOS.audio.playTrack(LOS.audio.trackFor('pc'));
+  const b2Active1 = Object.keys(LOS.audio._activeTracks).length;
+  LOS.audio.playTrack(LOS.audio.trackFor('av'));
+  const b2Active2 = Object.keys(LOS.audio._activeTracks).length;
+  check('B2: ровно 1 активный трек при pc→av (без наложения)', b2Active1 === 1 && b2Active2 === 1);
+  LOS.state.detection = 0; LOS.state.avModalOpen = false;
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
   process.exit(failures === 0 ? 0 : 1);
