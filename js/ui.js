@@ -26,6 +26,8 @@
     musicEl: null,
     noBackendEl: null,
     canvas: null,
+    canvas2d: null,
+    guaranteed: null,
     renderer: null,
     scene: null,
     camera: null,
@@ -116,6 +118,7 @@
     });
     box.appendChild(list);
     box.appendChild(el('div', 'menu-disclaimer', DATA.disclaimer));
+    box.appendChild(el('div', 'menu-build', 'build: ' + (LOS.BUILD || '—')));
     screen.appendChild(box);
     return screen;
   }
@@ -204,6 +207,16 @@
     var canvas = doc.createElement('canvas');
     canvas.className = 'los-canvas';
     canvasWrap.appendChild(canvas);
+    // 2D-слой с гарантированной видимостью сети (поверх 3D, без pointer-events)
+    var canvas2d = doc.createElement('canvas');
+    canvas2d.className = 'los-canvas los-canvas--2d';
+    canvas2d.style.position = 'absolute';
+    canvas2d.style.top = '0';
+    canvas2d.style.left = '0';
+    canvas2d.style.zIndex = '2';
+    canvas2d.style.pointerEvents = 'none';
+    canvasWrap.appendChild(canvas2d);
+    LOS.ui.canvas2d = canvas2d;
     stage.appendChild(canvasWrap);
 
     var side = el('div', 'side');
@@ -251,9 +264,11 @@
 
     // F3-оверлей
     var f3 = el('div', 'overlay-f3');
-    f3.innerHTML = '<div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
+    f3.innerHTML = '<div class="overlay-f3__row" id="f3-build"></div><div class="overlay-f3__row" id="f3-render"></div><div class="overlay-f3__row" id="f3-backend"></div><div class="overlay-f3__row" id="f3-nodes"></div><div class="overlay-f3__row" id="f3-cam"></div><div class="overlay-f3__row" id="f3-music"></div><div class="overlay-f3__row" id="f3-fps"></div>';
     screen.appendChild(f3);
     LOS.ui.overlayF3 = f3;
+    LOS.ui.buildEl = f3.querySelector('#f3-build');
+    LOS.ui.renderEl = f3.querySelector('#f3-render');
     LOS.ui.backendEl = f3.querySelector('#f3-backend');
     LOS.ui.nodesEl = f3.querySelector('#f3-nodes');
     LOS.ui.camEl = f3.querySelector('#f3-cam');
@@ -298,88 +313,60 @@
 
   // --- движок ----------------------------------------------------------------
   function startEngineIfNeeded() {
-    if (LOS.ui.renderer) return;
+    if (LOS.ui.guaranteed) {
+      // уже запущен — только до старта цикла, если нужно
+      if (LOS.ui.rafId) return;
+    }
     var canvas = LOS.ui.canvas;
     if (!canvas) return;
-    var backend = LOS.pickBackend();
 
-    if (backend === 'flat2d') {
-      // нет ни WebGPU, ни WebGL2 — плоский 2D-фолбэк сетей + панель сообщения
-      LOS.ui.renderer = LOS.Flat2DRenderer.create(canvas);
-      LOS.ui.renderer.init().then(function (r) {
-        LOS.ui.renderer = r;
-        LOS.camera = LOS.ui.camera;
+    // 2D-слой — гарантированный, всегда поднимается в любом браузере
+    if (!LOS.ui.guaranteed) {
+      LOS.ui.guaranteed = LOS.GuaranteedLayer.create(LOS.ui.canvas2d);
+    }
+
+    if (!LOS.ui.renderer) {
+      tryStart3D(canvas, function () {
+        // 3D недоступен — 2D-слой всё равно рисует сеть, цикл запускаем
         syncSceneToState();
         resizeCanvas();
         if (!LOS.ui.rafId) loop();
-        showNoBackendPanel();
-      }).catch(function () {
-        LOS.addLog('Графический бэкенд недоступен.');
-        showNoBackendPanel();
       });
-      return;
-    }
-
-    var renderer;
-    if (backend === 'webgpu') {
-      renderer = LOS.GPUBackend.create(canvas);
     } else {
-      renderer = LOS.GLBackend.create(canvas);
-    }
-    renderer.init().then(function (r) {
-      LOS.ui.renderer = r;
-      LOS.camera = LOS.ui.camera;
       syncSceneToState();
       resizeCanvas();
       if (!LOS.ui.rafId) loop();
+    }
+  }
+
+  // Попытка поднять 3D-слой (WebGPU → WebGL2). Ошибка — молча отключаем.
+  function tryStart3D(canvas, onDone) {
+    var backend = LOS.pickBackend();
+    if (backend === 'flat2d') { onDone(); return; }
+
+    var renderer = (backend === 'webgpu') ? LOS.GPUBackend.create(canvas) : LOS.GLBackend.create(canvas);
+    renderer.init().then(function (r) {
+      LOS.ui.renderer = r;
+      LOS.ui.layer3d = backend;
+      onDone();
     }).catch(function () {
       // WebGPU не сработал — фолбэк на WebGL2
       if (LOS.GLBackend.canWebGL2(global)) {
         var gl = LOS.GLBackend.create(canvas);
         gl.init().then(function (g) {
           LOS.ui.renderer = g;
-          LOS.camera = LOS.ui.camera;
-          syncSceneToState();
-          resizeCanvas();
-          if (!LOS.ui.rafId) loop();
+          LOS.ui.layer3d = 'webgl2';
+          onDone();
         }).catch(function () {
-          LOS.addLog('Графический бэкенд недоступен.');
-          showNoBackendPanel();
+          LOS.ui.layer3d = 'off';
+          LOS.addLog('3D-слой отключён: графический бэкенд недоступен.');
+          onDone();
         });
       } else {
-        // и WebGL2 нет — плоский 2D-фолбэк
-        LOS.ui.renderer = LOS.Flat2DRenderer.create(canvas);
-        LOS.ui.renderer.init().then(function (r) {
-          LOS.ui.renderer = r;
-          LOS.camera = LOS.ui.camera;
-          syncSceneToState();
-          resizeCanvas();
-          if (!LOS.ui.rafId) loop();
-          showNoBackendPanel();
-        });
+        LOS.ui.layer3d = 'off';
+        LOS.addLog('3D-слой отключён: графический бэкенд недоступен.');
+        onDone();
       }
-    });
-  }
-
-  // Пункт 4: центральная панель «3D-бэкенд недоступен…» + кнопка «Продолжить»
-  function showNoBackendPanel() {
-    if (LOS.ui.noBackendEl) return;
-    var overlay = document.createElement('div');
-    overlay.className = 'overlay-backend-msg';
-    overlay.innerHTML = [
-      '<div class="backend-msg">',
-      '  <div class="backend-msg__title">3D-бэкенд недоступен в этом браузере.</div>',
-      '  <div class="backend-msg__text">Ролик и текстовые части работают; сеть будет показана схематично.</div>',
-      '  <button type="button" id="backend-continue">Продолжить</button>',
-      '</div>'
-    ].join('');
-    document.body.appendChild(overlay);
-    LOS.ui.noBackendEl = overlay;
-    overlay.querySelector('#backend-continue').addEventListener('click', function () {
-      overlay.classList.add('is-off');
-      var el = overlay;
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 300);
-      LOS.ui.noBackendEl = null;
     });
   }
 
@@ -418,11 +405,14 @@
 
   function resizeCanvas() {
     var canvas = LOS.ui.canvas;
-    if (!canvas || !LOS.ui.renderer) return;
+    if (!canvas) return;
     var wrap = canvas.parentNode;
     var w = wrap.clientWidth || global.innerWidth;
     var h = wrap.clientHeight || global.innerHeight;
-    LOS.ui.renderer.resize(w, h, global.devicePixelRatio || 1);
+    var dpr = global.devicePixelRatio || 1;
+    // 2D-слой ресайзим ВСЕГДА (не зависит от 3D)
+    if (LOS.ui.guaranteed) LOS.ui.guaranteed.resize(w, h, dpr);
+    if (LOS.ui.renderer) LOS.ui.renderer.resize(w, h, dpr);
   }
 
   // фит камеры под все видимые узлы (с отступом 15%)
@@ -510,7 +500,7 @@
     if (LOS.ui.scene) {
       LOS.ui.scene.update(dt, animsOn);
     }
-    if (LOS.ui.renderer && LOS.ui.camera && LOS.ui.scene) {
+    if ((LOS.ui.renderer || LOS.ui.guaranteed) && LOS.ui.camera && LOS.ui.scene) {
       var canvas = LOS.ui.canvas;
       var wrap = canvas.parentNode;
       var vpW = (wrap && wrap.clientWidth) || global.innerWidth;
@@ -518,10 +508,25 @@
       var aspect = (canvas.width || 1) / (canvas.height || 1);
       LOS.ui.camera.update(aspect);
       var view = LOS.ui.scene.buildView(LOS.ui.camera, now / 1000, animsOn, LOS.ui.hoverNode, { w: vpW, h: vpH });
-      LOS.ui.renderer.render(view);
+      if (LOS.ui.renderer) LOS.ui.renderer.render(view);
+      // 2D-слой гарантированной видимости сети — ВСЕГДА, поверх 3D
+      if (LOS.ui.guaranteed) {
+        LOS.ui.guaranteed.render(LOS.ui.scene.nodes, LOS.ui.scene.links, LOS.ui.camera);
+      }
       // подписи узлов (всегда, независимо от анимаций)
       updateLabels();
-      // F3: nodes drawn / cam mode
+      // F3: build + рендер + nodes drawn / cam mode
+      if (LOS.ui.buildEl) {
+        LOS.ui.buildEl.textContent = 'build: ' + (LOS.BUILD || '—');
+      }
+      if (LOS.ui.renderEl) {
+        LOS.ui.renderEl.textContent = 'Рендер: 2D-гарантированный активен';
+      }
+      if (LOS.ui.backendEl) {
+        LOS.ui.backendEl.textContent = '3D-слой: ' +
+          (LOS.ui.layer3d === 'webgpu' ? 'WebGPU' :
+            LOS.ui.layer3d === 'webgl2' ? 'WebGL2' : 'отключён');
+      }
       if (LOS.ui.nodesEl) {
         var vis = LOS.ui.scene.visibleNodes();
         LOS.ui.nodesEl.textContent = 'nodes drawn: ' + view.nodesDrawn + '/' + vis;

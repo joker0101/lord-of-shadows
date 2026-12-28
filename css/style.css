@@ -1134,3 +1134,19 @@ body {
 .music-preview, .music-theme { padding: 5px 10px; font-size: 11px; white-space: nowrap; }
 .music-current { margin-top: 14px; font-size: 12px; color: var(--text-dim); }
 .music-current b { color: var(--accent); }
+
+/* v1.0.2 — 2D-слой гарантированной видимости + штамп сборки */
+.los-canvas--2d {
+  position: absolute;
+  top: 0; left: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.menu-build {
+  margin-top: 10px;
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: center;
+  letter-spacing: 0.5px;
+}
