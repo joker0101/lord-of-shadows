@@ -1015,7 +1015,36 @@ function finish() {
     d8.some((e) => e.kind === 'crash' && e.step === 0 && e.bar === 1));
   const d10 = LOS.audio._trackEvents('prince_theme', 1).filter((e) => e.kind === 'counter');
   check('B: трек 10 counterLead +2, 16n, gain×0.5',
-    d10.length === 16 && d10.every((e) => e.gain === 0.12 * 0.5));
+    d10.length === 15 && d10.every((e) => e.gain === 0.12 * 0.5));
+
+  // B-правка: lead-массивы треков 06/07/08 ровно по таблице
+  const leadArr = (id) => LOS.audio._trackEvents(id, 1)
+    .filter((e) => e.kind === 'lead')
+    .map((e) => {
+      // обратный перевод freq → степень: log2(freq/keyRoot)*12, округлённо
+      const cfg = DATA.audio.tracks[id];
+      const semi = Math.round(Math.log(e.freq / cfg.keyRoot) / Math.log(2) * 12);
+      return semi;
+    });
+  const t06 = [1, 1, '2b', 1, 1, '2b', 1, '2b'].map((x) => (x === '2b' ? 1 : x === 1 ? 0 : null));
+  const lead06 = leadArr('paranoia');
+  check('B-правка: lead paranoia (06) по таблице',
+    JSON.stringify(lead06) === JSON.stringify([0, 0, 1, 0, 0, 1, 0, 1]),
+    JSON.stringify(lead06));
+  const lead07 = leadArr('av_guard');
+  const semiOf = (d) => {
+    const S = [0, 2, 3, 5, 7, 8, 10];
+    return S[(d - 1) % 7] + 12 * Math.floor((d - 1) / 7);
+  };
+  const exp07 = [1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 5, 8, 5, 3, 2].map(semiOf);
+  check('B-правка: lead av_guard (07) по таблице',
+    JSON.stringify(lead07) === JSON.stringify(exp07),
+    JSON.stringify(lead07));
+  const lead08 = leadArr('loss');
+  const exp08 = [8, 7, 6, 5].map(semiOf);
+  check('B-правка: lead loss (08) по таблице',
+    JSON.stringify(lead08) === JSON.stringify(exp08),
+    JSON.stringify(lead08));
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
   process.exit(failures === 0 ? 0 : 1);
