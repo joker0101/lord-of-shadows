@@ -1625,3 +1625,26 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .machine-ransom-banner { flex-basis: 100%; border: 1px solid #ffb020; color: #ffd166; background: rgba(255,176,32,0.08); padding: 8px 10px; font-size: 13px; }
 .term-banner { border: 2px solid #ffb020; color: #ffd166; background: rgba(60,40,0,0.35); padding: 10px 12px; margin: 6px 0 10px; font-weight: bold; font-size: 13px; line-height: 1.45; }
 .bank-pin input { letter-spacing: 2px; }
+
+/* --- v1.1.12: диспетчер задач 1995, обратный отчёт, список задач --- */
+.node-label.is-countdown { color: #ff5c5c !important; text-shadow: 0 0 8px rgba(255,60,60,0.8); animation: losCountBlink 1s steps(2) infinite; }
+@keyframes losCountBlink { 50% { opacity: 0.45; } }
+.machine-avcount { margin-top: 10px; padding: 10px; border: 1px solid #ff5c5c; background: rgba(255,40,40,0.07); }
+.machine-avcount-num { color: #ff6b6b; }
+.term-tasklist { margin-top: 10px; width: 100%; }
+.dispatcher-box { width: min(680px, 95vw); }
+.dispatcher-body { padding: 12px 14px; }
+.disp-hud { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
+.disp-hud b { color: #ffd166; }
+.disp-wrap { position: relative; border: 1px solid var(--border); background: #04070a; overflow: hidden; }
+.disp-list { display: flex; flex-direction: column; }
+.disp-row { display: flex; gap: 14px; padding: 5px 10px; font-size: 12px; border-bottom: 1px solid rgba(0,255,156,0.08); }
+.disp-row .disp-pname { flex: 1 1 auto; }
+.disp-row .disp-pmem, .disp-row .disp-pcpu { color: var(--dim); }
+.disp-worm { color: #7dffce; background: rgba(0,255,156,0.10); font-weight: bold; box-shadow: inset 2px 0 0 #00ff9c; }
+.disp-worm.is-hidden { display: none; }
+.disp-scanbar { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: #ff5c5c; box-shadow: 0 0 12px rgba(255,60,60,0.9); pointer-events: none; }
+.disp-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.disp-tool.is-on { border-color: #ffd166; color: #ffd166; box-shadow: 0 0 10px rgba(255,209,102,0.35); }
+.disp-inspect { font-size: 13px; color: #ffb020; min-height: 20px; margin: 6px 0; }
+.disp-log { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: pre-wrap; max-height: 120px; overflow: auto; border-top: 1px dashed var(--border); padding-top: 6px; }

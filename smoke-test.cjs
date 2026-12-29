@@ -828,7 +828,7 @@ function finish() {
   check('тихий: доход ×0.5', LOS.nodeIncome(pc) === 0.5 || LOS.nodeIncome(pc) === 1, String(LOS.nodeIncome(pc)));
 
   // эволюция-модули
-  check('эволюция: 13 модулей', DATA.evolution.modules.length === 13);
+  check('эволюция: 21 модуль', DATA.evolution.modules.length === 21);
   check('эволюция: модуль thread locked (требует spread)', LOS.moduleReqMet(LOS.moduleById('mod_thread_02')) === false);
   LOS.state.cpu = 5000;
   const before = LOS.state.cpu;
@@ -1326,7 +1326,7 @@ function finish() {
 
     // Блок 5: все desc человеческие и реально попадают в панель эволюции.
     fresh(); LOS.state.cpu = 10000; LOS.state.data = 3;
-    check('v1.1.1: у 13 модулей есть понятное desc', DATA.evolution.modules.length === 13 && DATA.evolution.modules.every((m) =>
+    check('v1.1.1: у 21 модуля есть понятное desc', DATA.evolution.modules.length === 21 && DATA.evolution.modules.every((m) =>
       typeof m.desc === 'string' && m.desc.length >= 25 && !/\/ур|detect/i.test(m.desc)));
     check('v1.1.1: DATA ≥3 действительно требуется декодеру', LOS.moduleReqMet(LOS.moduleById('mod_decode_01')));
     LOS.state.data = 0;
@@ -1566,7 +1566,7 @@ function finish() {
     const incomeOf = (ids) => ids.reduce((sum, id) => sum + Math.round(LOS.state.nodes[id].power * drainAvg / 100), 0) + MINER;
     const startIncome = incomeOf(['PC-01', 'PC-02', 'PC-03', 'SW-LAN']);
     const endIncome = incomeOf(['PC-01', 'PC-02', 'PC-03', 'SW-LAN', 'ISP-1'].concat(ringIds));
-    const cheapest = Math.min.apply(null, DATA.evolution.modules.map((m) => m.cost));
+    const cheapest = Math.min.apply(null, DATA.evolution.modules.filter((m) => !m.dynamic).map((m) => m.cost)); // v1.1.12: dynamic вне статической экономики
     const ispIncome = Math.round(LOS.state.nodes['ISP-1'].power * drainAvg / 100);
     check('v1.1.2: ни один источник не окупает следующий модуль быстрее ~3 недель',
       cheapest / MINER >= 3 && cheapest / ispIncome >= 3 && cheapest / startIncome >= 3,
@@ -1786,9 +1786,9 @@ function finish() {
     };
     const incomeFor = (ids) => ids.reduce((sum, id) => sum + LOS.nodeIncome(LOS.state.nodes[id]), 0) + DATA.balance.minerCpu;
     const br = {};
-    DATA.evolution.modules.forEach((m) => { (br[m.branch] = br[m.branch] || []).push(m); });
+    DATA.evolution.modules.filter((m) => !m.dynamic).forEach((m) => { (br[m.branch] = br[m.branch] || []).push(m); }); // v1.1.12: dynamic-инструменты вне статической экономики v1.1.3
     Object.values(br).forEach((a) => a.sort((x, y) => x.cost - y.cost));
-    const totalCost = DATA.evolution.modules.reduce((sum, m) => sum + m.cost, 0);
+    const totalCost = DATA.evolution.modules.filter((m) => !m.dynamic).reduce((sum, m) => sum + m.cost, 0);
 
     // --- Блок 2: экономика в реальных минутах ----------------------------------
     const minute1 = DATA.balance.tickMs / 60000;
@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.11: штамп сборки', LOS.BUILD === 'v1.1.11');
+    check('v1.1.12: штамп сборки', LOS.BUILD === 'v1.1.12');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3251,6 +3251,123 @@ function finish() {
     check('v1.1.11 (П-3): capture:done открывает окно узла', LOS.ui.machineNodeId === 'PC-08' && afterCap >= 1, capErr);
     check('v1.1.11 (П-4): повторное открытие того же окна не повторяет модем; чужой узел — один раз',
       afterReopen === afterCap && connectCalls === afterCap + 1, 'cap=' + afterCap + ' reopen=' + afterReopen + ' final=' + connectCalls + ' ' + capErr);
+  })();
+
+  // ============================ v1.1.12: умный AV (базы/отчёт/диспетчер/цены) + П-5/П-6 ============================
+  console.log('\n== v1.1.12 ==');
+  (() => {
+    const uiSrc112 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    const animSeg = uiSrc112.slice(uiSrc112.indexOf('function runInstallAnim'), uiSrc112.indexOf('function runInstallAnim') + 1400);
+    check('v1.1.12 (П-5): анимация установки майнера печатает строки со звуком typing + success в финале',
+      animSeg.indexOf("sfx('typing'") >= 0 && animSeg.indexOf("sfx('success'") >= 0);
+    check('v1.1.12 (П-6): ползунки играют sfx slider с троттлингом (CPU + периоды скана)',
+      uiSrc112.indexOf("sfx('slider'") >= 0 && (uiSrc112.match(/sliderSfx\(/g) || []).length >= 3);
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    check('v1.1.12: AV-система не активна в 1995 без инструментов, активируется с 1997',
+      LOS.avSystemArmed() === false && (LOS.state.year = 1997, LOS.avSystemArmed() === true));
+    LOS.state.year = 1997;
+    const n1 = LOS.state.nodes['PC-01'];
+    n1.owned = true; n1.lost = false;
+    LOS.ensureAvNode(n1);
+    const tExpect = Math.max(10, 24 - 2 * (n1.defense - 1));
+    n1.nextUpdate = 1;
+    LOS.tickWeek();
+    const logHit = LOS.log.some((e) => e.text.indexOf('Обновлены базы AV-GUARD (v2)') >= 0 && e.text.indexOf('PC-01') >= 0);
+    check('v1.1.12: обновление баз — версия++, отчёт T по формуле, журнал с узлом и версией',
+      n1.avDbVersion === 2 && n1.countdown === tExpect && logHit, 'v=' + n1.avDbVersion + ' cd=' + n1.countdown + ' T=' + tExpect);
+    const defBefore = n1.defense;
+    n1.countdown = 1;
+    LOS.tickWeek();
+    check('v1.1.12: отчёт дошёл до 0 без входа — копия удалена (lost, defense+2)',
+      n1.lost === true && n1.owned === false && n1.defense === Math.min(6, defBefore + 2));
+
+    // Диспетчер: детерминированное разрешение прохода
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false; LOS.state.year = 1997;
+    const n4 = LOS.state.nodes['PC-04'];
+    n4.owned = true; n4.defense = 2;
+    LOS.ensureAvNode(n4);
+    const realRandom = Math.random;
+    Math.random = () => 0.01;
+    const passRes = LOS.dispatchResolve('PC-04', { mask: 'raw' });
+    Math.random = () => 0.99;
+    const failRes = LOS.dispatchResolve('PC-04', { mask: 'raw' });
+    Math.random = realRandom;
+    check('v1.1.12: диспетчер — при низкой случайности все поля проходят, при высокой подозрение за каждое поле',
+      passRes.results.every((r) => r.ok) && passRes.suspicionAdd === 0 &&
+      failRes.results.every((r) => !r.ok) && failRes.suspicionAdd === passRes.results.length * (25 + 5 * 2),
+      'passSus=' + passRes.suspicionAdd + ' failSus=' + failRes.suspicionAdd);
+    n4.maskSignatures = { ghost: 3 };
+    Math.random = () => 0.7;
+    const sigRes = LOS.dispatchResolve('PC-04', { mask: 'ghost' });
+    delete n4.maskSignatures.ghost;
+    const noSigRes = LOS.dispatchResolve('PC-04', { mask: 'ghost' });
+    Math.random = realRandom;
+    check('v1.1.12: сигнатуры маски в базе ухудшают шанс полей (0.7 проходит без, проваливает с 3 сигнатурами)',
+      sigRes.results[0].ok === false && noSigRes.results[0].ok === true);
+    n4.defense = 5; n4.maskSignatures = {};
+    Math.random = () => 0.5;
+    const drvRes = LOS.dispatchResolve('PC-04', { mask: 'driver', checksum: false });
+    Math.random = realRandom;
+    check('v1.1.12: драйвер без checksum — глубокий аудит бьёт целостность (2 поля × 34)',
+      drvRes.integrityDamage === 68 && drvRes.results.length === 5, 'dmg=' + drvRes.integrityDamage);
+    n4.reconSeen = false;
+    const sabBlind = LOS.dispatchSabotage('PC-04');
+    check('v1.1.12: саботаж без разведки — watchdog ловит гарантированно', sabBlind.caught === true && sabBlind.sabotaged === false);
+    n4.reconSeen = true;
+    Math.random = () => 0.9;
+    const sabOk = LOS.dispatchSabotage('PC-04');
+    Math.random = realRandom;
+    check('v1.1.12: саботаж с разведкой может пройти (штрафы +30 подозрения / +10 detection в объекте)',
+      sabOk.sabotaged === true && sabOk.suspicionAdd === 30 && sabOk.detectionAdd === 10);
+
+    // Победа в диспетчере
+    const detBefore = LOS.state.detection;
+    n4.countdown = 5; n4.drain = 55; n4.defense = 2;
+    const won = LOS.avDispatchWin('PC-04', 'ghost');
+    check('v1.1.12: победа — отчёт снят, quiet 20 тиков, дренаж 10, маска в usedMasks, detection +2',
+      won === true && n4.countdown === null && n4.quiet === 20 && n4.drain === 10 &&
+      n4.usedMasks.indexOf('ghost') >= 0 && LOS.state.detection === Math.min(100, detBefore + 2));
+
+    // Живые цены
+    const ghostMod = LOS.moduleById('mod_ghost_01');
+    const priceStatic = LOS.modulePrice(LOS.moduleById('mod_decode_01'));
+    const priceLow = LOS.modulePrice(ghostMod);
+    const nBoost = LOS.state.nodes['PC-01'];
+    nBoost.owned = true; nBoost.lost = false; nBoost.offline = false; nBoost.power = 5000; nBoost.drain = 80;
+    const priceHigh = LOS.modulePrice(ghostMod);
+    check('v1.1.12: цены — статичный модуль не меняется, dynamic растёт с доходом и кратен 10',
+      priceStatic === 250 && priceHigh > priceLow && priceHigh % 10 === 0 && priceLow >= ghostMod.minCost,
+      'low=' + priceLow + ' high=' + priceHigh);
+    LOS.state.cpu = 100000;
+    check('v1.1.12: покупка dynamic-модуля списывает живую цену',
+      LOS.buyModule('mod_ghost_01') === true && LOS.state.modules['mod_ghost_01'] === true);
+
+    // Сейв: AV-поля узла переживают сохранение
+    const n8 = LOS.state.nodes['PC-08'];
+    LOS.ensureAvNode(n8);
+    n8.avDbVersion = 3; n8.countdown = 7; n8.usedMasks = ['driver']; n8.reconSeen = true; n8.maskSignatures = { ghost: 2 };
+    LOS.save(); LOS.load();
+    const n8b = LOS.state.nodes['PC-08'];
+    check('v1.1.12: поля AV узла (версия/отчёт/маски/разведка) переживают сейв-лоад',
+      n8b.avDbVersion === 3 && n8b.countdown === 7 && n8b.usedMasks.indexOf('driver') >= 0 && n8b.reconSeen === true && n8b.maskSignatures.ghost === 2);
+
+    // Диспетчер: модалка открывается/закрывается, пауза мира, таймеры не текут
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    const n1b = LOS.state.nodes['PC-01'];
+    n1b.owned = true; n1b.lost = false; LOS.ensureAvNode(n1b); n1b.countdown = 5;
+    let dispErr = '';
+    try {
+      LOS.ui.openDispatcher('PC-01');
+      var dispBodyHtml = LOS.ui.dispatcherModal.querySelector('#disp-body').innerHTML;
+      var wasPausedInside = LOS.state.paused === true;
+      LOS.ui.closeDispatcher(true);
+    } catch (e) { dispErr = String(e && e.message); }
+    check('v1.1.12: диспетчер открывается (строка червя, пауза мира), закрытие чистит таймеры',
+      dispErr === '' && typeof dispBodyHtml === 'string' && dispBodyHtml.indexOf('disp-worm') >= 0 &&
+      wasPausedInside === true && LOS.state.paused === false && LOS.ui._dispTimers.length === 0, dispErr);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

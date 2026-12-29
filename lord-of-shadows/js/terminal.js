@@ -99,6 +99,11 @@
         : 'Машина отключена: терминал недоступен.');
       return;
     }
+    // v1.1.12: узел под обратным отчётом — вместо терминала открывается диспетчер задач
+    if (guardNode && guardNode.owned && guardNode.countdown > 0 && LOS.ui && LOS.ui.openDispatcher) {
+      LOS.ui.openDispatcher(nodeId);
+      return;
+    }
     if (!LOS.terminal.modal) {
       var modal = doc.createElement('div');
       modal.className = 'modal terminal-modal';
@@ -151,6 +156,7 @@
       LOS.terminal.treeEl.addEventListener('click', function (e) {
         var target = e.target;
         if (!target || !target.getAttribute) return;
+        if (target.getAttribute('id') === 'term-tasklist') { renderTaskList(); return; } // v1.1.12
         var path = target.getAttribute('data-path');
         if (!path) return;
         var entry = DATA.terminal.files[path];
@@ -208,7 +214,23 @@
     paths.forEach(function (path) {
       if (!DATA.terminal.files[path].owner) html += row(path, path);
     });
+    html += '<button type="button" class="btn term-tasklist" id="term-tasklist">Список задач</button>'; // v1.1.12
     LOS.terminal.treeEl.innerHTML = html;
+  }
+
+  // «Список задач»: правдоподобные процессы узла (v1.1.12, этап 6 п.6)
+  function renderTaskList() {
+    var nodeId = LOS.terminal.openNodeId;
+    var node = LOS.state.nodes[nodeId];
+    var lines = ['ЗАДАЧИ · ' + nodeId + (node ? ' · базы AV v' + (node.avDbVersion || 1) : ''), '------------------------------'];
+    (DATA.balance.avUpdate.processes || []).forEach(function (p, i) {
+      lines.push(String(i + 1).padStart(2, ' ') + '. ' + p);
+    });
+    lines.push('');
+    lines.push('Чужое сюда не вписывается. Мимикрия под один из этих процессов —');
+    lines.push('инструмент «Призрачный процесс» в диспетчере (av.log усиливает её).');
+    LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' + LOS.util.escapeHtml(lines.join('\n')) + '</pre>';
+    if (LOS.audio) LOS.audio.sfx('click', 0.3);
   }
 
   function renderEntry(entry, path) {
@@ -242,6 +264,8 @@
     // av.log → эксплойт + подсказка
     if (entry.type === 'avlog') {
       LOS.terminal.paneEl.innerHTML += '<div class="term-note">▸ Разведданные получены: AV-GUARD 2.1.</div>';
+      if (LOS.avReconText) LOS.terminal.paneEl.innerHTML += '<pre class="term-content term-hex">' + LOS.util.escapeHtml(LOS.avReconText(LOS.terminal.openNodeId)) + '</pre>'; // v1.1.12: версия/процессы/watchdog
+      if (LOS.markAvRecon) LOS.markAvRecon(LOS.terminal.openNodeId);
       var node = LOS.state.nodes[LOS.terminal.openNodeId];
       LOS.applyFileHint(entry, LOS.terminal.openNodeId);
     }

@@ -884,7 +884,7 @@
       lbl.style.color = n.offline ? '#9aa3ab' : col;
       // статус читается без клика: LOST или OFFLINE с короткой причиной
       var dispName = n.kind === 'isp' ? n.name : n.id;
-      lbl.textContent = dispName + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE' : ''));
+      lbl.textContent = dispName + (n.lost ? ' · LOST' : (n.offline ? ' · OFFLINE' : (!n.lost && n.countdown > 0 ? ' · СКАН ' + n.countdown : ''))); // v1.1.12: обратный отчёт
       lbl.style.display = 'block';
       if (LOS.ui.selectedNodeId === n.id) {
         lbl.classList.add('is-selected');
@@ -895,6 +895,7 @@
       lbl.classList.toggle('is-scanned', !!(LOS.state.activity && LOS.state.activity[n.id]));
       lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === LOS.ui._dialingNodeId && !!LOS.ui._dialing));
       lbl.classList.toggle('is-offline', !!n.offline);
+      lbl.classList.toggle('is-countdown', !!n.countdown && n.countdown > 0 && !n.lost); // v1.1.12
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -1285,7 +1286,8 @@
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      openMachinePanel(node.id);
+      if (node.owned && node.countdown > 0 && LOS.ui.openDispatcher) LOS.ui.openDispatcher(node.id); // v1.1.12: вход под отчётом → диспетчер
+      else openMachinePanel(node.id);
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -1942,6 +1944,8 @@
   LOS.bus.on('bank:owned', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('bankowned')); });
   LOS.bus.on('bank:locked', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('banklocked')); });
   LOS.bus.on('ransom:hang', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('ransom')); });
+  LOS.bus.on('av:updated', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('avupdate')); });
+  LOS.bus.on('av:dispatchwin', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('dispatchwin')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {
@@ -2011,7 +2015,12 @@
     var timer = global.setInterval(function () {
       host.textContent = lines.slice(0, idx + 1).join('\n');
       idx += 1;
-      if (idx >= lines.length) { global.clearInterval(timer); renderMachineBody(nodeId); }
+      if (LOS.audio) LOS.audio.sfx('typing', 0.22); // v1.1.12 (П-5): код вписывается со звуком
+      if (idx >= lines.length) {
+        global.clearInterval(timer);
+        if (LOS.audio) LOS.audio.sfx('success', 0.45);
+        renderMachineBody(nodeId);
+      }
     }, 110);
   }
 
@@ -2037,10 +2046,19 @@
   LOS.bus.on('node:offline', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
   LOS.bus.on('node:online', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
 
+  var _sliderSfxAt = 0;
+  function sliderSfx(val) {
+    var now = Date.now();
+    if (now - _sliderSfxAt < 45) return; // троттлинг: звук не чаще чем раз в 45 мс
+    _sliderSfxAt = now;
+    if (LOS.audio) LOS.audio.sfx('slider', 0.22, { freq: 480 + Math.max(0, Math.min(100, Number(val) || 0)) * 7 });
+  }
+
   function renderMachineBody(nodeId) {
     var node = LOS.state.nodes[nodeId];
     var body = LOS.ui.machinePanel.querySelector('#machine-body');
     if (!node) return;
+    if (LOS.ensureAvNode) LOS.ensureAvNode(node); // v1.1.12
     var M = DATA.ui.machine;
     var income = LOS.nodeIncome(node);
     var risk = 100 * LOS.nodeNoticeChance(node);
@@ -2153,6 +2171,13 @@
           hangForm + '</div>';
       }
     }
+    // --- Умный AV: обратный отчёт + вход в диспетчер (v1.1.12) ---
+    var avBlock = '';
+    if (node.owned && !node.lost && node.countdown > 0) {
+      avBlock = '<div class="machine-avcount"><div class="machine-row"><span>Обратный отчёт AV</span><b class="machine-avcount-num">' + node.countdown + ' нед.</b></div>' +
+        '<button type="button" class="btn" id="machine-dispatcher">Диспетчер задач (маскировка)</button>' +
+        '<div class="machine-drain-hint">Отчёт дойдёт до нуля — копия будет удалена. Зайдите в диспетчер и переживите 3 прохода скана.</div></div>';
+    }
     var bodyHtml = [
       '<div class="machine-grid">',
       '  <div class="machine-svg-wrap">', svgSchema(), '</div>',
@@ -2167,6 +2192,7 @@
       '    <div class="machine-row"><span>' + M.cpuTemp + '</span><b id="machine-temp-val">' + thPanel.temp + '°C</b></div>',
       '    <div class="machine-row"><span>' + M.cpuFan + '</span><b id="machine-fan-val">' + (thPanel.fanActive ? M.cpuFanOn.replace('{n}', String(thPanel.fanRpm)) : M.cpuFanPassive) + '</b></div>',
       '    <div class="machine-row"><span>' + M.backup + '</span><b>' + (hasBackup ? M.backupYes : M.backupNo) + '</b></div>',
+      (node.owned && !node.lost ? '    <div class="machine-row"><span>Базы AV</span><b>v' + (node.avDbVersion || 1) + (node.countdown > 0 ? ' · отчёт: ' + node.countdown + ' нед.' : '') + '</b></div>' : ''),
       (node.offline ? '    <div class="machine-offline">' + M.offline + '<br>' + M.offlineHint + '</div>' : ''),
       (LOS.throttleActive() ? '    <div class="machine-offline">' + M.throttled.replace('{n}', String(DATA.balance.throttle.incomeMult)) + '</div>' : ''),
       '  </div>',
@@ -2174,6 +2200,7 @@
       cpuBlock,
       scanBlock,
       ransomBlock,
+      avBlock,
       '<div class="machine-actions">',
       '  <button type="button" class="btn" id="machine-terminal"' + (node.offline ? ' disabled' : '') + '>Открыть терминал</button>',
       '  <button type="button" class="btn" id="machine-mark"' + (!hasMiner && LOS.state.cpu < LOS.minerInstallCost(nodeId) ? ' disabled' : '') + '>' +
@@ -2192,6 +2219,7 @@
     if (cpuSlider) {
       cpuSlider.addEventListener('input', function () {
         paintRange(cpuSlider);
+        sliderSfx(cpuSlider.value); // v1.1.12 (П-6)
         if (!LOS.minerInstalled(nodeId)) return;
         var bg = LOS.cpuBackground(nodeId);
         var w = Math.round(Math.max(0, Math.min(DATA.balance.miner.maxW, Number(cpuSlider.value) - bg)));
@@ -2228,6 +2256,8 @@
     if (encBtn) encBtn.addEventListener('click', function () {
       if (LOS.ransomEncrypt(nodeId)) renderMachineBody(nodeId);
     });
+    var dispBtn = body.querySelector('#machine-dispatcher');
+    if (dispBtn) dispBtn.addEventListener('click', function () { if (LOS.ui.openDispatcher) LOS.ui.openDispatcher(nodeId); });
     var hangBtn = body.querySelector('#ransom-hang');
     if (hangBtn) hangBtn.addEventListener('click', function () {
       var amtEl = body.querySelector('#ransom-amount');
@@ -2241,6 +2271,7 @@
       Array.prototype.forEach.call(scanSliders, function (sl) {
         sl.addEventListener('input', function () {
           paintRange(sl);
+          sliderSfx(sl.value); // v1.1.12 (П-6)
           var vals = [0, 0, 0, 0];
           Array.prototype.forEach.call(scanSliders, function (s2) {
             vals[Number(s2.getAttribute('data-period'))] = Number(s2.value);
@@ -2342,12 +2373,13 @@
         if (mod.branch !== branch.id) return;
         var installed = LOS.state.modules[mod.id];
         var reqMet = LOS.moduleReqMet(mod);
-        var canBuy = !installed && reqMet && LOS.state.cpu >= mod.cost;
+        var price = LOS.modulePrice(mod); // v1.1.12: у dynamic-модулей цена живая
+        var canBuy = !installed && reqMet && LOS.state.cpu >= price;
         html += '<div class="evo-card' + (installed ? ' is-installed' : '') + (reqMet ? '' : ' is-locked') + '" data-mod="' + mod.id + '">';
         html += '<svg class="evo-icon" viewBox="0 0 20 20"><path d="' + DATA.evolution.icons[mod.icon] + '" fill="none" stroke="' + branch.color + '" stroke-width="1.5"/></svg>';
         html += '<div class="evo-card__name">' + mod.name + '</div>';
         html += '<div class="evo-card__desc">' + mod.desc + '</div>';
-        html += '<div class="evo-card__cost">' + mod.cost + ' CPU</div>';
+        html += '<div class="evo-card__cost">' + price + ' CPU' + (mod.dynamic ? ' (живая цена)' : '') + '</div>';
         if (installed) html += '<div class="evo-card__state">Установлено</div>';
         else if (!reqMet) {
           var reqMod = mod.req ? LOS.moduleById(mod.req) : null;
@@ -2355,7 +2387,7 @@
           if (mod.req && mod.dataReq) reqText += ' · DATA ≥ ' + mod.dataReq;
           html += '<div class="evo-card__state">🔒 сначала: ' + reqText + '</div>';
         }
-        else html += '<button type="button" class="btn evo-buy" data-buy="' + mod.id + '">Инъекция · ' + mod.cost + '</button>';
+        else html += '<button type="button" class="btn evo-buy" data-buy="' + mod.id + '">Инъекция · ' + price + '</button>';
         html += '</div>';
       });
       html += '</div></div>';
@@ -2521,6 +2553,246 @@
     }
 
     renderWave(1);
+  }
+
+  // --- мини-игра «Диспетчер задач 1995» (v1.1.12, этап 6) --------------------
+  LOS.ui.dispatcherModal = null;
+  LOS.ui._dispTimers = [];
+
+  function dispClearTimers() {
+    (LOS.ui._dispTimers || []).forEach(function (t) { global.clearInterval(t); global.clearTimeout(t); });
+    LOS.ui._dispTimers = [];
+  }
+
+  LOS.ui.openDispatcher = function (nodeId) {
+    var node = LOS.state.nodes[nodeId];
+    if (!node || node.lost) return;
+    if (LOS.ensureAvNode) LOS.ensureAvNode(node);
+    var doc = global.document;
+    if (!LOS.ui.dispatcherModal) {
+      var modal = doc.createElement('div');
+      modal.className = 'modal dispatcher-modal';
+      modal.innerHTML = [
+        '<div class="modal__box dispatcher-box">',
+        '  <div class="modal__head">',
+        '    <span class="modal__title" id="disp-title"></span>',
+        '    <button type="button" class="modal__close" id="disp-close">✕</button>',
+        '  </div>',
+        '  <div class="dispatcher-body" id="disp-body"></div>',
+        '</div>'
+      ].join('');
+      doc.body.appendChild(modal);
+      LOS.ui.dispatcherModal = modal;
+      modal.querySelector('#disp-close').addEventListener('click', function () { LOS.ui.closeDispatcher(true); });
+    }
+    LOS.ui.dispatcherNodeId = nodeId;
+    LOS.state.dispatcherOpen = true;
+    dispClearTimers();
+    if (!LOS.state.paused) { LOS.ui._dispWasPaused = false; LOS.togglePause(); }
+    else LOS.ui._dispWasPaused = true;
+    if (LOS.audio && LOS.audio.setAlarm) LOS.audio.setAlarm(true);
+    startDispatcher(nodeId);
+    LOS.bus.emit('ui:context');
+  };
+
+  LOS.ui.closeDispatcher = function (aborted) {
+    dispClearTimers();
+    if (LOS.ui.dispatcherModal) LOS.ui.dispatcherModal.classList.remove('is-open');
+    LOS.state.dispatcherOpen = false;
+    if (LOS.audio && LOS.audio.setAlarm) LOS.audio.setAlarm(false);
+    if (LOS.state.paused && LOS.ui._dispWasPaused === false) LOS.togglePause();
+    LOS.ui._dispWasPaused = null;
+    LOS.bus.emit('ui:context');
+  };
+
+  function startDispatcher(nodeId) {
+    var node = LOS.state.nodes[nodeId];
+    var modal = LOS.ui.dispatcherModal;
+    var body = modal.querySelector('#disp-body');
+    modal.querySelector('#disp-title').textContent = 'ДИСПЕТЧЕР ЗАДАЧ · ' + nodeId + ' · базы AV v' + (node.avDbVersion || 1);
+    modal.classList.add('is-open');
+    var cfg = DATA.balance.avUpdate;
+    var st = { mask: 'raw', checksum: false, decoy: false, sabotaged: false, watchdogPatched: false,
+      suspicion: 0, integrity: 100, passes: 0, inspecting: false, done: false,
+      recon: !!node.reconSeen, prevDrain: null, _sabTimer: null, _fieldTimer: null };
+    LOS.ui._dispState = st;
+    var wormIndex = 5; // строка червя среди процессов (после msgsrv32.exe)
+    var totalRows = cfg.processes.length + 1;
+    var wormAt = ((wormIndex + 0.5) / totalRows) * 100;
+
+    function hasMod(id) { return !!LOS.state.modules[id]; }
+    function rowsHtml() {
+      var html = '';
+      cfg.processes.forEach(function (p, i) {
+        if (i === wormIndex) html += '<div class="disp-row disp-worm" id="disp-worm-row"><span class="disp-pname">svchost.exe</span><span class="disp-pmem">1 204 КБ</span><span class="disp-pcpu">17%</span></div>';
+        html += '<div class="disp-row"><span class="disp-pname">' + LOS.util.escapeHtml(p) + '</span><span class="disp-pmem">' + (400 + (i * 37) % 900) + ' КБ</span><span class="disp-pcpu">' + ((i * 3) % 5) + '%</span></div>';
+      });
+      if (wormIndex >= cfg.processes.length) html += '<div class="disp-row disp-worm" id="disp-worm-row"><span class="disp-pname">svchost.exe</span></div>';
+      return html;
+    }
+    var tools = [
+      ['ghost', 'mod_ghost_01', 'Призрак: мимикрия под процесс'],
+      ['driver', 'mod_mask_02', 'Драйвер .vxd'],
+      ['checksum', 'mod_checksum_05', 'Поддельная checksum'],
+      ['stego', 'mod_stego_03', 'BMP-полиглот (скрыть строку)'],
+      ['quiet', 'mod_quiet_07', 'Тихий режим (дренаж 0)'],
+      ['decoy', 'mod_decoy_08', 'Подставная копия (щит прохода)'],
+      ['sabotage', 'mod_sabotage_04', 'Убить avguard.exe'],
+      ['watchdog', 'mod_watchdog_06', 'Патч ключа Run (watchdog)']
+    ];
+    var toolsHtml = '<div class="disp-tools" id="disp-tools">';
+    tools.forEach(function (t) {
+      toolsHtml += '<button type="button" class="btn disp-tool" data-tool="' + t[0] + '"' + (hasMod(t[1]) ? '' : ' disabled') + '>' + t[2] + '</button>';
+    });
+    toolsHtml += '</div>';
+    body.innerHTML =
+      '<div class="disp-hud"><span>Подозрение <b id="disp-susp">0</b>/100</span><span>Целостность маски <b id="disp-int">100</b>%</span><span>Проход <b id="disp-pass">0</b>/3</span></div>' +
+      '<div class="disp-wrap"><div class="disp-list">' + rowsHtml() + '</div><div class="disp-scanbar" id="disp-scanbar"></div></div>' +
+      toolsHtml +
+      '<div class="disp-inspect" id="disp-inspect">Скан идёт… полоса дойдёт до строки червя — начнётся инспекция полей.</div>' +
+      '<div class="disp-log" id="disp-log"></div>';
+
+    function logLine(txt) {
+      var el = body.querySelector('#disp-log');
+      if (el) el.textContent = txt + '\n' + (el.textContent || '');
+    }
+    function updateHud() {
+      var su = body.querySelector('#disp-susp'); if (su) su.textContent = String(Math.max(0, Math.min(100, Math.round(st.suspicion))));
+      var it = body.querySelector('#disp-int'); if (it) it.textContent = String(Math.max(0, Math.round(st.integrity)));
+      var pa = body.querySelector('#disp-pass'); if (pa) pa.textContent = String(st.passes);
+      var toolsEl = body.querySelector('#disp-tools');
+      if (toolsEl) Array.prototype.forEach.call(toolsEl.querySelectorAll('[data-tool]'), function (b) {
+        var t = b.getAttribute('data-tool');
+        var on = (t === 'ghost' && st.mask === 'ghost') || (t === 'driver' && st.mask === 'driver') ||
+          (t === 'checksum' && st.checksum) || (t === 'stego' && st.mask === 'stego') ||
+          (t === 'quiet' && st.quiet) || (t === 'decoy' && st.decoy) ||
+          (t === 'sabotage' && st.sabotaged) || (t === 'watchdog' && st.watchdogPatched);
+        b.classList.toggle('is-on', !!on);
+      });
+    }
+    function restoreDrain() {
+      if (st.prevDrain !== null && st.prevDrain !== undefined) {
+        node.drain = st.prevDrain;
+        st.prevDrain = null;
+        LOS.bus.emit('state:change');
+      }
+    }
+    function finishWin() {
+      st.done = true;
+      restoreDrain();
+      dispClearTimers();
+      if (LOS.audio) LOS.audio.sfx('success', 0.6);
+      LOS.avDispatchWin(nodeId, st.mask);
+      LOS.ui.closeDispatcher(false);
+    }
+    function finishLose(reason) {
+      st.done = true;
+      restoreDrain();
+      dispClearTimers();
+      LOS.avDeleteCopy(nodeId);
+      LOS.ui.closeDispatcher(false);
+    }
+    function runPass() {
+      if (st.done || st.inspecting) return;
+      st.inspecting = true;
+      if (hasMod('mod_decoy_08')) st.decoy = true;
+      var res = LOS.dispatchResolve(nodeId, st);
+      var insp = body.querySelector('#disp-inspect');
+      if (insp) insp.textContent = 'ИНСПЕКЦИЯ: проверяю поля строки…';
+      if (LOS.audio) LOS.audio.sfx('avAlarm', 0.5);
+      var idx = 0;
+      st._fieldTimer = global.setInterval(function () {
+        if (st.done) { global.clearInterval(st._fieldTimer); return; }
+        if (idx < res.results.length) {
+          var r = res.results[idx];
+          logLine('· ' + r.field + ': ' + (r.ok ? 'OK' : 'НЕ СХОДИТСЯ'));
+          if (LOS.audio) LOS.audio.sfx(r.ok ? 'typing' : 'fail', 0.3);
+          idx += 1;
+          return;
+        }
+        global.clearInterval(st._fieldTimer); st._fieldTimer = null;
+        st.suspicion += res.suspicionAdd;
+        st.integrity -= res.integrityDamage;
+        if (res.decoySpent) { st.decoy = false; logLine('Подставная копия уничтожена (decoy съел провал)'); }
+        if (res.onAccessScan) logLine('On-access скан: family.bmp открыт пользователем!');
+        var ins2 = body.querySelector('#disp-inspect');
+        if (ins2) ins2.textContent = 'Проход завершён. Подозрение +' + res.suspicionAdd + (res.integrityDamage ? ', целостность −' + res.integrityDamage : '');
+        if (st.suspicion >= 100 || st.integrity <= 0) { updateHud(); finishLose('mask'); return; }
+        st.passes += 1;
+        st.inspecting = false;
+        scanPos = 0;
+        updateHud();
+        logLine('Проход ' + st.passes + '/3 пережи́л. Полоса идёт заново…');
+        if (st.passes >= 3) finishWin();
+      }, 300);
+      LOS.ui._dispTimers.push(st._fieldTimer);
+      updateHud();
+    }
+    var scanPos = 0;
+    var scanTimer = global.setInterval(function () {
+      if (st.done || !LOS.ui.dispatcherModal) return;
+      if (st.sabotaged || st.inspecting) return; // avguard мёртв / идёт инспекция — полоса стоит
+      scanPos += 2.2;
+      if (scanPos >= 100) scanPos = 0;
+      var bar = body.querySelector('#disp-scanbar');
+      if (bar) bar.style.top = scanPos + '%';
+      if (scanPos >= wormAt) runPass();
+    }, 50);
+    LOS.ui._dispTimers.push(scanTimer);
+
+    var toolsEl = body.querySelector('#disp-tools');
+    if (toolsEl) toolsEl.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.getAttribute) return;
+      var tool = t.getAttribute('data-tool');
+      if (!tool || t.disabled) return;
+      if (LOS.audio) LOS.audio.sfx('click', 0.4);
+      if (tool === 'ghost') { st.mask = 'ghost'; logLine('Мимикрия: червь притворяется explorer.exe' + (st.recon ? ' (с разведкой — сильнее)' : '')); }
+      else if (tool === 'driver') { st.mask = 'driver'; logLine('Копия унесена в секцию драйверов (.vxd)'); }
+      else if (tool === 'checksum') {
+        if (st.mask !== 'driver') { logLine('Checksum действует только на активном драйвере (.vxd)'); return; }
+        st.checksum = true; logLine('Контрольная сумма подделана под легитимный драйвер');
+      } else if (tool === 'stego') {
+        st.mask = 'stego';
+        if (st.prevDrain === null) st.prevDrain = node.drain;
+        node.drain = Math.min(node.drain, 10);
+        var wr = body.querySelector('#disp-worm-row'); if (wr) wr.classList.add('is-hidden');
+        logLine('Строка спрятана в family.bmp; дренаж капается до 10%');
+        LOS.bus.emit('state:change');
+      } else if (tool === 'quiet') {
+        st.quiet = true;
+        if (st.prevDrain === null) st.prevDrain = node.drain;
+        node.drain = 0;
+        logLine('Тихий режим: дренаж 0 на время инспекции');
+        LOS.bus.emit('state:change');
+      } else if (tool === 'decoy') {
+        st.decoy = true; logLine('Подставная копия готова: съест один провал прохода');
+      } else if (tool === 'sabotage') {
+        if (st.sabotaged) { logLine('avguard.exe уже остановлен'); return; }
+        var sr = LOS.dispatchSabotage(nodeId);
+        st.suspicion += sr.suspicionAdd;
+        updateHud();
+        if (sr.caught) { finishLose('watchdog'); return; }
+        st.sabotaged = true;
+        logLine('avguard.exe убит. Полоса скана остановилась' + (st.watchdogPatched ? ' (watchdog обезврежен)' : ''));
+        if (!st.watchdogPatched) {
+          st._sabTimer = global.setTimeout(function () {
+            st.sabotaged = false;
+            logLine('Watchdog перезапустил AV: avguard.exe снова в деле');
+            if (LOS.audio) LOS.audio.sfx('avAlarm', 0.5);
+            updateHud();
+          }, 8000);
+          LOS.ui._dispTimers.push(st._sabTimer);
+        }
+      } else if (tool === 'watchdog') {
+        st.watchdogPatched = true;
+        if (st._sabTimer) { global.clearTimeout(st._sabTimer); st._sabTimer = null; }
+        logLine('Ключ Run пропатчен: watchdog не перезапустит AV');
+      }
+      updateHud();
+    });
+    updateHud();
+    if (LOS.audio) LOS.audio.sfx('click', 0.3);
   }
 
   // --- об игре ---------------------------------------------------------------

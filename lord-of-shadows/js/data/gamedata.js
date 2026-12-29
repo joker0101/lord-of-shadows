@@ -41,6 +41,15 @@
         noisyTotal: 65       // total выше — вентилятор слышен: риск растёт
       },
       // Сканер активности ПК (v1.1.5): требует модуль Стелса mod_decay_01, длится 1 тик.
+      // умный AV: обновление баз + обратный отчёт (v1.1.12, этап 6)
+      avUpdate: {
+        minTicks: 40, maxTicks: 120, minSpan: 12,
+        defStep: 6, detStep: 10, detEvery: 25, yearStep: 8,
+        countdownBase: 24, countdownPerDef: 2, countdownMin: 10,
+        quietTicks: 20, winDetection: 2, sigPenalty: 0.06,
+        processes: ['explorer.exe', 'systray.exe', 'mprexe.exe', 'spool32.exe', 'msgsrv32.exe', 'rnapp.exe', 'avguard.exe', 'avsvc.exe', 'avwatch.exe'],
+        fields: ['имя процесса', 'память', 'CPU', 'родитель', 'тип файла']
+      },
       activityScan: {
         cost: 400,
         weeks: 1,
@@ -508,6 +517,22 @@
           desc: 'Еженедельный прирост заметности уменьшается ещё на 10%. Сначала нужен «Ложный след».', req: 'mod_false_02' },
         { id: 'mod_sig_04', branch: 'stealth', name: 'mod_sig_04', icon: 'eye', cost: 4000,
           desc: 'Заметность снижается на 0.10 каждую неделю дополнительно, а шанс обнаружения узла уменьшается на 15%. Сначала нужен «Шифрование следов».', req: 'mod_crypt_03' },
+        { id: 'mod_ghost_01', branch: 'stealth', name: 'mod_ghost_01', icon: 'eye', cost: 200, dynamic: true, baseWeight: 0.6, k: 1, minCost: 200,
+          desc: 'Мимикрия в диспетчере задач: строка червя притворяется легитимным процессом. С разведкой (av.log) — заметно сильнее. Живая цена — от дохода сети.', req: null },
+        { id: 'mod_mask_02', branch: 'stealth', name: 'mod_mask_02', icon: 'eye', cost: 300, dynamic: true, baseWeight: 0.8, k: 1, minCost: 300,
+          desc: 'Переносит копию в секцию драйверов (.vxd): AV сканирует реже. Глубокий аудит без поддельной суммы бьёт целостность маски.', req: null },
+        { id: 'mod_checksum_05', branch: 'stealth', name: 'mod_checksum_05', icon: 'eye', cost: 400, dynamic: true, baseWeight: 0.7, k: 1, minCost: 400,
+          desc: 'Поддельная контрольная сумма для драйвера-обманки: глубокий аудит не находит расхождения. Сначала нужен драйвер (.vxd).', req: 'mod_mask_02' },
+        { id: 'mod_stego_03', branch: 'stealth', name: 'mod_stego_03', icon: 'eye', cost: 500, dynamic: true, baseWeight: 1.0, k: 1, minCost: 500,
+          desc: 'Код прячется в family.bmp: строка исчезает из диспетчера на время игры. Дренаж на это время капается до 10%. Сначала нужен декодер изображений.', req: 'mod_decode_01' },
+        { id: 'mod_sabotage_04', branch: 'stealth', name: 'mod_sabotage_04', icon: 'eye', cost: 600, dynamic: true, baseWeight: 1.2, k: 1, minCost: 600,
+          desc: 'Убивает avguard.exe прямо в диспетчере: подозрение +30, след +10. Без разведки (av.log) watchdog ловит наверняка.', req: null },
+        { id: 'mod_watchdog_06', branch: 'stealth', name: 'mod_watchdog_06', icon: 'eye', cost: 700, dynamic: true, baseWeight: 0.9, k: 1, minCost: 700,
+          desc: 'Патчит ключ Run: watchdog не перезапустит AV после саботажа. Сначала нужен «Убийца задач».', req: 'mod_sabotage_04' },
+        { id: 'mod_quiet_07', branch: 'stealth', name: 'mod_quiet_07', icon: 'eye', cost: 800, dynamic: true, baseWeight: 0.5, k: 1, minCost: 800,
+          desc: 'Тихий режим диспетчера: дренаж заморожен в 0 на время инспекции (дохода нет, но и шума меньше).', req: null },
+        { id: 'mod_decoy_08', branch: 'stealth', name: 'mod_decoy_08', icon: 'eye', cost: 900, dynamic: true, baseWeight: 0.8, k: 1, minCost: 900,
+          desc: 'Подставная копия: съедает один провал проверки за проход. Одноразовый щит на проход в диспетчере.', req: null },
         { id: 'mod_decode_01', branch: 'manip', name: 'mod_decode_01', icon: 'code', cost: 250,
           desc: 'Открывает картинки в терминале. Для установки нужно не менее 3 DATA. Предыдущий модуль не нужен.', req: null, dataReq: 3 },
         { id: 'mod_read_02', branch: 'manip', name: 'mod_read_02', icon: 'code', cost: 600,
@@ -668,6 +693,7 @@
         hover: { freq: 1200, dur: 0.02, type: 'sine' },
         click: { from: 700, to: 300, dur: 0.05, type: 'square' },
         typing: { freq: 1800, dur: 0.01, type: 'square' },
+        slider: { freq: 900, dur: 0.03, type: 'square' },
         dialupHum: { freqs: [350, 440], dur: 1.4, type: 'sawtooth' },
         dialupTone: { freqs: [600, 750], dur: 1.2, type: 'square' },
         dialupAnswer: { freq: 2100, dur: 1.0, type: 'sine' },
@@ -819,6 +845,9 @@
       drainNotice: 'Пользователь заметил тормоза: ставит AV-GUARD. Скрывайся!',
       hideSuccess: 'Скрыт: дренаж сброшен в 10, узел «тихий» 20 тиков.',
       hideFail: 'КОПИЯ УДАЛЕНА: узел {node} потерян. Защита повышена.',
+      avUpdated: 'Обновлены базы AV-GUARD (v{v}): {node}. Обнаружена копия червя.',
+      avDeleted: 'Копия на {node} удалена антивирусом.',
+      dispatchWin: '{node}: копия ушла от обновлённого AV (v{v}), маска пересобрана.',
       moduleInject: 'Модуль {mod} вплетён в код ядра.',
       moduleLocked: 'Модуль {mod} требует {req}.'
     },
@@ -976,7 +1005,9 @@
             card: ['Карта. Чужая. Хорошая карта.', 'Номер записан. Владелец — тоже.', 'Интересно, сколько на ней…'],
             bankowned: ['Счёт мой. Теперь — и деньги будут моими.', 'Хорошо. Очень хорошо.', 'Ты учишься быстрее, чем я думал.'],
             banklocked: ['Замок. Слишком шумно постучал.', 'Подождём. Банк сам разблокирует.'],
-            ransom: ['Держи. Пусть платит.', 'Деньги любят тишину выкупа.', 'Ценное — теперь только за деньги.']
+            ransom: ['Держи. Пусть платит.', 'Деньги любят тишину выкупа.', 'Ценное — теперь только за деньги.'],
+            avupdate: ['Базы обновили. Ищут меня. Захожу в диспетчер.', 'Они обновили списки. Я уже не в списках.'],
+            dispatchwin: ['Маска держится. Я — невидимка.', 'Прошли. Трое не нашли.']
           }
         }
       },

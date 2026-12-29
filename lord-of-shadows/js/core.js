@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.11';
+  LOS.BUILD = 'v1.1.12';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -95,17 +95,17 @@
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.11: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.11: переведённые себе деньги
-    balances: {},            // v1.1.11: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.11: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.11: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.11: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.11: accId -> число неверных попыток
-    ransom: {},               // v1.1.11: nodeId -> {amount, currency, account, files, hangWeekIndex}
-    ransomCooldown: {},       // v1.1.11: nodeId -> weekIndex последнего шифрования
-    pinAttempts: {},          // v1.1.11: номер карты -> число неверных PIN
-    pinLocks: {},             // v1.1.11: номер карты -> недель блокировки PIN-ввода
+    intelCards: [],          // v1.1.12: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.12: переведённые себе деньги
+    balances: {},            // v1.1.12: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.12: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.12: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.12: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.12: accId -> число неверных попыток
+    ransom: {},               // v1.1.12: nodeId -> {amount, currency, account, files, hangWeekIndex}
+    ransomCooldown: {},       // v1.1.12: nodeId -> weekIndex последнего шифрования
+    pinAttempts: {},          // v1.1.12: номер карты -> число неверных PIN
+    pinLocks: {},             // v1.1.12: номер карты -> недель блокировки PIN-ввода
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -839,6 +839,203 @@
     LOS.save();
   };
 
+  // --- умный AV: обновление баз, обратный отчёт, диспетчер (v1.1.12, этап 6) ---
+  LOS.ensureAvNode = function (node) {
+    if (!node) return null;
+    if (node.avDbVersion === undefined) node.avDbVersion = 1;
+    if (node.nextUpdate === undefined) node.nextUpdate = null;
+    if (node.countdown === undefined) node.countdown = null;
+    if (!node.usedMasks) node.usedMasks = [];
+    if (!node.maskSignatures) node.maskSignatures = {};
+    if (node.maskIntegrity === undefined) node.maskIntegrity = 100;
+    if (node.reconSeen === undefined) node.reconSeen = false;
+    return node;
+  };
+  LOS.avUpdateSpan = function (node) {
+    var cfg = DATA.balance.avUpdate;
+    var span = cfg.minTicks + Math.random() * (cfg.maxTicks - cfg.minTicks);
+    span -= (((node && node.defense) || 1) - 1) * cfg.defStep;
+    span -= Math.floor((LOS.state.detection || 0) / cfg.detEvery) * cfg.detStep;
+    span -= Math.max(0, (LOS.state.year || 1995) - 1995) * cfg.yearStep;
+    return Math.max(cfg.minSpan, Math.round(span));
+  };
+  LOS.avSystemArmed = function () {
+    if ((LOS.state.year || 1995) >= 1997) return true;
+    var tools = ['mod_ghost_01', 'mod_mask_02', 'mod_checksum_05', 'mod_stego_03', 'mod_sabotage_04', 'mod_watchdog_06', 'mod_quiet_07', 'mod_decoy_08'];
+    return tools.some(function (id) { return !!LOS.state.modules[id]; });
+  };
+  LOS.tickAv = function () {
+    if (!LOS.avSystemArmed()) return;
+    var cfg = DATA.balance.avUpdate;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var node = LOS.state.nodes[id];
+      if (!node.owned || node.lost || node.hidden) return; // копия червя — только на owned
+      LOS.ensureAvNode(node);
+      if (node.countdown !== null && node.countdown !== undefined) {
+        node.countdown -= 1;
+        if (node.countdown <= 0) { node.countdown = null; LOS.avDeleteCopy(id); }
+        return;
+      }
+      if (node.nextUpdate === null || node.nextUpdate === undefined) { node.nextUpdate = LOS.avUpdateSpan(node); return; }
+      node.nextUpdate -= 1;
+      if (node.nextUpdate > 0) return;
+      // обновление базы: сигнатуры использованных масок уходят в базу узла
+      node.avDbVersion += 1;
+      node.usedMasks.forEach(function (m) { node.maskSignatures[m] = (node.maskSignatures[m] || 0) + 1; });
+      node.usedMasks = [];
+      node.nextUpdate = LOS.avUpdateSpan(node);
+      node.countdown = Math.max(cfg.countdownMin, cfg.countdownBase - cfg.countdownPerDef * (node.defense - 1));
+      node.maskIntegrity = 100;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.avUpdated.replace('{node}', id).replace('{v}', String(node.avDbVersion))));
+      LOS.bus.emit('av:updated', { nodeId: id, version: node.avDbVersion });
+      LOS.save();
+    });
+  };
+  LOS.avDeleteCopy = function (nodeId) {
+    var node = nodeById(nodeId);
+    if (!node || node.lost) return;
+    LOS.ensureAvNode(node);
+    node.lost = true;
+    node.owned = false;
+    node.offline = false;
+    node.offlineReason = '';
+    node.offlineWeeks = 0;
+    node.countdown = null;
+    node.nextUpdate = LOS.avUpdateSpan(node);
+    if (LOS.state.miners[nodeId]) releaseMiner('lost', nodeId);
+    node.income = 0;
+    node.defense = LOS.util.clamp(node.defense + 2, 1, 6);
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.avDeleted.replace('{node}', nodeId)));
+    LOS.setNews(DATA.logMessages.avDeleted.replace('{node}', nodeId));
+    LOS.bus.emit('node:lost', nodeId);
+    LOS.bus.emit('av:deleted', { nodeId: nodeId });
+    LOS.bus.emit('network:change');
+    LOS.bus.emit('state:change');
+    LOS.save();
+  };
+  LOS.avDispatchWin = function (nodeId, mask) {
+    var node = nodeById(nodeId);
+    if (!node) return false;
+    LOS.ensureAvNode(node);
+    node.countdown = null;
+    node.quiet = DATA.balance.avUpdate.quietTicks || 20;
+    node.drain = 10;
+    if (mask && mask !== 'raw' && node.usedMasks.indexOf(mask) < 0) node.usedMasks.push(mask);
+    LOS.state.detection = LOS.util.clamp((LOS.state.detection || 0) + (DATA.balance.avUpdate.winDetection || 2), 0, DATA.balance.detectionMax);
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.dispatchWin.replace('{node}', nodeId).replace('{v}', String(node.avDbVersion))));
+    LOS.bus.emit('av:dispatchwin', { nodeId: nodeId, mask: mask });
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.dispatchFieldsCount = function (node) {
+    if (!node) return 2;
+    var n = 2 + (node.defense - 1) + Math.floor(((node.avDbVersion || 1) - 1) / 2);
+    return LOS.util.clamp(n, 2, 5);
+  };
+  // Один проход инспекции диспетчера: шансы полей по маске, глубине и сигнатурам.
+  LOS.dispatchResolve = function (nodeId, st) {
+    var node = nodeById(nodeId);
+    var cfg = DATA.balance.avUpdate;
+    var res = { results: [], suspicionAdd: 0, integrityDamage: 0, decoySpent: false, onAccessScan: false };
+    if (!node) return res;
+    LOS.ensureAvNode(node);
+    st = st || {};
+    var mask = st.mask || 'raw';
+    var sigs = node.maskSignatures[mask] || 0;
+    var count = LOS.dispatchFieldsCount(node);
+    var failSusp = 25 + 5 * node.defense;
+    var decoyLeft = st.decoy ? 1 : 0;
+    for (var i = 0; i < count; i += 1) {
+      var chance;
+      if (mask === 'stego') {
+        chance = 1;
+      } else if (mask === 'ghost') {
+        chance = 0.85;
+        if (i >= 2 && node.defense >= 3) chance = st.recon ? 0.62 : 0.45; // глубокая инспекция имени
+        if (st.recon && i < 2) chance = 0.95;
+      } else if (mask === 'driver') {
+        chance = 0.8;
+        if (i >= 3) { // глубокий аудит: сверка checksum
+          if (st.checksum) chance = 0.85;
+          else { chance = 0.3; }
+        }
+      } else {
+        chance = 0.55;
+      }
+      chance = LOS.util.clamp(chance - sigs * (cfg.sigPenalty || 0.06), 0.05, 0.98);
+      var ok = Math.random() < chance;
+      if (!ok && decoyLeft > 0) { ok = true; decoyLeft -= 1; res.decoySpent = true; }
+      if (!ok) {
+        res.suspicionAdd += failSusp;
+        if (mask === 'driver' && i >= 3 && !st.checksum) res.integrityDamage += 34; // обвал аудита
+      }
+      res.results.push({ field: cfg.fields[i], ok: ok, chance: chance });
+    }
+    if (mask === 'stego' && Math.random() < 0.15) {
+      res.onAccessScan = true;
+      res.suspicionAdd += 20;
+    }
+    return res;
+  };
+  LOS.dispatchSabotage = function (nodeId) {
+    var node = nodeById(nodeId);
+    var out = { caught: false, sabotaged: false, suspicionAdd: 30, detectionAdd: 10 };
+    if (!node) { out.caught = true; return out; }
+    LOS.ensureAvNode(node);
+    LOS.state.detection = LOS.util.clamp((LOS.state.detection || 0) + out.detectionAdd, 0, DATA.balance.detectionMax);
+    if (!node.reconSeen) { out.caught = true; return out; } // вслепую watchdog ловит всегда
+    if (Math.random() < 0.3) out.caught = true;
+    else out.sabotaged = true;
+    return out;
+  };
+  LOS.avReconText = function (nodeId) {
+    var node = nodeById(nodeId);
+    if (!node) return '';
+    LOS.ensureAvNode(node);
+    var cfg = DATA.balance.avUpdate;
+    var sigLine = Object.keys(node.maskSignatures).length
+      ? Object.keys(node.maskSignatures).map(function (m) { return m + '×' + node.maskSignatures[m]; }).join(', ')
+      : 'нет';
+    return [
+      'AV-GUARD · узел ' + nodeId + ' · версия баз v' + node.avDbVersion,
+      'Процессы: ' + cfg.processes.join(', '),
+      'Watchdog avwatch.exe: ' + (node.defense >= 2 ? 'есть' : 'не обнаружен'),
+      'Следующее обновление баз: ~' + LOS.avUpdateSpan(node) + ' нед.',
+      'Сигнатуры масок в базе: ' + sigLine
+    ].join('\n');
+  };
+  LOS.markAvRecon = function (nodeId) {
+    var node = nodeById(nodeId);
+    if (node) { LOS.ensureAvNode(node); node.reconSeen = true; }
+  };
+
+  // --- живые цены инструментов диспетчера (v1.1.12, этап 6 п.7) ---
+  LOS.incomePerWeekTotal = function () {
+    var sum = 0;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.owned && !n.lost && !n.hidden && !n.offline) sum += LOS.nodeIncome(n);
+    });
+    return sum;
+  };
+  LOS.modulePrice = function (mod) {
+    if (!mod) return 0;
+    if (!mod.dynamic) return mod.cost || 0;
+    var installed = Object.keys(LOS.state.modules).filter(function (k) { return LOS.state.modules[k]; }).length;
+    var defSum = 0, defCnt = 0;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.owned && !n.lost) { defSum += n.defense; defCnt += 1; }
+    });
+    var defFix = defCnt ? Math.max(1, Math.round(defSum / defCnt)) : 1; // глобальные инструменты: средняя defense owned
+    var price = (mod.baseWeight || 1) * LOS.incomePerWeekTotal() * (mod.k || 1) *
+      (1 + 0.25 * (LOS.hackLevel() - 1)) * (1 + 0.1 * installed) * (1 + 0.15 * (defFix - 1));
+    price = Math.round(price / 10) * 10;
+    return Math.max(mod.minCost || 0, price);
+  };
+
+
   // --- эволюция-модули -------------------------------------------------------
   LOS.moduleById = function (id) {
     var list = DATA.evolution.modules;
@@ -863,8 +1060,9 @@
         .replace('{mod}', mod.name).replace('{req}', mod.req || 'data ≥' + mod.dataReq)));
       return false;
     }
-    if (LOS.state.cpu < mod.cost) return false;
-    LOS.state.cpu -= mod.cost;
+    var price = LOS.modulePrice(mod);
+    if (LOS.state.cpu < price) return false;
+    LOS.state.cpu -= price;
     LOS.state.modules[modId] = true;
     // вплетение в исходник ядра
     LOS.state.kernelSrc.push('#include <' + mod.name + '.asm>');
@@ -897,7 +1095,7 @@
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.11: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.12: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -919,7 +1117,7 @@
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.11) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.12) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -1090,7 +1288,7 @@
     });
   };
 
-  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.11) ---
+  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.12) ---
   LOS.ransomModuleInstalled = function () { return !!LOS.state.modules['mod_ransom_02']; };
   LOS.valuableFilesFor = function (nodeId) {
     return Object.keys(DATA.terminal.files).filter(function (pth) {
@@ -1177,7 +1375,7 @@
     });
   };
 
-  // --- PIN карты: цифровой код из года рождения/основания (v1.1.11) ---
+  // --- PIN карты: цифровой код из года рождения/основания (v1.1.12) ---
   LOS.cardByNumber = function (num) {
     var list = LOS.state.intelCards || [];
     for (var i = 0; i < list.length; i += 1) if (list[i].number === num) return list[i];
@@ -1483,9 +1681,10 @@
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.11: владелец мог вспомнить счёт; блокировки тикают
-    LOS.tickRansom(); // v1.1.11: владелец может заплатить выкуп
-    LOS.tickPinLocks(); // v1.1.11: блокировки PIN-ввода тикают
+    LOS.tickBankRisk(); // v1.1.12: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickRansom(); // v1.1.12: владелец может заплатить выкуп
+    LOS.tickPinLocks(); // v1.1.12: блокировки PIN-ввода тикают
+    LOS.tickAv(); // v1.1.12: обновление баз AV и обратный отчёт
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -1676,12 +1875,16 @@
       };
       Object.keys(LOS.state.nodes).forEach(function (id) {
         var n = LOS.state.nodes[id];
+        LOS.ensureAvNode(n);
         payload.nodes[id] = {
           owned: n.owned, hidden: n.hidden, visible: n.visible, appeared: n.appeared,
           drain: n.drain, lost: n.lost, quiet: n.quiet,
           defense: n.defense, hintApplied: n.hintApplied,
           offline: !!n.offline, offlineReason: n.offlineReason || '', offlineWeeks: n.offlineWeeks || 0,
-          ispRevealed: !!n.ispRevealed
+          ispRevealed: !!n.ispRevealed,
+          avDbVersion: n.avDbVersion, nextUpdate: n.nextUpdate, countdown: n.countdown,
+          usedMasks: n.usedMasks, maskSignatures: n.maskSignatures,
+          maskIntegrity: n.maskIntegrity, reconSeen: n.reconSeen
         };
       });
       global.localStorage.setItem(DATA.save.key, JSON.stringify(payload));
@@ -1722,16 +1925,16 @@
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.11: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.11: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.12: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.12: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
       LOS.state.bankAttempts = data.bankAttempts || {};
-      LOS.state.ransom = data.ransom || {}; // v1.1.11
-      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.11
-      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.11
-      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.11
+      LOS.state.ransom = data.ransom || {}; // v1.1.12
+      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.12
+      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.12
+      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.12
       LOS.state.balances = data.balances || {};
       (DATA.bank.accounts || []).forEach(function (a) { if (LOS.state.balances[a.id] === undefined) LOS.state.balances[a.id] = a.balance; });
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
@@ -1761,6 +1964,13 @@
             n.defense = dn.defense || n.defense;
             n.hintApplied = !!dn.hintApplied;
             n.ispRevealed = !!dn.ispRevealed;
+            n.avDbVersion = dn.avDbVersion || 1;
+            n.nextUpdate = (dn.nextUpdate === undefined ? null : dn.nextUpdate);
+            n.countdown = (dn.countdown === undefined ? null : dn.countdown);
+            n.usedMasks = dn.usedMasks || [];
+            n.maskSignatures = dn.maskSignatures || {};
+            n.maskIntegrity = (dn.maskIntegrity === undefined ? 100 : dn.maskIntegrity);
+            n.reconSeen = !!dn.reconSeen;
             n.offline = !!dn.offline;
             n.offlineReason = dn.offlineReason || '';
             n.offlineWeeks = dn.offlineWeeks || 0;

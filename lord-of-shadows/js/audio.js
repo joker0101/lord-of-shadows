@@ -160,7 +160,7 @@
   }
 
   // рецепты из gamedata.audio.sfx: notes (арпеджио) | freqs (аккорд) | from/to (свип) | freq
-  A.sfx = function (name, gain) {
+  A.sfx = function (name, gain, opt) {
     var ctx = ready();
     var r = DATA.audio.sfx[name];
     if (!ctx || !r) return;
@@ -174,7 +174,7 @@
     } else if (r.from !== undefined) {
       blip(t, r.from, r.dur, r.type, vol * 0.2, r.to);
     } else {
-      blip(t, r.freq, r.dur, r.type, vol * 0.2);
+      blip(t, (opt && opt.freq) || r.freq, r.dur, r.type, vol * 0.2); // v1.1.12: высота от ползунка
     }
   };
 
