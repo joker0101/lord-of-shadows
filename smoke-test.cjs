@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.2: штамп сборки', LOS.BUILD === 'v1.1.10.2');
+    check('v1.1.10.3: штамп сборки', LOS.BUILD === 'v1.1.10.3');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2875,8 +2875,8 @@ function finish() {
   console.log('\n== v1.1.10.2 ==');
   (() => {
     const uiSrc1102 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
-    check('v1.1.10.2: в DDOS-строках мелькает имя владельца PETR DUBROVIN (каждая 7-я строка)',
-      uiSrc1102.indexOf('PETR DUBROVIN') >= 0 && uiSrc1102.indexOf('lineNo % 7') >= 0 && !!LOS.ui.menuCodeEl);
+    check('v1.1.10.2: в DDOS-строках мелькает имя владельца PETR DUBROVIN',
+      uiSrc1102.indexOf('PETR DUBROVIN') >= 0 && !!LOS.ui.menuCodeEl);
 
     // тема меню не слетает при выходе из панели музыки (stopPreview на стартовом экране -> menuTheme)
     const savedEnsure1102 = LOS.audio.ensure;
@@ -2931,6 +2931,22 @@ function finish() {
       !LOS.ui.pausePanel.classList.contains('is-open'),
       'screen=' + LOS.state.screen + ' paused=' + LOS.state.paused);
     LOS.state.screen = 'game';
+  })();
+
+
+  // ============================ v1.1.10.3: имя раз за прогон, короче/медленнее строки, глитч фона ============================
+  console.log('\n== v1.1.10.3 ==');
+  (() => {
+    const uiSrc1103 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    check('v1.1.10.3: имя PETR DUBROVIN — ровно один раз за прогон (nameShown + случайная целевая строка)',
+      uiSrc1103.indexOf('nameShown') >= 0 && uiSrc1103.indexOf('nameTargetLine') >= 0 &&
+      uiSrc1103.indexOf('lineNo >= nameTargetLine') >= 0 && uiSrc1103.indexOf('lineNo % 7') < 0);
+    check('v1.1.10.3: строки кода короче (без payload/via), печать чуть медленнее (5–10 мс/символ)',
+      uiSrc1103.indexOf('payload 0x') < 0 && uiSrc1103.indexOf('· via ') < 0 &&
+      uiSrc1103.indexOf('5 + Math.random() * 5') >= 0);
+    check('v1.1.10.3: случайный глитч фона — кракозябры на 0,3–0,8 с каждые 3,5–10 с, с автовосстановлением',
+      uiSrc1103.indexOf('glitchUntil') >= 0 && uiSrc1103.indexOf('corruptText') >= 0 &&
+      uiSrc1103.indexOf('scheduleGlitch') >= 0 && uiSrc1103.indexOf('GIBBERISH') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

@@ -182,26 +182,59 @@
       return (1 + Math.floor(Math.random() * 223)) + '.' + Math.floor(Math.random() * 256) + '.' +
         Math.floor(Math.random() * 256) + '.' + (1 + Math.floor(Math.random() * 254));
     }
-    var hex = Math.floor(Math.random() * 0xFFFFFF).toString(16).toUpperCase();
-    while (hex.length < 6) hex = '0' + hex;
+    var hex = Math.floor(Math.random() * 0xFFFF).toString(16).toUpperCase();
+    while (hex.length < 4) hex = '0' + hex;
     var tStamp = ('00000' + (Math.floor(Date.now() / 1000) % 100000)).slice(-5);
     return '[T+' + tStamp + '] ' + MENU_CODE_OPS[Math.floor(Math.random() * MENU_CODE_OPS.length)] +
-      ' → ' + rndIp() + ':' + MENU_CODE_PORTS[Math.floor(Math.random() * MENU_CODE_PORTS.length)] +
-      ' · ' + (1200 + Math.floor(Math.random() * 88000)) + ' pps · payload 0x' + hex + ' · via ' + rndIp();
+      ' \u2192 ' + rndIp() + ':' + MENU_CODE_PORTS[Math.floor(Math.random() * MENU_CODE_PORTS.length)] +
+      ' \u00b7 ' + (1200 + Math.floor(Math.random() * 58800)) + ' pps \u00b7 0x' + hex;
   }
   function startMenuCodeRain(pre, screen) {
     var full = '', current = '', target = '', lineNo = 0, nameIdx = 0;
+    var nameShown = false; // v1.1.10.3: имя владельца — ровно один раз за прогон
+    function pickNameLine() { return 3 + Math.floor(Math.random() * 28); } // строка 3..30 из 46
+    var nameTargetLine = pickNameLine();
+    var glitchUntil = 0; // v1.1.10.3: случайный глитч фона
+    var GIBBERISH = '\u2588\u2593\u2592\u2591#@$%&*<>/\\|~^=+·:;';
+    function corruptText(txt) {
+      if (txt.length < 8) return txt;
+      var chars = txt.split('');
+      var spans = 1 + Math.floor(Math.random() * 2);
+      for (var sI = 0; sI < spans; sI += 1) {
+        var start = Math.floor(Math.random() * (chars.length - 6));
+        var spanLen = 3 + Math.floor(Math.random() * 8);
+        for (var cI = start; cI < Math.min(chars.length, start + spanLen); cI += 1) {
+          if (chars[cI] !== '\n') chars[cI] = GIBBERISH[Math.floor(Math.random() * GIBBERISH.length)];
+        }
+      }
+      return chars.join('');
+    }
+    function render() {
+      var txt = full + current;
+      if (Date.now() < glitchUntil) txt = corruptText(txt);
+      pre.textContent = txt;
+    }
+    function scheduleGlitch() {
+      global.setTimeout(function () {
+        if (screen.classList.contains('is-active')) {
+          glitchUntil = Date.now() + 300 + Math.random() * 500;
+        }
+        scheduleGlitch();
+      }, 3500 + Math.random() * 6500);
+    }
+    scheduleGlitch();
     function nextLine() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
           lineNo += 1;
-          var isName = lineNo % 7 === 0; // v1.1.10.2: каждая седьмая строка — имя владельца
+          var isName = !nameShown && lineNo >= nameTargetLine;
+          if (isName) nameShown = true;
           target = menuCodeLine(isName, nameIdx);
           if (isName) nameIdx += 1;
           current = '';
           var charTimer = global.setInterval(function () {
-            current = target.slice(0, current.length + 2);
-            pre.textContent = full + current;
+            current = target.slice(0, current.length + 1);
+            render();
             if (current.length >= target.length) {
               global.clearInterval(charTimer);
               full += target + '\n';
@@ -209,17 +242,20 @@
                 pre.classList.add('is-fading');
                 global.setTimeout(function () {
                   full = '';
+                  lineNo = 0;
+                  nameShown = false;
+                  nameTargetLine = pickNameLine();
                   pre.textContent = '';
                   pre.classList.remove('is-fading');
                 }, 1300);
               }
               nextLine();
             }
-          }, 2 + Math.random() * 3);
+          }, 5 + Math.random() * 5);
         } else {
           nextLine();
         }
-      }, 15 + Math.random() * 55);
+      }, 50 + Math.random() * 90);
     }
     nextLine();
   }
