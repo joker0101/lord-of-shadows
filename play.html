@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.10 -->
+<!-- build: v1.1.10.11 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -4286,7 +4286,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.10';
+  LOS.BUILD = 'v1.1.10.11';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4365,13 +4365,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.10: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.10: переведённые себе деньги
-    balances: {},            // v1.1.10.10: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.10: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.10: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.10: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.10: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.11: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.11: переведённые себе деньги
+    balances: {},            // v1.1.10.11: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.11: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.11: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.11: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.11: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5155,7 +5155,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.10: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.11: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5177,7 +5177,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.10) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.11) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5596,7 +5596,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.10: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.11: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5829,8 +5829,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.10: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.10: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.11: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.11: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
@@ -9642,6 +9642,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       pre.textContent = txt;
     }
     var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
+    var GLITCH_TITLES = ['Lord 0f fuck', 'Lord 0f evel', 'Lord 0f World']; // v1.1.10.11: при гличе иногда проскакивает подмена названия
     function corruptMenuWindow() {
       var els = [];
       var titleEl = screen.querySelector('.menu-title');
@@ -9651,6 +9652,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         if (btns[i].id !== 'menu-mute') els.push(btns[i]);
       }
       els.forEach(function (elm) {
+        if (elm === titleEl && Math.random() < 0.45) { // v1.1.10.11: заголовок иногда подменяется целиком
+          var origTitle = elm.textContent;
+          if (origTitle) {
+            menuGlitchSaved.push({ el: elm, text: origTitle });
+            elm.textContent = GLITCH_TITLES[Math.floor(Math.random() * GLITCH_TITLES.length)];
+          }
+          return;
+        }
         if (Math.random() < 0.35) return; // часть элементов в эту вспышку цела
         var orig = elm.textContent;
         if (!orig) return;
@@ -10486,6 +10495,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       var vpW = (wrap && wrap.clientWidth) || global.innerWidth;
       var vpH = (wrap && wrap.clientHeight) || global.innerHeight;
       var aspect = (canvas.width || 1) / (canvas.height || 1);
+      if (LOS.ui._lastCamInteract === undefined || LOS.ui._lastCamInteract === null) LOS.ui._lastCamInteract = now;
+      if (!LOS.ui._camDragging && LOS.state.screen === 'game' && !LOS.state.paused && (now - LOS.ui._lastCamInteract) > 4000) {
+        LOS.ui.camera.yaw += dt * 0.05; // v1.1.10.11: медленное автовращение сети в покое (~оборот за 2 мин)
+      }
       LOS.ui.camera.update(aspect);
       var selNode = null;
       for (var si = 0; si < LOS.ui.scene.nodes.length; si += 1) {
@@ -10551,9 +10564,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   // --- ввод на canvas --------------------------------------------------------
   function bindCanvas(canvas) {
     var drag = null;
+    function camTouch() { // v1.1.10.11: сеть сама вращается, только когда её не трогают
+      LOS.ui._lastCamInteract = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+    }
     // drag-гард — pointer-drag по canvas (moved>3px) не порождает клик.
     // Помечаем LOS.ui._dragMoved; wrapper-click-обработчик проверяет и сбрасывает.
     canvas.addEventListener('pointerdown', function (e) {
+      camTouch();
+      LOS.ui._camDragging = true;
       drag = { x: e.clientX, y: e.clientY, moved: false };
       LOS.ui._dragMoved = false;
       canvas.setPointerCapture(e.pointerId);
@@ -10566,6 +10584,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
           drag.moved = true;
           LOS.ui._dragMoved = true; // помечаем drag
         }
+        camTouch();
         if (LOS.ui.camera) LOS.ui.camera.rotate(dx, dy);
         drag.x = e.clientX;
         drag.y = e.clientY;
@@ -10574,6 +10593,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       }
     });
     canvas.addEventListener('pointerup', function (e) {
+      camTouch();
+      LOS.ui._camDragging = false;
       if (drag && !drag.moved) {
         handleClick(e);
       }
@@ -10597,9 +10618,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     }
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
+      camTouch();
       if (LOS.ui.camera) LOS.ui.camera.zoom(e.deltaY);
     }, { passive: false });
     canvas.addEventListener('dblclick', function (e) {
+      camTouch();
       var node = pickNode(e);
       if (node && LOS.ui.camera) {
         LOS.ui.camera.focusOn([node.x, node.y, node.z]);

@@ -215,6 +215,7 @@
       pre.textContent = txt;
     }
     var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
+    var GLITCH_TITLES = ['Lord 0f fuck', 'Lord 0f evel', 'Lord 0f World']; // v1.1.10.11: при гличе иногда проскакивает подмена названия
     function corruptMenuWindow() {
       var els = [];
       var titleEl = screen.querySelector('.menu-title');
@@ -224,6 +225,14 @@
         if (btns[i].id !== 'menu-mute') els.push(btns[i]);
       }
       els.forEach(function (elm) {
+        if (elm === titleEl && Math.random() < 0.45) { // v1.1.10.11: заголовок иногда подменяется целиком
+          var origTitle = elm.textContent;
+          if (origTitle) {
+            menuGlitchSaved.push({ el: elm, text: origTitle });
+            elm.textContent = GLITCH_TITLES[Math.floor(Math.random() * GLITCH_TITLES.length)];
+          }
+          return;
+        }
         if (Math.random() < 0.35) return; // часть элементов в эту вспышку цела
         var orig = elm.textContent;
         if (!orig) return;
@@ -1059,6 +1068,10 @@
       var vpW = (wrap && wrap.clientWidth) || global.innerWidth;
       var vpH = (wrap && wrap.clientHeight) || global.innerHeight;
       var aspect = (canvas.width || 1) / (canvas.height || 1);
+      if (LOS.ui._lastCamInteract === undefined || LOS.ui._lastCamInteract === null) LOS.ui._lastCamInteract = now;
+      if (!LOS.ui._camDragging && LOS.state.screen === 'game' && !LOS.state.paused && (now - LOS.ui._lastCamInteract) > 4000) {
+        LOS.ui.camera.yaw += dt * 0.05; // v1.1.10.11: медленное автовращение сети в покое (~оборот за 2 мин)
+      }
       LOS.ui.camera.update(aspect);
       var selNode = null;
       for (var si = 0; si < LOS.ui.scene.nodes.length; si += 1) {
@@ -1124,9 +1137,14 @@
   // --- ввод на canvas --------------------------------------------------------
   function bindCanvas(canvas) {
     var drag = null;
+    function camTouch() { // v1.1.10.11: сеть сама вращается, только когда её не трогают
+      LOS.ui._lastCamInteract = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+    }
     // drag-гард — pointer-drag по canvas (moved>3px) не порождает клик.
     // Помечаем LOS.ui._dragMoved; wrapper-click-обработчик проверяет и сбрасывает.
     canvas.addEventListener('pointerdown', function (e) {
+      camTouch();
+      LOS.ui._camDragging = true;
       drag = { x: e.clientX, y: e.clientY, moved: false };
       LOS.ui._dragMoved = false;
       canvas.setPointerCapture(e.pointerId);
@@ -1139,6 +1157,7 @@
           drag.moved = true;
           LOS.ui._dragMoved = true; // помечаем drag
         }
+        camTouch();
         if (LOS.ui.camera) LOS.ui.camera.rotate(dx, dy);
         drag.x = e.clientX;
         drag.y = e.clientY;
@@ -1147,6 +1166,8 @@
       }
     });
     canvas.addEventListener('pointerup', function (e) {
+      camTouch();
+      LOS.ui._camDragging = false;
       if (drag && !drag.moved) {
         handleClick(e);
       }
@@ -1170,9 +1191,11 @@
     }
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
+      camTouch();
       if (LOS.ui.camera) LOS.ui.camera.zoom(e.deltaY);
     }, { passive: false });
     canvas.addEventListener('dblclick', function (e) {
+      camTouch();
       var node = pickNode(e);
       if (node && LOS.ui.camera) {
         LOS.ui.camera.focusOn([node.x, node.y, node.z]);

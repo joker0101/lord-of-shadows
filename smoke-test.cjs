@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.10: штамп сборки', LOS.BUILD === 'v1.1.10.10');
+    check('v1.1.10.11: штамп сборки', LOS.BUILD === 'v1.1.10.11');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3018,6 +3018,20 @@ function finish() {
       cssSrc1106.indexOf('@font-face') >= 0 && cssSrc1106.indexOf('data:font/woff2;base64,') >= 0 &&
       titleRule1106.indexOf('Micro 5') >= 0 && titleRule1106.indexOf('font-weight: 400') >= 0 &&
       titleRule1106.indexOf('clamp(24px, 10.5vw, 50px)') >= 0 && titleRule1106.indexOf('white-space: nowrap') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.11: глитч-подмены названия; автовращение сети ============================
+  console.log('\n== v1.1.10.11 ==');
+  (() => {
+    const uiSrc1111 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    check('v1.1.10.11: при гличе иногда проскакивают Lord 0f fuck / Lord 0f evel / Lord 0f World (с восстановлением)',
+      uiSrc1111.indexOf('GLITCH_TITLES') >= 0 && uiSrc1111.indexOf('Lord 0f fuck') >= 0 &&
+      uiSrc1111.indexOf('Lord 0f evel') >= 0 && uiSrc1111.indexOf('Lord 0f World') >= 0 &&
+      uiSrc1111.indexOf('GLITCH_TITLES[Math.floor(Math.random()') >= 0);
+    check('v1.1.10.11: сеть сама медленно вращается при простое (yaw+dt*0.05 после 4 с без ввода, не в паузе)',
+      uiSrc1111.indexOf('_lastCamInteract') >= 0 && uiSrc1111.indexOf('LOS.ui.camera.yaw += dt * 0.05') >= 0 &&
+      uiSrc1111.indexOf('!LOS.ui._camDragging') >= 0 && uiSrc1111.indexOf('!LOS.state.paused') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
