@@ -605,7 +605,20 @@
         }
       });
     }
-    LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
+    LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); parkPrinceSide(); });
+    LOS.bus.on('ui:context', function () { parkPrinceSide(); });
+    function parkPrinceSide() {
+      var strip = LOS.ui.princeStripEl;
+      if (!strip) return;
+      var anyOpen = !!global.document.querySelector('.modal.is-open, .terminal-modal.is-open, .program-window');
+      if (!anyOpen) { strip.classList.remove('prince-strip--side'); strip.classList.remove('prince-strip--left'); strip.classList.remove('prince-strip--right'); if (LOS.ui._prince) LOS.ui._prince.parkSide = null; return; }
+      if (!LOS.ui._prince) LOS.ui._prince = {};
+      if (!LOS.ui._prince.parkSide) LOS.ui._prince.parkSide = Math.random() < 0.5 ? 'left' : 'right';
+      strip.classList.add('prince-strip--side');
+      strip.classList.toggle('prince-strip--left', LOS.ui._prince.parkSide === 'left');
+      strip.classList.toggle('prince-strip--right', LOS.ui._prince.parkSide === 'right');
+    }
+    LOS.ui.parkPrinceSide = parkPrinceSide;
     LOS.ui.renderPrinceFace();
     return screen;
   }
@@ -686,11 +699,24 @@
       });
     }
     LOS.ui.pausePanel.classList.add('is-open');
+    LOS.ui.pausePanel.classList.add('pause-glitch');
     if (LOS.ui.paintPauseMute) LOS.ui.paintPauseMute();
+    if (!LOS.ui._pauseGlitchTimer) {
+      var glitchChars = '#@$%&<>!?/\|';
+      LOS.ui._pauseGlitchTimer = global.setInterval(function () {
+        if (!LOS.ui.pausePanel || !LOS.ui.pausePanel.classList.contains('is-open')) return;
+        var tEl = LOS.ui.pausePanel.querySelector('.menu-title');
+        if (!tEl) return;
+        var base = tEl.getAttribute('data-orig') || tEl.textContent;
+        tEl.setAttribute('data-orig', base);
+        tEl.textContent = base.split('').map(function (ch) { return (ch !== ' ' && Math.random() < 0.35) ? glitchChars.charAt(Math.floor(Math.random() * glitchChars.length)) : ch; }).join('');
+        global.setTimeout(function () { var cur = LOS.ui.pausePanel && LOS.ui.pausePanel.querySelector('.menu-title'); if (cur) cur.textContent = cur.getAttribute('data-orig') || base; }, 180 + Math.random() * 200);
+      }, 900);
+    }
   }
   LOS.ui.openPauseMenu = openPauseMenu;
   function closePauseMenu() {
-    if (LOS.ui.pausePanel) LOS.ui.pausePanel.classList.remove('is-open');
+    if (LOS.ui.pausePanel) { LOS.ui.pausePanel.classList.remove('is-open'); LOS.ui.pausePanel.classList.remove('pause-glitch'); var pt = LOS.ui.pausePanel.querySelector('.menu-title'); if (pt && pt.getAttribute('data-orig')) pt.textContent = pt.getAttribute('data-orig'); }
     LOS.ui.pausePanelOpen = false;
   }
   LOS.ui.closePauseMenu = closePauseMenu;
@@ -1409,6 +1435,18 @@
     if (refs.detection) {
       refs.detection.textContent = String(Math.round(LOS.state.detection));
       refs.detection.classList.toggle('hud-chip__value--warn', LOS.state.detection >= DATA.hud.detectionWarn);
+      if (!refs.detectionZone && refs.detection.parentNode) {
+        refs.detectionZone = global.document.createElement('span');
+        refs.detectionZone.className = 'hud-chip__zone hud-zone--safe';
+        refs.detectionZone.title = 'DETECTION zones: SAFE <40, WATCH 40-69, RISK 70-89, DANGER >=90';
+        refs.detection.parentNode.appendChild(refs.detectionZone);
+      }
+      if (refs.detectionZone && LOS.detectionZone) {
+        var zone = LOS.detectionZone();
+        refs.detectionZone.textContent = zone.label;
+        refs.detectionZone.className = 'hud-chip__zone hud-zone--' + zone.id;
+        refs.detectionZone.title = zone.hint;
+      }
     }
     if (refs.money) refs.money.textContent = String(Math.round(LOS.state.money || 0)); // v1.1.10
     if (refs.clock) refs.clock.textContent = LOS.state.year + ' · ' + LOS.state.week;
@@ -2046,7 +2084,7 @@
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.13: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.1.14: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -2065,15 +2103,30 @@
     var worst = null, worstId = null;
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
-      if (n.owned && !n.lost && n.countdown > 0 && (worst === null || n.countdown < worst)) { worst = n.countdown; worstId = id; }
+      var cd = (n.countdownSec !== null && n.countdownSec !== undefined) ? n.countdownSec : (n.countdown > 0 ? n.countdown * 7 : null);
+      if (n.owned && !n.lost && cd !== null && cd > 0 && (worst === null || cd < worst)) { worst = cd; worstId = id; }
     });
     if (worstId) {
       LOS.ui.avAlertTarget = worstId;
-      el.textContent = '⚠ AV-АТАКА: ' + worstId + ' — отчёт ' + worst + ' нед. [ДИСПЕТЧЕР]';
+      el.textContent = '⚠ AV-АТАКА: ' + worstId + ' — отчёт ' + Math.max(1, Math.round(worst)) + ' сек. [ДИСПЕТЧЕР]';
       el.style.display = 'block';
-    } else el.style.display = 'none';
+      el.classList.add('av-alert--blink');
+    } else { el.style.display = 'none'; el.classList.remove('av-alert--blink'); LOS.ui.avAlertTarget = null; }
+    if (!LOS.ui._avPulseTimer) {
+      LOS.ui._avPulseTimer = global.setInterval(function () {
+        if (!LOS.state || !LOS.state.nodes || LOS.state.screen !== 'game' || LOS.state.paused) return;
+        Object.keys(LOS.state.nodes).forEach(function (id) {
+          var n = LOS.state.nodes[id];
+          if (n.owned && !n.lost && ((n.countdownSec !== null && n.countdownSec !== undefined && n.countdownSec > 0) || n.countdown > 0)) {
+            if (LOS.ui.scene && LOS.settings.anims !== false) LOS.ui.scene.spawnNoticePulse(n.x, n.y, n.z, 26);
+          }
+        });
+      }, 600);
+    }
   }
   LOS.ui.refreshAvAlert = refreshAvAlert;
+  LOS.bus.on('av:dispatchwin', function () { refreshAvAlert(); });
+  LOS.bus.on('node:lost', function () { refreshAvAlert(); });
   LOS.bus.on('tick', function () {
     refreshMachineStatus(false);
     refreshAvAlert();
@@ -2085,7 +2138,7 @@
         if (LOS.ui.scene && LOS.settings.anims !== false) LOS.ui.scene.spawnNoticePulse(n.x, n.y, n.z, 26); // красная пульсация узла под атакой
       }
     });
-    if (minCd > 0 && minCd <= 5 && LOS.audio) LOS.audio.sfx('notice', 0.35); // эскалация за 5 недель
+    if (minCd > 0 && minCd <= 5 && LOS.audio) LOS.audio.sfx('notice', 0.35); // эскалация
   });
   LOS.bus.on('node:offline', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
   LOS.bus.on('node:online', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
@@ -2158,12 +2211,13 @@
         for (var pp = 0; pp < 4; pp += 1) {
           periodHtml += '<div class="machine-drain machine-scan-period"><label>' + periodLabels[pp] +
             ' <span class="machine-scan-period-val" data-period-val="' + pp + '">' + schedNow[pp] + '%</span></label>' +
-            '<input type="range" class="machine-scan-slider" data-period="' + pp + '" min="0" max="80" step="5" value="' + schedNow[pp] + '"></div>';
+            '<input type="range" class="machine-scan-slider" data-period="' + pp + '" min="0" max="80" step="1" value="' + schedNow[pp] + '"></div>';
         }
         scanBlock = '<div class="machine-scan">' +
           '<div class="machine-row"><span>' + M.scanner + '</span><b>' + M.scanDoneLabel + '</b></div>' +
           '<pre class="machine-activity-ascii">' + aLine + '</pre>' +
           '<div class="machine-activity-scale">' + M.scanHourScale + '</div>' +
+          '<div class="machine-activity-legend">Каждая колонка = 1 час дня владельца. Столбик выше — ПК активнее. Ползунки ниже задают вашу нагрузку по периодам суток.</div>' +
           periodHtml +
           '<div class="machine-drain-hint">' + M.scanWeekYield + ': <b id="machine-scan-yield">+' +
             LOS.weekMinerYield(nodeId, schedNow) + ' CPU/нед</b> · риск <b id="machine-scan-risk">+' +
@@ -2217,14 +2271,26 @@
     }
     // --- Умный AV: обратный отчёт + вход в диспетчер (v1.1.12) ---
     var avBlock = '';
-    if (node.owned && !node.lost && node.countdown > 0) {
-      avBlock = '<div class="machine-avcount"><div class="machine-row"><span>Обратный отчёт AV</span><b class="machine-avcount-num">' + node.countdown + ' нед.</b></div>' +
+    var cdSec = (node.countdownSec !== null && node.countdownSec !== undefined) ? node.countdownSec : (node.countdown > 0 ? node.countdown * 7 : 0);
+    if (node.owned && !node.lost && cdSec > 0) {
+      avBlock = '<div class="machine-avcount"><div class="machine-row"><span>Обратный отчёт AV</span><b class="machine-avcount-num">' + Math.max(1, Math.round(cdSec)) + ' сек.</b></div>' +
         '<button type="button" class="btn" id="machine-dispatcher">Диспетчер задач (маскировка)</button>' +
-        '<div class="machine-drain-hint">Отчёт дойдёт до нуля — копия будет удалена. Зайдите в диспетчер и переживите 3 прохода скана.</div></div>';
+        '<div class="machine-drain-hint">Отчёт идёт в реальном времени и дойдёт до нуля — копия будет удалена. Откройте диспетчер и переживите 3 прохода скана. Пауза и открытый диспетчер останавливают отсчёт.</div></div>';
+    }
+    if (!ransomBlock && node.owned && !node.lost) {
+      ransomBlock = '<div class="machine-ransom machine-ransom-hint"><div class="machine-row"><span>Шантаж</span><b>нужен модуль</b></div>' +
+        '<div class="machine-drain-hint">Инъекция «Выкуп: шифрование и баннеры» — раздел «Манипуляция» в Эволюции (950 CPU). После покупки здесь появятся шифрование ценных файлов и баннер выкупа.</div></div>';
+    }
+    var lostHint = '';
+    if (node.lost && node.kind === 'isp') {
+      lostHint = '<div class="machine-losthelp"><div class="machine-row"><span>Провайдер потерян</span><b>как вернуть</b></div>' +
+        '<div class="machine-drain-hint">1) Уровень взлома: у Князя ' + LOS.hackLevel() + ' из нужных ' + node.hackReq + ' — прокачайте заражением. ' +
+        '2) Кулдаун сервера после прорыва AV: ' + (LOS.state.avCooldown > 0 ? 'осталось ' + LOS.state.avCooldown + ' нед.' : 'закончился') + '. ' +
+        '3) Дождитесь конца кулдауна и нажмите «Восстановить» ниже (или клик по узлу на карте). Копии на соседних машинах продолжают работать.</div></div>';
     }
     var bodyHtml = [
       '<div class="machine-grid">',
-      '  <div class="machine-svg-wrap">', svgSchema(), '</div>',
+      '  <div class="machine-svg-wrap">', svgSchema(node.kind, nodeId), '</div>',
       '  <div class="machine-stats">',
       '    <div class="machine-row"><span>' + M.power + '</span><b>' + node.power + '</b></div>',
       '    <div class="machine-row"><span>' + M.drain + '</span><b>' + LOS.wormLoad(node) + '%</b></div>',
@@ -2236,7 +2302,7 @@
       '    <div class="machine-row"><span>' + M.cpuTemp + '</span><b id="machine-temp-val">' + thPanel.temp + '°C</b></div>',
       '    <div class="machine-row"><span>' + M.cpuFan + '</span><b id="machine-fan-val">' + (thPanel.fanActive ? M.cpuFanOn.replace('{n}', String(thPanel.fanRpm)) : M.cpuFanPassive) + '</b></div>',
       '    <div class="machine-row"><span>' + M.backup + '</span><b>' + (hasBackup ? M.backupYes : M.backupNo) + '</b></div>',
-      (node.owned && !node.lost ? '    <div class="machine-row"><span>Базы AV</span><b>v' + (node.avDbVersion || 1) + (node.countdown > 0 ? ' · отчёт: ' + node.countdown + ' нед.' : '') + '</b></div>' : ''),
+      (node.owned && !node.lost ? '    <div class="machine-row"><span>Базы AV</span><b>v' + (node.avDbVersion || 1) + (cdSec > 0 ? ' · отчёт: ' + Math.max(1, Math.round(cdSec)) + ' сек.' : '') + '</b></div>' : ''),
       (node.offline ? '    <div class="machine-offline">' + M.offline + '<br>' + M.offlineHint + '</div>' : ''),
       (LOS.throttleActive() ? '    <div class="machine-offline">' + M.throttled.replace('{n}', String(DATA.balance.throttle.incomeMult)) + '</div>' : ''),
       '  </div>',
@@ -2245,9 +2311,10 @@
       scanBlock,
       ransomBlock,
       avBlock,
+      lostHint,
       '<div class="machine-actions">',
-      '  <button type="button" class="btn" id="machine-terminal"' + (node.offline ? ' disabled' : '') + '>Открыть терминал</button>',
-      '  <button type="button" class="btn" id="machine-mark"' + (!hasMiner && LOS.state.cpu < LOS.minerInstallCost(nodeId) ? ' disabled' : '') + '>' +
+      '  <button type="button" class="btn" id="machine-terminal"' + (node.offline || node.lost ? ' disabled' : '') + '>Открыть терминал</button>',
+      '  <button type="button" class="btn" id="machine-mark"' + ((node.lost || (!hasMiner && LOS.state.cpu < LOS.minerInstallCost(nodeId))) ? ' disabled' : '') + '>' +
         (hasMiner ? M.minerOff : M.minerInstallBtn.replace('{c}', String(LOS.minerInstallCost(nodeId)))) + '</button>',
       (node.lost && hasBackup ? '  <button type="button" class="btn" id="machine-restore">' +
         M.backupRestore.replace('{n}', String(DATA.balance.backup.restoreCost)) + '</button>' :
@@ -2357,26 +2424,174 @@
     }
   }
 
-  function svgSchema() {
+  function svgSchema(kind, nodeId) {
+    var isServer = (kind === 'isp' || kind === 'bank' || kind === 'switch');
+    if (isServer) {
+      var units = '';
+      for (var u = 0; u < 5; u += 1) {
+        var uy = 18 + u * 20;
+        units += '<rect x="55" y="' + uy + '" width="90" height="16" fill="#101a20" stroke="#2f6f8f"/>'
+          + '<circle class="srv-light" cx="66" cy="' + (uy + 8) + '" r="2.6" fill="#3fd27a"/>'
+          + '<circle class="srv-light srv-light--amber" cx="76" cy="' + (uy + 8) + '" r="2.6" fill="#ffb020"/>'
+          + '<rect x="88" y="' + (uy + 5) + '" width="44" height="2.5" fill="#1d3a47"/>'
+          + '<rect x="88" y="' + (uy + 10) + '" width="30" height="2.5" fill="#1d3a47"/>';
+      }
+      return '<svg class="machine-svg machine-svg--server" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">'
+        + '<rect x="48" y="10" width="104" height="112" rx="4" fill="#0a1418" stroke="#00ff9c" stroke-width="2"/>'
+        + units
+        + '<text x="100" y="127" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">' + (nodeId || 'SERVER') + '</text></svg>';
+    }
     return [
-      '<svg class="machine-svg" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">',
-      '  <rect x="30" y="20" width="140" height="90" rx="6" fill="none" stroke="#00ff9c" stroke-width="2"/>',
-      '  <rect x="45" y="35" width="110" height="60" rx="3" fill="#0a1418" stroke="#29d9ff" stroke-width="1"/>',
-      '  <line x1="45" y1="100" x2="155" y2="100" stroke="#29d9ff" stroke-width="1" stroke-dasharray="3 3"/>',
-      '  <line x1="60" y1="100" x2="60" y2="115" stroke="#00ff9c" stroke-width="2"/>',
-      '  <line x1="140" y1="100" x2="140" y2="115" stroke="#00ff9c" stroke-width="2"/>',
-      '  <line x1="90" y1="20" x2="90" y2="35" stroke="#b07cff" stroke-width="1.5"/>',
-      '  <line x1="110" y1="20" x2="110" y2="35" stroke="#b07cff" stroke-width="1.5"/>',
-      '  <circle cx="90" cy="20" r="2.5" fill="#b07cff"/>',
-      '  <circle cx="110" cy="20" r="2.5" fill="#b07cff"/>',
-      '  <path d="M60 58 L100 50 L140 58" fill="none" stroke="#29d9ff" stroke-width="1.5" stroke-dasharray="2 2"/>',
-      '  <circle cx="100" cy="64" r="3" fill="#29d9ff"/>',
-      '  <text x="100" y="124" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">PC-01 · 1995</text>',
+      '<svg class="machine-svg machine-svg--pc" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">',
+      '  <rect x="38" y="14" width="124" height="78" rx="5" fill="#0a1418" stroke="#00ff9c" stroke-width="2"/>',
+      '  <rect x="48" y="24" width="104" height="58" rx="2" fill="#04140d" stroke="#29d9ff" stroke-width="1"/>',
+      '  <text x="54" y="38" fill="#3fd27a" font-size="7" font-family="monospace">&gt; C:\\&gt; run worm.exe</text>',
+      '  <text x="54" y="50" fill="#29d9ff" font-size="7" font-family="monospace">infection... OK</text>',
+      '  <text x="54" y="62" fill="#ffb020" font-size="7" font-family="monospace">CPU ########..</text>',
+      '  <rect x="92" y="92" width="16" height="8" fill="none" stroke="#00ff9c"/>',
+      '  <rect x="74" y="100" width="52" height="5" fill="none" stroke="#00ff9c"/>',
+      '  <g fill="none" stroke="#29d9ff"><rect x="79" y="108" width="42" height="10" rx="2"/><line x1="86" y1="113" x2="114" y2="113"/></g>',
+      '  <rect x="134" y="104" width="18" height="12" rx="4" fill="none" stroke="#b07cff"/>',
+      '  <line x1="143" y1="104" x2="150" y2="96" stroke="#b07cff"/>',
+      '  <text x="100" y="126" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">' + (nodeId || 'PC') + '</text>',
       '</svg>'
     ].join('');
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.14 п.16-18) ---
+  LOS.ui.programWindowEl = null;
+  function closeProgramWindow() {
+    if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) LOS.ui.programWindowEl.parentNode.removeChild(LOS.ui.programWindowEl);
+    LOS.ui.programWindowEl = null;
+    if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
+  }
+  LOS.ui.closeProgramWindow = closeProgramWindow;
+
+  function openProgramWindow(detail) {
+    var doc = global.document;
+    var file = (detail && detail.file) || {};
+    var nodeId = detail && detail.nodeId;
+    closeProgramWindow();
+    var win = doc.createElement('div');
+    win.className = 'program-window';
+    var title = file.websearch ? 'AltaVista — поиск по WWW' : file.icq ? 'ICQ — интернет-пейджер' : (file.name || 'Программа');
+    win.innerHTML = '<div class="program-window__bar"><span class="program-window__title">' + LOS.util.escapeHtml(title) + '</span>' +
+      '<button type="button" class="program-window__close" aria-label="Закрыть">✕</button></div>' +
+      '<pre class="program-boot"></pre><div class="program-ui" style="display:none"></div>';
+    doc.body.appendChild(win);
+    LOS.ui.programWindowEl = win;
+    win.querySelector('.program-window__close').addEventListener('click', function () { closeProgramWindow(); if (LOS.audio) LOS.audio.sfx('click', 0.4); });
+    if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
+
+    var bootLines = file.websearch
+      ? ['C:\\WINDOWS>AltaVista.exe', 'Подключение к altavista.digital.com ... OK', 'Индекс TurboVista: 16 000 000 страниц', 'Краулер Scooter: индекс актуален', 'Загрузка интерфейса...']
+      : file.icq
+        ? ['C:\\ICQ\\icq.exe', 'Подключение к пейджер-серверу ... OK', 'Авторизация UIN ... OK', 'Загрузка списка контактов...', 'Интерфейс готов.']
+        : ['Запуск ' + (file.name || 'программы') + ' ...', 'Загрузка библиотек: MFC40.DLL OK', 'Инициализация интерфейса эпохи...'];
+    var bootEl = win.querySelector('.program-boot');
+    var uiEl = win.querySelector('.program-ui');
+    var li = 0;
+    var bootTimer = global.setInterval(function () {
+      if (li < bootLines.length) {
+        bootEl.textContent += bootLines[li] + '\n';
+        if (LOS.audio) LOS.audio.sfx('typing', 0.35);
+        li += 1; return;
+      }
+      global.clearInterval(bootTimer);
+      bootEl.style.display = 'none';
+      uiEl.style.display = 'block';
+      if (file.websearch) renderAltaVista(uiEl);
+      else if (file.icq) renderIcq(uiEl);
+      else renderGenericProgram(uiEl, file);
+    }, 260);
+
+    function renderAltaVista(box) {
+      box.innerHTML = '<div class="av-page">' +
+        '<div class="av-logo">AltaVista</div>' +
+        '<div class="av-sub">Поиск по Всемирной паутине · DEC · 15 декабря 1995 · простой и быстрый</div>' +
+        '<form class="av-form"><input class="av-q" type="text" placeholder="ключевые слова: банк, провайдер, 1985…"><button type="submit" class="btn av-go">Найти</button></form>' +
+        '<div class="av-hint">Операторы: AND OR NOT NEAR ( ) · Клик по результату откроет страницу</div>' +
+        '<div class="av-results"></div><div class="av-view"></div>' +
+        '<div class="av-foot">Краулер Scooter · бэкенд TurboVista (DEC Alpha) · найдено в индексной базе из 16 млн страниц</div></div>';
+      var form = box.querySelector('.av-form');
+      var input = box.querySelector('.av-q');
+      var results = box.querySelector('.av-results');
+      var view = box.querySelector('.av-view');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var res = LOS.webSearch ? LOS.webSearch(input.value) : { hits: [], count: 0 };
+        if (LOS.audio) LOS.audio.sfx('scan', 0.6);
+        if (!res.hits.length) { results.innerHTML = '<div class="av-none">Ничего не найдено. Попробуйте: банк, провайдер, 1985, внимание… индекс честный, но невелик.</div>'; return; }
+        var html = '<div class="av-count">Страниц похоже на запрос: ' + res.count + ' (показаны первые ' + res.hits.length + ')</div>';
+        res.hits.forEach(function (h, i) {
+          html += '<div class="av-hit" data-hit="' + i + '"><div class="av-hit-title">' + LOS.util.escapeHtml(h.title) + '</div>' +
+            '<div class="av-hit-url">' + LOS.util.escapeHtml(h.url) + '</div><div class="av-hit-snip">' + LOS.util.escapeHtml(h.snippet) + '</div></div>';
+        });
+        results.innerHTML = html;
+        Array.prototype.forEach.call(results.querySelectorAll('[data-hit]'), function (elw) {
+          elw.addEventListener('click', function () {
+            var h = res.hits[Number(elw.getAttribute('data-hit'))];
+            view.innerHTML = '<div class="av-view-title">' + LOS.util.escapeHtml(h.title) + '</div><pre class="av-view-text">' + LOS.util.escapeHtml(h.text) + '</pre>';
+            if (LOS.audio) LOS.audio.sfx('decode', 0.5);
+          });
+        });
+      });
+    }
+
+    function renderIcq(box) {
+      var contacts = ((DATA.icq || {}).contacts || []);
+      var html = '<div class="icq-ui"><div class="icq-contacts"><div class="icq-contacts-title">Контакты (UIN-список)</div>';
+      contacts.forEach(function (c, i) {
+        html += '<button type="button" class="icq-contact" data-contact="' + i + '">' + LOS.util.escapeHtml(c.nick) +
+          '<span class="icq-role">' + LOS.util.escapeHtml(c.role) + ' · ' + c.price + ' CPU</span></button>';
+      });
+      html += '</div><div class="icq-chat"><div class="icq-peer">Выберите контакт слева. Пишите: «привет», «сколько стоит», «нужно нанять».</div>' +
+        '<div class="icq-msgs"></div>' +
+        '<form class="icq-form"><input class="icq-input" type="text" placeholder="Сообщение…"><button type="submit" class="btn">Отправить</button></form></div></div>';
+      box.innerHTML = html;
+      var peerId = null;
+      var peerEl = box.querySelector('.icq-peer');
+      var msgs = box.querySelector('.icq-msgs');
+      var input = box.querySelector('.icq-input');
+      Array.prototype.forEach.call(box.querySelectorAll('[data-contact]'), function (btn) {
+        btn.addEventListener('click', function () {
+          var c = contacts[Number(btn.getAttribute('data-contact'))];
+          peerId = c.id;
+          peerEl.textContent = c.nick + ' · ' + c.role;
+          msgs.innerHTML = '';
+          if (LOS.audio) LOS.audio.sfx('click', 0.4);
+        });
+      });
+      box.querySelector('.icq-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!peerId) { peerEl.textContent = 'Сначала выберите контакт слева.'; return; }
+        var txt = input.value.trim();
+        if (!txt) return;
+        msgs.innerHTML += '<div class="icq-msg icq-msg--me">Вы: ' + LOS.util.escapeHtml(txt) + '</div>';
+        input.value = '';
+        var reply = LOS.icqChat ? LOS.icqChat(peerId, txt) : '…';
+        global.setTimeout(function () {
+          msgs.innerHTML += '<div class="icq-msg icq-msg--peer">' + LOS.util.escapeHtml(reply || '…') + '</div>';
+          msgs.scrollTop = msgs.scrollHeight;
+          if (LOS.audio) LOS.audio.sfx('notice', 0.5);
+        }, 450);
+      });
+    }
+
+    function renderGenericProgram(box, f) {
+      var lines = (f.content || []).join('\n');
+      box.innerHTML = '<div class="prog-generic"><div class="prog-generic__title">' + LOS.util.escapeHtml(f.name || 'Программа') + '</div>' +
+        '<pre class="prog-generic__text">' + LOS.util.escapeHtml(lines || 'Пустой модуль эпохи Windows 95.') + '</pre>' +
+        '<div class="prog-generic__btns"><button type="button" class="btn prog-ok">OK</button></div>' +
+        '<div class="prog-generic__hint">Периодический интерфейс: тёмное окно 95-го, серые кнопки, никакой магии.</div></div>';
+      box.querySelector('.prog-ok').addEventListener('click', function () { if (LOS.audio) LOS.audio.sfx('click', 0.4); });
+    }
+  }
+  LOS.ui.openProgramWindow = openProgramWindow;
+  LOS.bus.on('program:open', openProgramWindow);
+
+  LOS.ui._testSvg = svgSchema; // v1.1.14: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {
@@ -2412,7 +2627,7 @@
     var html = '<div class="evo-hint">' + DATA.evolution.buyHint + '</div>';
     // сетка по веткам
     DATA.evolution.branches.forEach(function (branch) {
-      html += '<div class="evo-branch"><div class="evo-branch-label" style="color:' + branch.color + '">' + branch.label + '</div><div class="evo-grid">';
+      html += '<div class="evo-branch"><div class="evo-branch-label" style="color:' + branch.color + '">' + LOS.util.escapeHtml(branch.label) + '</div>' + (branch.desc ? '<div class="evo-branch-desc">' + LOS.util.escapeHtml(branch.desc) + '</div>' : '') + '<div class="evo-grid">';
       DATA.evolution.modules.forEach(function (mod) {
         if (mod.branch !== branch.id) return;
         var installed = LOS.state.modules[mod.id];
@@ -2794,12 +3009,21 @@
     var scanPos = 0;
     var scanTimer = global.setInterval(function () {
       if (st.done || !LOS.ui.dispatcherModal) return;
-      if (st.sabotaged || st.inspecting) return; // avguard мёртв / идёт инспекция — полоса стоит
+      if (st.sabotaged) {
+        if (st.watchdogPatched && !st._sabWinTimer && !st.done) {
+          logLine('avguard.exe мёртв, watchdog обезврежен — победа за вами…');
+          st._sabWinTimer = global.setTimeout(function () { if (!st.done) finishWin(); }, 1500);
+          LOS.ui._dispTimers.push(st._sabWinTimer);
+        }
+        return;
+      }
+      if (st.inspecting) return;
+      var target = st.mask === 'stego' ? 99.5 : wormAt;
       scanPos += 2.2;
-      if (scanPos >= 100) scanPos = 0;
       var bar = body.querySelector('#disp-scanbar');
-      if (bar) bar.style.top = scanPos + '%';
-      if (scanPos >= wormAt) runPass();
+      if (bar) bar.style.top = Math.min(100, scanPos) + '%';
+      if (scanPos >= target) runPass();
+      else if (scanPos >= 100) scanPos = 0;
     }, 50);
     LOS.ui._dispTimers.push(scanTimer);
 
@@ -2810,6 +3034,8 @@
       var tool = t.getAttribute('data-tool');
       if (!tool || t.disabled) return;
       if (LOS.audio) LOS.audio.sfx('click', 0.4);
+      var toolSfxMap = { ghost: 'ghost', driver: 'driver', checksum: 'checksum', stego: 'stego', quiet: 'quiettool', decoy: 'decoy' };
+      if (toolSfxMap[tool] && LOS.audio) LOS.audio.sfx(toolSfxMap[tool], 0.65);
       if (tool === 'ghost') { st.mask = 'ghost'; logLine('Мимикрия: червь притворяется explorer.exe' + (st.recon ? ' (с разведкой — сильнее)' : '')); }
       else if (tool === 'driver') { st.mask = 'driver'; logLine('Копия унесена в секцию драйверов (.vxd)'); }
       else if (tool === 'checksum') {
@@ -2832,13 +3058,15 @@
         st.decoy = true; logLine('Подставная копия готова: съест один провал прохода');
       } else if (tool === 'sabotage') {
         if (st.sabotaged) { logLine('avguard.exe уже остановлен'); return; }
+        if (LOS.audio) LOS.audio.sfx('sabotage', 0.7);
         var sr = LOS.dispatchSabotage(nodeId);
         st.suspicion += sr.suspicionAdd;
         updateHud();
         if (sr.caught) { finishLose('watchdog'); return; }
         st.sabotaged = true;
-        logLine('avguard.exe убит. Полоса скана остановилась' + (st.watchdogPatched ? ' (watchdog обезврежен)' : ''));
+        logLine('avguard.exe убит. Полоса скана остановилась' + (st.watchdogPatched ? ' (watchdog обезврежен) — мини-игра завершится победой' : ''));
         if (!st.watchdogPatched) {
+          setHint('AV повешен на 8 секунд! СРОЧНО нажмите «Патч ключа Run» — иначе watchdog перезапустит AV с нуля.');
           st._sabTimer = global.setTimeout(function () {
             st.sabotaged = false;
             logLine('Watchdog перезапустил AV: avguard.exe снова в деле');
@@ -2848,9 +3076,18 @@
           LOS.ui._dispTimers.push(st._sabTimer);
         }
       } else if (tool === 'watchdog') {
+        if (LOS.audio) LOS.audio.sfx('watchdog', 0.7);
         st.watchdogPatched = true;
         if (st._sabTimer) { global.clearTimeout(st._sabTimer); st._sabTimer = null; }
         logLine('Ключ Run пропатчен: watchdog не перезапустит AV');
+        if (st.sabotaged && !st.done) {
+          logLine('Саботаж + пропатченный Run = AV мёртв. Победа через 1.2 сек…');
+          if (!st._sabWinTimer) {
+            st._sabWinTimer = global.setTimeout(function () { if (!st.done) finishWin(); }, 1200);
+            LOS.ui._dispTimers.push(st._sabWinTimer);
+          }
+        }
+        setHint('Watchdog обезврежен: саботаж теперь убивает AV навсегда.');
       }
       updateHud();
     });

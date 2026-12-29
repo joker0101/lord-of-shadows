@@ -45,7 +45,7 @@
       avUpdate: {
         minTicks: 40, maxTicks: 120, minSpan: 12,
         defStep: 6, detStep: 10, detEvery: 25, yearStep: 8,
-        countdownBase: 72, countdownPerDef: 6, countdownMin: 30, // v1.1.13: ×3 — заметное предупреждение
+        countdownBase: 48, countdownPerDef: 4, countdownMin: 18, // v1.1.14: секунды реального времени
         quietTicks: 20, winDetection: 2, sigPenalty: 0.06,
         processes: ['explorer.exe', 'systray.exe', 'mprexe.exe', 'spool32.exe', 'msgsrv32.exe', 'rnapp.exe', 'avguard.exe', 'avsvc.exe', 'avwatch.exe'],
         fields: ['имя процесса', 'память', 'CPU', 'родитель', 'тип файла']
@@ -187,6 +187,42 @@
       hangCooldownWeeks: 2,   // перевешивание баннера (снижение суммы)
       payDetection: 2,        // след после оплаты
       payChance: { default: 0.25, 'PC-01': 0.35, 'PC-02': 0.1, 'PC-04': 0.5, 'PC-07': 0.6, 'PC-08': 0.45, 'OFF-1': 0.55, 'BC-1': 0.5 }
+    },
+
+    // --- веб 1995 года: поисковик AltaVista и пейджер ICQ (v1.1.14) ---
+    webpages: [
+      { title: 'AV-GUARD 2.1 — антивирус нового поколения', url: 'http://www.avguard.ru/', snippet: 'Сигнатурные базы обновляются по сети. Watchdog avwatch.exe следит за ключом Run и службами.', text: 'AV-GUARD 2.1\nСигнатурные базы обновляются по таймеру узла. Сторожевой avwatch.exe перезапускает службу, если её остановить. Глубокая инспекция сверяет контрольные суммы драйверов.', keys: ['av', 'антивирус', 'guard', 'базы', 'watchdog'] },
+      { title: 'МОСТЕЛЕКОМ: выделенная линия и тарифы', url: 'http://www.mostelecom.ru/tariffs', snippet: 'Аналоговый модемный пул, выделенные линии для фирм. 1995: от 300$ в месяц.', text: 'МОСТЕЛЕКОМ\nВыделенные линии, модемный пул 28.8k. Сервер провайдера — главный узел сети: без него кольцо не работает.', keys: ['провайдер', 'мостелеком', 'тариф', 'isp', 'линия'] },
+      { title: 'Банк «Северный Кредит»: счета и вклады', url: 'http://www.severcredit.ru/', snippet: 'Вклады физических лиц, расчётные счета фирм. Реестр доступен только с терминала банка.', text: 'Банк «Северный Кредит»\nСчета клиентов защищены PIN-кодом карты и паролем владельца. PIN — четыре цифры: год рождения (основания) владельца.', keys: ['банк', 'счёт', 'вклад', 'пин', 'pin'] },
+      { title: 'Выпускники школы, 1985 год', url: 'http://www.school12.ru/alumni85', snippet: 'Эдуард К. — душа класса. Встреча выпускников в 2005-м.', text: 'Наш 1985-й: Эдуард, озорник и будущий инвестор. Год выпуска — 1985.', keys: ['1985', 'выпускник', 'эдуард', 'школа'] },
+      { title: 'ТОО «Вектор»: о фирме', url: 'http://www.vektor.ru/about', snippet: 'Торгово-посредническая фирма. Основана в 1991 году.', text: 'ТОО «Вектор»\nОсновано в 1991 году. Директор — человек скрытный, предпочитает банковские переводы.', keys: ['вектор', '1991', 'тоо'] },
+      { title: 'Объявления: радиорынок', url: 'http://www.radiorынок.ru/ads', snippet: 'Виктор Павлович ищет радиолампы. Продам приёмник «Маяк».', text: 'Виктор Павлович, 1974 г.р., коллекционер радиотехники. Покупает лампы и старые приёмники.', keys: ['виктор', '1974', 'радиорынок'] },
+      { title: 'Городской архив: Зинаида Марковна', url: 'http://www.archive-city.ru/staff', snippet: 'Главный архивариус. Год рождения — 1951. Бумага молчит, но помнит всё.', text: 'Зинаида Марковна (1951) — хранитель фондов городского архива. Характеристика: «ей можно доверить любые документы».', keys: ['зинаида', 'архив', '1951'] },
+      { title: 'Семён Ильич: ветеран вычислительной техники', url: 'http://www.oldcomp.ru/people', snippet: 'Собирает старые ЭВМ. Год рождения — 1963.', text: 'Семён Ильич, 1963 г.р. Начинал с «Искры», не расстаётся с первыми ПК.', keys: ['семён', '1963', 'ветеран'] },
+      { title: 'ICQ — интернет-пейджер', url: 'http://www.icq.com/', snippet: 'Живые разговоры по сети: контакты, статусы, сообщения в реальном времени.', text: 'ICQ\nНомера UIN, список контактов, обмен сообщениями. Программа лежит на некоторых ПК — запуск требует модуля «Запуск программ».', keys: ['icq', 'пейджер', 'чат', 'сообщения'] },
+      { title: 'Диспетчер задач Windows 95', url: 'http://www.win95help.ru/taskman', snippet: 'explorer.exe, systray.exe, spool32.exe… Как отличить системный процесс от чужого.', text: 'Диспетчер задач (Win95): explorer.exe — оболочка, systray.exe — трей, spool32.exe — печать, msgsrv32.exe — сообщения. Чужая строка с нетипичным родителем — повод для глубокой инспекции.', keys: ['диспетчер', 'windows', 'win95', 'процессы', 'explorer'] },
+      { title: 'BBS и IRC: ночной интернет', url: 'http://www.bbs-night.ru/', snippet: 'Модемные доски объявлений и чаты. После 23:00 дешевле междугородный трафик.', text: 'BBS и IRC\nЗдесь обитают сисадмины, бухгалтеры-фрилансеры и прочие ночные люди. Ищите их в ICQ.', keys: ['bbs', 'irc', 'хакер', 'ночь'] },
+      { title: 'Курсы валют', url: 'http://www.cbr.ru/rates', snippet: 'Доллар США, евро. Справочно для выкупа и переводов.', text: 'Курсы к рублю: доллар США и евро стабильно выше рубля в десятки раз. Выкуп в валюте начисляется на счёт по курсу.', keys: ['доллар', 'курс', 'евро', 'валюта', 'usd'] }
+    ],
+    icq: {
+      contacts: [
+        { id: 'darkcoder', nick: 'DarkCoder_95', role: 'хакер-подрядчик', price: 1500,
+          hello: 'Салют. Заказ есть или просто потрындеть?',
+          priceLine: 'Взлом под ключ — 1500 CPU. Чисто, без следов.',
+          hireLine: 'Принято. Жди задания — я на связи.', fallback: 'Понял. Короче — дело есть или нет?' },
+        { id: 'buhgalter', nick: 'Buhgalter_Tamara', role: 'бухгалтер', price: 800,
+          hello: 'Здравствуйте. Бухгалтерия, отчёты, счета — к вашим услугам.',
+          priceLine: 'Ведение счетов и отчётов — 800 CPU в месяц.',
+          hireLine: 'Договорились. Документы пришлите почтой.', fallback: 'Уточните задачу, пожалуйста.' },
+        { id: 'nightguard', nick: 'NightGuard', role: 'охранник / курьер', price: 600,
+          hello: 'На связи. Ночная смена, молчу и делаю.',
+          priceLine: 'Охрана и доставка — 600 CPU за выход.',
+          hireLine: 'Есть. Выхожу ночью, адрес в личку.', fallback: 'Принято. Детали — в сообщении.' },
+        { id: 'sysadminz', nick: 'SysAdmin_Z', role: 'сисадмин', price: 1000,
+          hello: 'Z на связи. Серверы не падают, пока я у руля.',
+          priceLine: 'Администрирование и поддержка — 1000 CPU.',
+          hireLine: 'Беру. Настройки пришлю после первого доступа.', fallback: 'Скрипт напишу. Логи — в студию.' }
+      ]
     },
 
     // ---------------------------------------------------- сценарий вступления
@@ -437,7 +473,7 @@
           lockedHint: 'Откроется после чтения /sys/av.log' }
       ],
       waves: 3,
-      // v1.1.13: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
+      // v1.1.14: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
       filter: {
         lanes: 4, waveBaseSec: 16, waveSecPerWave: 3,
         spawnBaseMs: 900, spawnWaveStepMs: 130,
@@ -504,52 +540,55 @@
       kernelTitle: 'ЯДРО КНЯЗЯ',
       buyHint: 'Купить модуль — червь впишет его в свой код.',
       branches: [
-        { id: 'infect', label: 'Заражение', color: '#ff5c7a' },
-        { id: 'stealth', label: 'Стелс', color: '#3fd27a' },
-        { id: 'manip', label: 'Манипуляция', color: '#7aa2ff' }
+        { id: 'infect', label: 'Заражение', color: '#ff5c7a', desc: 'Захват узлов, слоты и уровень взлома' },
+        { id: 'stealth', label: 'Стелс', color: '#3fd27a', desc: 'Снижение заметности червя в сети' },
+        { id: 'manip', label: 'Манипуляция', color: '#7aa2ff', desc: 'Файлы, выкуп, веб и программы людей' },
+        { id: 'dispatch', label: 'Диспетчер задач', color: '#ffb020', desc: 'Маскировка от AV при обновлении баз' }
       ],
       modules: [
-        { id: 'mod_spread_01', branch: 'infect', name: 'mod_spread_01', icon: 'chip', cost: 250,
+        { id: 'mod_spread_01', branch: 'infect', name: 'Быстрое распространение', icon: 'chip', cost: 250,
           desc: 'Захват каждого узла становится на 15% быстрее, а уровень взлома растёт до 2: можно брать свитчи и первые узлы кольца. Предыдущий модуль не нужен.', req: null },
-        { id: 'mod_thread_02', branch: 'infect', name: 'mod_thread_02', icon: 'chip', cost: 600,
+        { id: 'mod_thread_02', branch: 'infect', name: 'Параллельные потоки', icon: 'chip', cost: 600,
           desc: 'Одновременно можно вести на один захват больше (база 1, с модулем — 2), а уровень взлома растёт до 3: открывается сервер провайдера. Сначала нужен «mod_spread_01».', req: 'mod_spread_01' },
-        { id: 'mod_quiet_03', branch: 'infect', name: 'mod_quiet_03', icon: 'chip', cost: 1500,
+        { id: 'mod_quiet_03', branch: 'infect', name: 'Тихий захват', icon: 'chip', cost: 1500,
           desc: 'После успешного захвата узла заметность снижается на 1, а уровень взлома растёт до 4: открываются узлы кольца с защитой 4. Сначала нужен «mod_thread_02».', req: 'mod_thread_02' },
-        { id: 'mod_resist_04', branch: 'infect', name: 'mod_resist_04', icon: 'shield', cost: 4000,
+        { id: 'mod_resist_04', branch: 'infect', name: 'Стойкий код', icon: 'shield', cost: 4000,
           desc: 'Штраф заметности за неудачу в дуэли с антивирусом уменьшается на 10%, а уровень взлома растёт до 5: открыты все узлы кольца. Сначала нужен «mod_quiet_03».', req: 'mod_quiet_03' },
-        { id: 'mod_decay_01', branch: 'stealth', name: 'mod_decay_01', icon: 'eye', cost: 250,
+        { id: 'mod_decay_01', branch: 'stealth', name: 'Спад следа', icon: 'eye', cost: 250,
           desc: 'Каждую неделю заметность сама снижается дополнительно на 0.05. Предыдущий модуль не нужен.', req: null },
-        { id: 'mod_false_02', branch: 'stealth', name: 'mod_false_02', icon: 'eye', cost: 600,
+        { id: 'mod_false_02', branch: 'stealth', name: 'Ложный след', icon: 'eye', cost: 600,
           desc: 'Еженедельный прирост заметности уменьшается на 20%. Сначала нужен «Спад следа».', req: 'mod_decay_01' },
-        { id: 'mod_crypt_03', branch: 'stealth', name: 'mod_crypt_03', icon: 'eye', cost: 1500,
+        { id: 'mod_crypt_03', branch: 'stealth', name: 'Шифрование следов', icon: 'eye', cost: 1500,
           desc: 'Еженедельный прирост заметности уменьшается ещё на 10%. Сначала нужен «Ложный след».', req: 'mod_false_02' },
-        { id: 'mod_sig_04', branch: 'stealth', name: 'mod_sig_04', icon: 'eye', cost: 4000,
+        { id: 'mod_sig_04', branch: 'stealth', name: 'Невидимая сигнатура', icon: 'eye', cost: 4000,
           desc: 'Заметность снижается на 0.10 каждую неделю дополнительно, а шанс обнаружения узла уменьшается на 15%. Сначала нужен «Шифрование следов».', req: 'mod_crypt_03' },
-        { id: 'mod_ghost_01', branch: 'stealth', name: 'mod_ghost_01', icon: 'eye', cost: 200, dynamic: true, baseWeight: 0.6, k: 1, minCost: 200,
+        { id: 'mod_ghost_01', branch: 'dispatch', name: 'Призрачный процесс', icon: 'eye', cost: 200, dynamic: true, baseWeight: 0.6, k: 1, minCost: 200,
           desc: 'Мимикрия в диспетчере задач: строка червя притворяется легитимным процессом. С разведкой (av.log) — заметно сильнее. Живая цена — от дохода сети.', req: null },
-        { id: 'mod_mask_02', branch: 'stealth', name: 'mod_mask_02', icon: 'eye', cost: 300, dynamic: true, baseWeight: 0.8, k: 1, minCost: 300,
+        { id: 'mod_mask_02', branch: 'dispatch', name: 'Драйвер-обманка (.vxd)', icon: 'eye', cost: 300, dynamic: true, baseWeight: 0.8, k: 1, minCost: 300,
           desc: 'Переносит копию в секцию драйверов (.vxd): AV сканирует реже. Глубокий аудит без поддельной суммы бьёт целостность маски.', req: null },
-        { id: 'mod_checksum_05', branch: 'stealth', name: 'mod_checksum_05', icon: 'eye', cost: 400, dynamic: true, baseWeight: 0.7, k: 1, minCost: 400,
+        { id: 'mod_checksum_05', branch: 'dispatch', name: 'Поддельная контрольная сумма', icon: 'eye', cost: 400, dynamic: true, baseWeight: 0.7, k: 1, minCost: 400,
           desc: 'Поддельная контрольная сумма для драйвера-обманки: глубокий аудит не находит расхождения. Сначала нужен драйвер (.vxd).', req: 'mod_mask_02' },
-        { id: 'mod_stego_03', branch: 'stealth', name: 'mod_stego_03', icon: 'eye', cost: 500, dynamic: true, baseWeight: 1.0, k: 1, minCost: 500,
+        { id: 'mod_stego_03', branch: 'dispatch', name: 'BMP-полиглот', icon: 'eye', cost: 500, dynamic: true, baseWeight: 1.0, k: 1, minCost: 500,
           desc: 'Код прячется в family.bmp: строка исчезает из диспетчера на время игры. Дренаж на это время капается до 10%. Сначала нужен декодер изображений.', req: 'mod_decode_01' },
-        { id: 'mod_sabotage_04', branch: 'stealth', name: 'mod_sabotage_04', icon: 'eye', cost: 600, dynamic: true, baseWeight: 1.2, k: 1, minCost: 600,
+        { id: 'mod_sabotage_04', branch: 'dispatch', name: 'Убийца задач', icon: 'eye', cost: 600, dynamic: true, baseWeight: 1.2, k: 1, minCost: 600,
           desc: 'Убивает avguard.exe прямо в диспетчере: подозрение +30, след +10. Без разведки (av.log) watchdog ловит наверняка.', req: null },
-        { id: 'mod_watchdog_06', branch: 'stealth', name: 'mod_watchdog_06', icon: 'eye', cost: 700, dynamic: true, baseWeight: 0.9, k: 1, minCost: 700,
+        { id: 'mod_watchdog_06', branch: 'dispatch', name: 'Патч ключа Run', icon: 'eye', cost: 700, dynamic: true, baseWeight: 0.9, k: 1, minCost: 700,
           desc: 'Патчит ключ Run: watchdog не перезапустит AV после саботажа. Сначала нужен «Убийца задач».', req: 'mod_sabotage_04' },
-        { id: 'mod_quiet_07', branch: 'stealth', name: 'mod_quiet_07', icon: 'eye', cost: 800, dynamic: true, baseWeight: 0.5, k: 1, minCost: 800,
+        { id: 'mod_quiet_07', branch: 'dispatch', name: 'Тихий режим', icon: 'eye', cost: 800, dynamic: true, baseWeight: 0.5, k: 1, minCost: 800,
           desc: 'Тихий режим диспетчера: дренаж заморожен в 0 на время инспекции (дохода нет, но и шума меньше).', req: null },
-        { id: 'mod_decoy_08', branch: 'stealth', name: 'mod_decoy_08', icon: 'eye', cost: 900, dynamic: true, baseWeight: 0.8, k: 1, minCost: 900,
+        { id: 'mod_decoy_08', branch: 'dispatch', name: 'Подставная копия', icon: 'eye', cost: 900, dynamic: true, baseWeight: 0.8, k: 1, minCost: 900,
           desc: 'Подставная копия: съедает один провал проверки за проход. Одноразовый щит на проход в диспетчере.', req: null },
-        { id: 'mod_decode_01', branch: 'manip', name: 'mod_decode_01', icon: 'code', cost: 250,
+        { id: 'mod_decode_01', branch: 'manip', name: 'Декодер изображений', icon: 'code', cost: 250,
           desc: 'Открывает картинки в терминале. Для установки нужно не менее 3 DATA. Предыдущий модуль не нужен.', req: null, dataReq: 3 },
-        { id: 'mod_read_02', branch: 'manip', name: 'mod_read_02', icon: 'code', cost: 600,
+        { id: 'mod_read_02', branch: 'manip', name: 'Анализ файлов', icon: 'code', cost: 600,
           desc: 'За каждый украденный файл шанс финального броска в дуэли растёт на 5%, максимум +15%. Сначала нужен «Декодер изображений» и не менее 3 DATA.', req: 'mod_decode_01', dataReq: 3 },
-        { id: 'mod_ransom_02', branch: 'manip', name: 'mod_ransom_02', icon: 'code', cost: 950,
+        { id: 'mod_ransom_02', branch: 'manip', name: 'Выкуп: шифрование и баннеры', icon: 'code', cost: 950,
           desc: 'Шифрует ценные файлы захваченного ПК и вешает баннер выкупа: владелец платит на ваш счёт. Сначала нужен «Декодер изображений».', req: 'mod_decode_01' },
-        { id: 'mod_cheap_03', branch: 'manip', name: 'mod_cheap_03', icon: 'code', cost: 1500,
+        { id: 'mod_cheap_03', branch: 'manip', name: 'Дешёвые векторы', icon: 'code', cost: 1500,
           desc: 'Стоимость выбранных векторов в дуэли с антивирусом снижается на 10%. Сначала нужен «Анализ файлов».', req: 'mod_read_02' },
-        { id: 'mod_window_04', branch: 'manip', name: 'mod_window_04', icon: 'code', cost: 4000,
+        { id: 'mod_launch_01', branch: 'manip', name: 'Запуск программ', icon: 'code', cost: 2300,
+          desc: 'Запускает программы захваченного ПК в отдельном окне справа: сначала бегут строки загрузки, потом интерфейс эпохи (ICQ, утилиты). Сначала нужен «Декодер изображений».', req: 'mod_decode_01' },
+        { id: 'mod_window_04', branch: 'manip', name: 'Расширенное окно', icon: 'code', cost: 4000,
           desc: 'На ответ на каждую атаку антивируса даётся на 0.5 секунды больше. Сначала нужен «Дешёвые векторы».', req: 'mod_cheap_03' }
       ],
       icons: {
@@ -702,6 +741,19 @@
         click: { from: 700, to: 300, dur: 0.05, type: 'square' },
         typing: { freq: 1800, dur: 0.01, type: 'square' },
         slider: { freq: 900, dur: 0.03, type: 'square' },
+        encrypt: { from: 1800, to: 240, dur: 0.35, type: 'sawtooth' },
+        ransom: { notes: [392, 523, 659, 784], dur: 0.11, type: 'triangle' },
+        scan: { freqs: [760, 1140], dur: 0.22, type: 'sine' },
+        backup: { notes: [523, 784], dur: 0.12, type: 'square' },
+        launch: { from: 240, to: 1320, dur: 0.22, type: 'triangle' },
+        ghost: { freq: 1560, dur: 0.09, type: 'sine' },
+        driver: { freq: 420, dur: 0.12, type: 'square' },
+        checksum: { freqs: [990, 1480], dur: 0.1, type: 'sine' },
+        stego: { from: 900, to: 300, dur: 0.18, type: 'sine' },
+        quiettool: { freq: 300, dur: 0.15, type: 'sine' },
+        decoy: { notes: [880, 660], dur: 0.09, type: 'triangle' },
+        sabotage: { from: 1400, to: 120, dur: 0.3, type: 'sawtooth' },
+        watchdog: { freqs: [1180, 1770], dur: 0.12, type: 'square' },
         dialupHum: { freqs: [350, 440], dur: 1.4, type: 'sawtooth' },
         dialupTone: { freqs: [600, 750], dur: 1.2, type: 'square' },
         dialupAnswer: { freq: 2100, dur: 1.0, type: 'sine' },
@@ -855,7 +907,8 @@
       hideFail: 'КОПИЯ УДАЛЕНА: узел {node} потерян. Защита повышена.',
       avUpdated: 'Обновлены базы AV-GUARD (v{v}): {node}. Обнаружена копия червя.',
       avDeleted: 'Копия на {node} удалена антивирусом.',
-      avAttack: '⚠ AV атакует {node}: обратный отчёт {t} нед. — откройте диспетчер!',
+      avAttack: '⚠ AV атакует {node}: обратный отчёт {t} сек. — откройте диспетчер (клик по красному чипу или по узлу)!',
+      detRisk: 'DETECTION в красной зоне: {n}. Снизьте нагрузку или включите ТИШИНУ (Q).',
       providerLost: 'Провайдер потерян! Кликните ISP-1 — снова дуэль с AV-GUARD (нужен взлом ур. 3); защита узла со временем ослабнет. Майнеры на других ПК продолжают работать.',
       defenseWeakened: 'Защита узла {node} ослабла до ур. {d}.',
       dispatchWin: '{node}: копия ушла от обновлённого AV (v{v}), маска пересобрана.',
@@ -1090,6 +1143,16 @@
       }
     });
   }
+
+  // v1.1.14: поисковик AltaVista на части ПК, ICQ — на случайных (PC-02, CAFE-1)
+  ['PC-02', 'UNI-1', 'CAFE-1'].forEach(function (nid) {
+    var wp = global.LOS_DATA.terminal.personas[nid];
+    if (wp) wp.files.push({ name: 'AltaVista (поиск в WWW)', type: 'text', valuable: false, websearch: true, content: ['Ярлык поисковой системы AltaVista (запуск — кликом по файлу).'] });
+  });
+  ['CAFE-1', 'PC-02'].forEach(function (nid2) {
+    var ip = global.LOS_DATA.terminal.personas[nid2];
+    if (ip) ip.files.push({ name: 'ICQ.exe', type: 'program', valuable: false, icq: true, content: ['ICQ — интернет-пейджер. Нужен модуль «Запуск программ».'] });
+  });
 
   // Личные файлы попадают в общий индекс terminal.files под уникальным путём:
   // кража (stealUsed), декодер и подсказки работают с ними так же, как со служебными.

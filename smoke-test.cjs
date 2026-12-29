@@ -828,7 +828,7 @@ function finish() {
   check('тихий: доход ×0.5', LOS.nodeIncome(pc) === 0.5 || LOS.nodeIncome(pc) === 1, String(LOS.nodeIncome(pc)));
 
   // эволюция-модули
-  check('эволюция: 21 модуль', DATA.evolution.modules.length === 21);
+  check('эволюция: 22 модуля (v1.1.14: +«Запуск программ»)', DATA.evolution.modules.length === 22);
   check('эволюция: модуль thread locked (требует spread)', LOS.moduleReqMet(LOS.moduleById('mod_thread_02')) === false);
   LOS.state.cpu = 5000;
   const before = LOS.state.cpu;
@@ -1326,7 +1326,7 @@ function finish() {
 
     // Блок 5: все desc человеческие и реально попадают в панель эволюции.
     fresh(); LOS.state.cpu = 10000; LOS.state.data = 3;
-    check('v1.1.1: у 21 модуля есть понятное desc', DATA.evolution.modules.length === 21 && DATA.evolution.modules.every((m) =>
+    check('v1.1.1: у 22 модулей есть понятное desc', DATA.evolution.modules.length === 22 && DATA.evolution.modules.every((m) =>
       typeof m.desc === 'string' && m.desc.length >= 25 && !/\/ур|detect/i.test(m.desc)));
     check('v1.1.1: DATA ≥3 действительно требуется декодеру', LOS.moduleReqMet(LOS.moduleById('mod_decode_01')));
     LOS.state.data = 0;
@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.13: штамп сборки', LOS.BUILD === 'v1.1.13');
+    check('v1.1.14: штамп сборки', LOS.BUILD === 'v1.1.14');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3261,10 +3261,10 @@ function finish() {
     LOS.tickWeek();
     const logHit = LOS.log.some((e) => e.text.indexOf('Обновлены базы AV-GUARD (v2)') >= 0 && e.text.indexOf('PC-01') >= 0);
     check('v1.1.12: обновление баз — версия++, отчёт T по формуле, журнал с узлом и версией',
-      n1.avDbVersion === 2 && n1.countdown === tExpect && logHit, 'v=' + n1.avDbVersion + ' cd=' + n1.countdown + ' T=' + tExpect);
+      n1.avDbVersion === 2 && n1.countdownSec === tExpect && logHit, 'v=' + n1.avDbVersion + ' cd=' + n1.countdownSec + ' T=' + tExpect);
     const defBefore = n1.defense;
-    n1.countdown = 1;
-    LOS.tickWeek();
+    n1.countdownSec = 0.1;
+    LOS.tickAvSeconds(0.2);
     check('v1.1.12: отчёт дошёл до 0 без входа — копия удалена (lost, defense+2)',
       n1.lost === true && n1.owned === false && n1.defense === Math.min(6, defBefore + 2));
 
@@ -3358,8 +3358,8 @@ function finish() {
   // ============================ v1.1.13: анти-тупик провайдера, предупреждение об атаке, понятный диспетчер ============================
   console.log('\n== v1.1.13 ==');
   (() => {
-    check('v1.1.13: обратный отчёт увеличен ×3 (72/6/30) — время на реакцию при x4',
-      DATA.balance.avUpdate.countdownBase === 72 && DATA.balance.avUpdate.countdownPerDef === 6 && DATA.balance.avUpdate.countdownMin === 30);
+    check('v1.1.14: обратный отчёт — секунды реального времени (48/4/18)',
+      DATA.balance.avUpdate.countdownBase === 48 && DATA.balance.avUpdate.countdownPerDef === 4 && DATA.balance.avUpdate.countdownMin === 18);
     LOS.newGame();
     LOS.state.screen = 'game'; LOS.state.paused = false;
     const baseDef1 = LOS.baseDefenseOf('PC-01');
@@ -3392,11 +3392,11 @@ function finish() {
     LOS.newGame();
     LOS.state.screen = 'game'; LOS.state.paused = false;
     const na4 = LOS.state.nodes['PC-04'];
-    na4.owned = true; na4.lost = false; LOS.ensureAvNode(na4); na4.countdown = 9;
+    na4.owned = true; na4.lost = false; LOS.ensureAvNode(na4); na4.countdown = null; na4.countdownSec = 9;
     LOS.ui.refreshAvAlert();
     const alertEl = LOS.ui.avAlertEl;
-    const alertShown = alertEl && alertEl.style.display === 'block' && alertEl.textContent.indexOf('PC-04') >= 0 && alertEl.textContent.indexOf('9 нед') >= 0;
-    na4.countdown = null; LOS.ui.refreshAvAlert();
+    const alertShown = alertEl && alertEl.style.display === 'block' && alertEl.textContent.indexOf('PC-04') >= 0 && alertEl.textContent.indexOf('9 сек') >= 0;
+    na4.countdown = null; na4.countdownSec = null; LOS.ui.refreshAvAlert();
     check('v1.1.13: HUD-алерт атаки — заметный чип с узлом и отсчётом, гаснет при снятии отчёта',
       !!alertShown && alertEl.style.display === 'none');
 
@@ -3408,6 +3408,50 @@ function finish() {
     const chGhostSig = LOS.dispatchMaskChance('PC-04', { mask: 'ghost', recon: false });
     check('v1.1.13: шанс поля для диспетчера (raw 55, ghost+разведка 95, сигнатуры −18)',
       chRaw === 55 && chGhost === 95 && chGhostSig === 67, chRaw + '/' + chGhost + '/' + chGhostSig);
+  })();
+
+
+  // ============================ v1.1.14: отзыв игрока, 18 пунктов ============================
+  console.log('\n== v1.1.14 ==');
+  (() => {
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    // зоны детекции (п.2)
+    LOS.state.detection = 10; const zSafe = LOS.detectionZone().id;
+    LOS.state.detection = 50; const zAtt = LOS.detectionZone().id;
+    LOS.state.detection = 75; const zRisk = LOS.detectionZone().id;
+    LOS.state.detection = 95; const zDanger = LOS.detectionZone().id;
+    check('v1.1.14: зоны детекции safe/attention/risk/danger', zSafe === 'safe' && zAtt === 'attention' && zRisk === 'risk' && zDanger === 'danger', [zSafe, zAtt, zRisk, zDanger].join('/'));
+    LOS.state.detection = 0;
+    // ветка диспетчера + модуль запуска (п.3, п.7, п.17)
+    const dispMods = DATA.evolution.modules.filter((m) => m.branch === 'dispatch');
+    check('v1.1.14: ветка «Диспетчер задач» существует с инструментами', DATA.evolution.branches.some((b) => b.id === 'dispatch') && dispMods.length === 8, String(dispMods.length));
+    const launch = LOS.moduleById('mod_launch_01');
+    check('v1.1.14: «Запуск программ» в Манипуляции, req — декодер', !!launch && launch.branch === 'manip' && launch.req === 'mod_decode_01');
+    check('v1.1.14: имена модулей человеческие (ядро по id)', DATA.evolution.modules.every((m) => m.name.length > 3 && m.name !== m.id));
+    // BMP-нерф (п.4)
+    const nBog = LOS.state.nodes['PC-01']; LOS.ensureAvNode(nBog); nBog.maskSignatures = {};
+    check('v1.1.14: BMP-полиглот не имба — шанс поля 80%', LOS.dispatchMaskChance('PC-01', { mask: 'stego' }) === 80, String(LOS.dispatchMaskChance('PC-01', { mask: 'stego' })));
+    // секунды отчёта: пауза/диспетчер морозят (п.13)
+    LOS.avStartStamp = (global.performance ? global.performance.now() : Date.now()) - 200000; // AV вооружён (>2 мин игры)
+    const nSec = LOS.state.nodes['PC-02']; nSec.owned = true; nSec.lost = false; LOS.ensureAvNode(nSec); nSec.countdownSec = 5;
+    LOS.state.paused = true; LOS.tickAvSeconds(1);
+    const frozenPaused = nSec.countdownSec === 5 && nSec.lost === false;
+    LOS.state.paused = false; LOS.state.dispatcherOpen = true; LOS.tickAvSeconds(1);
+    const frozenDisp = nSec.countdownSec === 5;
+    LOS.state.dispatcherOpen = false; LOS.tickAvSeconds(10);
+    check('v1.1.14: отсчёт в секундах мёрзнет в паузе/диспетчере и истекает в игре', frozenPaused && frozenDisp && nSec.lost === true);
+    // AltaVista (п.16)
+    const hitBank = LOS.webSearch('банк');
+    const hitYear = LOS.webSearch('1985');
+    check('v1.1.14: AltaVista находит банк и школу-1985', hitBank.hits.length > 0 && hitYear.hits.some((h) => h.title.indexOf('1985') >= 0), hitBank.hits.length + '/' + hitYear.hits.length);
+    // ICQ (п.18)
+    const c1 = DATA.icq.contacts[0];
+    check('v1.1.14: ICQ отвечает на привет/цену/найм', !!LOS.icqChat(c1.id, 'привет') && LOS.icqChat(c1.id, 'сколько стоит?') === c1.priceLine && LOS.icqChat(c1.id, 'нужно нанять') === c1.hireLine);
+    // миниатюры (п.14)
+    const svgPc = LOS.ui && LOS.ui._testSvg ? LOS.ui._testSvg('pc', 'PC-01') : null;
+    const svgSrv = LOS.ui._testSvg ? LOS.ui._testSvg('isp', 'ISP-1') : '';
+    check('v1.1.14: миниатюры ПК (монитор) и сервера (стойка) различаются', !!svgPc && svgPc.indexOf('machine-svg--pc') >= 0 && svgSrv.indexOf('machine-svg--server') >= 0 && svgSrv.indexOf('srv-light') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

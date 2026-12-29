@@ -163,6 +163,12 @@
         // чужие личные файлы с этого узла недоступны
         if (!entry || (entry.owner && entry.owner !== LOS.terminal.openNodeId)) return;
         if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.2);
+        if (entry.websearch || entry.icq || entry.type === 'program') {
+          if (!LOS.launchProgram || !LOS.launchProgram(path, LOS.terminal.openNodeId)) {
+            LOS.terminal.paneEl.innerHTML = '<pre class="term-content">' + LOS.util.escapeHtml(entry.name + '\n----------------------------------------\n') + 'Программу не запустить: нужен модуль «Запуск программ» (Эволюция → Манипуляция).\n' + LOS.util.escapeHtml((entry.content || []).join('\n')) + '</pre>';
+          }
+          return;
+        }
         renderEntry(entry, path);
       });
     }
