@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10 -->
+<!-- build: v1.1.10.1 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -1505,16 +1505,24 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   background: #04120c; border: 1px solid #14532d; padding: 6px; margin-top: 6px;
 }
 
-/* v1.1.10: фон меню — DDOS-строки и мелькающее лицо Князя */
+/* v1.1.10.1: фон меню — печатающиеся DDOS-строки на весь экран + глитч-лицо Князя */
 .menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
-.menu-code-col { position: absolute; top: 0; height: 100%; width: 7.2%; overflow: hidden; opacity: 0.42; }
-.menu-code-stream { position: absolute; top: 0; left: 0; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 10px; line-height: 1.55; color: #35b877; animation-name: menuRain; animation-timing-function: linear; animation-iteration-count: infinite; transform: translateY(-50%); }
-@keyframes menuRain { from { transform: translateY(-50%); } to { transform: translateY(0); } }
-.menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 15px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); transition: opacity 0.16s ease-in; }
-.menu-face.is-flash { opacity: 0.9; }
+.menu-code { position: absolute; inset: 0; margin: 0; padding: 16px 20px; overflow: hidden; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 13px; line-height: 1.65; color: #42d98b; text-shadow: 0 0 6px rgba(66,217,139,0.28); transition: opacity 1.2s ease; }
+.menu-code.is-fading { opacity: 0; }
+.menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 16px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); }
+.menu-face.is-glitch { animation: menuGlitch 0.74s steps(1) both; }
+@keyframes menuGlitch {
+  0% { opacity: 0; transform: translate(0, 0); clip-path: inset(0 0 100% 0); }
+  8% { opacity: 1; transform: translate(-6px, 2px); clip-path: inset(12% 0 55% 0); }
+  18% { transform: translate(5px, -3px); clip-path: inset(40% 0 20% 0); }
+  30% { transform: translate(-3px, 1px) skewX(-4deg); clip-path: inset(0 0 70% 0); }
+  45% { transform: translate(7px, 0); clip-path: inset(25% 0 35% 0); }
+  60% { transform: translate(-5px, -2px) skewX(3deg); clip-path: inset(60% 0 8% 0); }
+  78% { opacity: 1; transform: translate(2px, 1px); clip-path: inset(5% 0 5% 0); }
+  100% { opacity: 0; transform: translate(0, 0); clip-path: inset(0 0 100% 0); }
+}
 .menu-btn.menu-mute.is-muted { opacity: 0.55; }
 
-/* v1.1.10: банк в терминале — счета и мини-игра пароля */
 .bank-panel { flex: 0 0 300px; display: none; overflow-y: auto; border-left: 1px solid var(--border); padding: 10px; }
 .bank-panel.is-open { display: block; }
 .bank-head { color: var(--green); letter-spacing: 0.1em; margin-bottom: 8px; }
@@ -2494,7 +2502,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         subtitle: 'SHADOWTRACKER · живой генератор · 12 стилей · реагирует на игру',
         autoToggle: 'Авто-режим',
         autoHint: 'ВКЛ — стиль меняется по ситуации; ВЫКЛ — бесконечно играет выбранный',
-        preview: 'Слушать 15с',
+        preview: 'Слушать ∞',
         reroll: '⟳ Новый вариант',
         setMenuTheme: 'Сделать темой меню',
         themeSet: 'Тема меню установлена',
@@ -4250,7 +4258,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10';
+  LOS.BUILD = 'v1.1.10.1';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4329,13 +4337,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10: переведённые себе деньги
-    balances: {},            // v1.1.10: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.1: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.1: переведённые себе деньги
+    balances: {},            // v1.1.10.1: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.1: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.1: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.1: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.1: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5119,7 +5127,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.1: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5141,7 +5149,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.1) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5560,7 +5568,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.1: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5793,8 +5801,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.1: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.1: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
@@ -8597,7 +8605,6 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   var LOSS_MS = 22000;      // «реквием» после потери узла
   var GROWTH_MS = 24000;    // «Сеть растёт» после захвата
   var TRIUMPH_MS = 45000;   // тема Князя после взятия провайдера
-  var PREVIEW_MS = 15000;
 
   // ситуации, когда «ничего не происходит» — здесь играет фон (или момент-победа)
   var BACKGROUND = { start: 1, quiet: 1, isp: 1 };
@@ -9188,18 +9195,22 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     }
   };
 
-  // превью стиля, затем возврат к ситуации
+  // v1.1.10.1: превью играет БЕСКОНЕЧНО (без таймера возврата), пока его не остановят
+  // (закрытие панели музыки / startMusic / updateContext после stopPreview).
   A.preview = function (id) {
     if (!A.ensure()) return;
     if (!A._previewTimer) A._previewFrom = A.track;
-    else global.clearTimeout(A._previewTimer);
-    A._previewTimer = true; // флаг нужен уже к первому такту
+    A._previewTimer = true; // флаг (не таймер!): превью активно, авто-режим на паузе
+    A._previewActiveId = id;
     A.playTrack(id);
-    A._previewTimer = global.setTimeout(function () {
-      A._previewTimer = null;
-      if (A._previewFrom) A.playTrack(A._previewFrom);
-      refresh();
-    }, PREVIEW_MS);
+  };
+  A.stopPreview = function () {
+    if (!A._previewTimer) return;
+    A._previewTimer = null;
+    A._previewActiveId = null;
+    if (A._previewFrom) A.playTrack(A._previewFrom);
+    A._previewFrom = null;
+    refresh();
   };
 
   // что играет сейчас (панель «Музыка»)
@@ -9528,19 +9539,68 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     '0xDEADBEEF', 'SLOWLORIS', 'PACKET LOSS 97%', 'SMURF AMPLIFY', 'HTTP FLOOD',
     'RST FLOOD', 'FRAGMENTED PING', 'CARPET BOMBING', 'MEMCACHED REFLECTOR'
   ];
+  // v1.1.10.1: лицо Князя на стартовом экране — только недовольные/надменные эмоции,
+  // появляется и пропадает ГЛИТЧЕМ (срезы/дрожание в CSS), эмоции сменяются по кругу.
+  var MENU_FACE_MOODS = ['av', 'paranoia', 'calm', 'av', 'paranoia'];
+  var MENU_FACE_COLORS = { av: '#ff4d5e', paranoia: '#ffb020', calm: '#7dffce' };
   function scheduleMenuFaceFlash(faceEl, screen) {
+    var faceIdx = 0;
     function tickFlash() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          faceEl.style.left = (4 + Math.random() * 58) + '%';
-          faceEl.style.top = (8 + Math.random() * 56) + '%';
-          faceEl.classList.add('is-flash');
-          global.setTimeout(function () { faceEl.classList.remove('is-flash'); }, 420 + Math.random() * 380);
+          var mood = MENU_FACE_MOODS[faceIdx % MENU_FACE_MOODS.length]; faceIdx += 1;
+          if (LOS.ui.princeFaceText) faceEl.textContent = LOS.ui.princeFaceText(mood, 0, 0, Math.floor(Math.random() * 4), false);
+          faceEl.style.color = MENU_FACE_COLORS[mood] || '#ff4d5e';
+          faceEl.style.left = (4 + Math.random() * 56) + '%';
+          faceEl.style.top = (8 + Math.random() * 54) + '%';
+          faceEl.classList.remove('is-glitch');
+          void faceEl.offsetWidth; // перезапуск CSS-анимации глитча
+          faceEl.classList.add('is-glitch');
+          global.setTimeout(function () { faceEl.classList.remove('is-glitch'); }, 760);
         }
         tickFlash();
-      }, 3200 + Math.random() * 4500);
+      }, 2400 + Math.random() * 3400);
     }
     tickFlash();
+  }
+  // v1.1.10.1: DDOS-строки ПЕЧАТАЮТСЯ слева направо, заполняя экран; заполнился — плавно гаснет и по новой
+  function menuCodeLine() {
+    var base = MENU_CODE_LINES[Math.floor(Math.random() * MENU_CODE_LINES.length)];
+    var ip = (1 + Math.floor(Math.random() * 223)) + '.' + Math.floor(Math.random() * 256) + '.' +
+      Math.floor(Math.random() * 256) + '.' + (1 + Math.floor(Math.random() * 254));
+    return base.replace('203.0.113.44:80', ip + ':80') + ' · ' + ip + ' · ' +
+      (1200 + Math.floor(Math.random() * 88000)) + ' pps';
+  }
+  function startMenuCodeRain(pre, screen) {
+    var full = '', current = '', target = '';
+    function nextLine() {
+      global.setTimeout(function () {
+        if (screen.classList.contains('is-active')) {
+          target = menuCodeLine();
+          current = '';
+          var charTimer = global.setInterval(function () {
+            current = target.slice(0, current.length + 1);
+            pre.textContent = full + current;
+            if (current.length >= target.length) {
+              global.clearInterval(charTimer);
+              full += target + '\n';
+              if (full.split('\n').length > 46) {
+                pre.classList.add('is-fading');
+                global.setTimeout(function () {
+                  full = '';
+                  pre.textContent = '';
+                  pre.classList.remove('is-fading');
+                }, 1300);
+              }
+              nextLine();
+            }
+          }, 7 + Math.random() * 8);
+        } else {
+          nextLine();
+        }
+      }, 60 + Math.random() * 180);
+    }
+    nextLine();
   }
 
   // --- меню -------------------------------------------------------------------
@@ -9581,32 +9641,22 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
     box.appendChild(list);
     box.appendChild(el('div', 'menu-build', 'build: ' + (LOS.BUILD || '—')));
-    // v1.1.10: DDOS-фон и мелькающее лицо Князя (только пока активно меню)
+    // v1.1.10.1: DDOS-фон печатающимися строками на весь экран + глитч-лицо Князя
     var menuBg = el('div', 'menu-bg');
     menuBg.id = 'menu-bg';
     menuBg.setAttribute('aria-hidden', 'true');
-    for (var ci = 0; ci < 14; ci += 1) {
-      var col = el('div', 'menu-code-col');
-      col.style.left = (ci * 7.2) + '%';
-      var stream = el('div', 'menu-code-stream');
-      var lines = [];
-      for (var li = 0; li < 24; li += 1) {
-        lines.push(MENU_CODE_LINES[(ci * 7 + li * 3) % MENU_CODE_LINES.length] + ' · #' + (1000 + ((ci * 37 + li * 91) % 9000)));
-      }
-      var streamText = lines.join('\n');
-      stream.textContent = streamText + '\n' + streamText;
-      stream.style.animationDuration = (11 + (ci % 5) * 3.7) + 's';
-      stream.style.animationDelay = (-(ci * 1.7)) + 's';
-      col.appendChild(stream);
-      menuBg.appendChild(col);
-    }
+    var codePre = el('pre', 'menu-code', '');
+    codePre.id = 'menu-code';
+    menuBg.appendChild(codePre);
     var faceFlash = el('pre', 'menu-face', LOS.ui.princeFaceText ? LOS.ui.princeFaceText('av', 0, 0, 0, false) : '');
     faceFlash.id = 'menu-face';
     screen.appendChild(menuBg);
     screen.appendChild(faceFlash);
     screen.appendChild(box);
     LOS.ui.menuBgEl = menuBg;
+    LOS.ui.menuCodeEl = codePre;
     LOS.ui.menuFaceEl = faceFlash;
+    startMenuCodeRain(codePre, screen);
     scheduleMenuFaceFlash(faceFlash, screen);
     return screen;
   }
@@ -11664,6 +11714,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.ui.musicPanel = modal;
       modal.querySelector('#music-close').addEventListener('click', function () {
         LOS.ui.musicPanel.classList.remove('is-open');
+        if (LOS.audio && LOS.audio.stopPreview) LOS.audio.stopPreview(); // v1.1.10.1: бесконечное превью вернуть ситуации
       });
     }
     LOS.ui.musicPanel.classList.add('is-open');
@@ -11699,7 +11750,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         '<div class="music-row__meta">' + t.bpm + ' BPM · ' + t.context + '</div>' +
         '</div>' +
         '<button type="button" class="btn music-preview" data-preview="' + t.id + '">' + M.preview + '</button>' +
-        (t.id === 'awakening' ? '<button type="button" class="btn music-theme" data-theme="' + t.id + '">' + M.setMenuTheme + '</button>' : '') +
+        (isMenu ? '<span class="music-theme is-set">тема меню</span>'
+          : '<button type="button" class="btn music-theme" data-theme="' + t.id + '">' + M.setMenuTheme + '</button>') +
         '</div>';
     });
     html += '</div>';

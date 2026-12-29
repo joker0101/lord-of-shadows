@@ -143,19 +143,68 @@
     '0xDEADBEEF', 'SLOWLORIS', 'PACKET LOSS 97%', 'SMURF AMPLIFY', 'HTTP FLOOD',
     'RST FLOOD', 'FRAGMENTED PING', 'CARPET BOMBING', 'MEMCACHED REFLECTOR'
   ];
+  // v1.1.10.1: лицо Князя на стартовом экране — только недовольные/надменные эмоции,
+  // появляется и пропадает ГЛИТЧЕМ (срезы/дрожание в CSS), эмоции сменяются по кругу.
+  var MENU_FACE_MOODS = ['av', 'paranoia', 'calm', 'av', 'paranoia'];
+  var MENU_FACE_COLORS = { av: '#ff4d5e', paranoia: '#ffb020', calm: '#7dffce' };
   function scheduleMenuFaceFlash(faceEl, screen) {
+    var faceIdx = 0;
     function tickFlash() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          faceEl.style.left = (4 + Math.random() * 58) + '%';
-          faceEl.style.top = (8 + Math.random() * 56) + '%';
-          faceEl.classList.add('is-flash');
-          global.setTimeout(function () { faceEl.classList.remove('is-flash'); }, 420 + Math.random() * 380);
+          var mood = MENU_FACE_MOODS[faceIdx % MENU_FACE_MOODS.length]; faceIdx += 1;
+          if (LOS.ui.princeFaceText) faceEl.textContent = LOS.ui.princeFaceText(mood, 0, 0, Math.floor(Math.random() * 4), false);
+          faceEl.style.color = MENU_FACE_COLORS[mood] || '#ff4d5e';
+          faceEl.style.left = (4 + Math.random() * 56) + '%';
+          faceEl.style.top = (8 + Math.random() * 54) + '%';
+          faceEl.classList.remove('is-glitch');
+          void faceEl.offsetWidth; // перезапуск CSS-анимации глитча
+          faceEl.classList.add('is-glitch');
+          global.setTimeout(function () { faceEl.classList.remove('is-glitch'); }, 760);
         }
         tickFlash();
-      }, 3200 + Math.random() * 4500);
+      }, 2400 + Math.random() * 3400);
     }
     tickFlash();
+  }
+  // v1.1.10.1: DDOS-строки ПЕЧАТАЮТСЯ слева направо, заполняя экран; заполнился — плавно гаснет и по новой
+  function menuCodeLine() {
+    var base = MENU_CODE_LINES[Math.floor(Math.random() * MENU_CODE_LINES.length)];
+    var ip = (1 + Math.floor(Math.random() * 223)) + '.' + Math.floor(Math.random() * 256) + '.' +
+      Math.floor(Math.random() * 256) + '.' + (1 + Math.floor(Math.random() * 254));
+    return base.replace('203.0.113.44:80', ip + ':80') + ' · ' + ip + ' · ' +
+      (1200 + Math.floor(Math.random() * 88000)) + ' pps';
+  }
+  function startMenuCodeRain(pre, screen) {
+    var full = '', current = '', target = '';
+    function nextLine() {
+      global.setTimeout(function () {
+        if (screen.classList.contains('is-active')) {
+          target = menuCodeLine();
+          current = '';
+          var charTimer = global.setInterval(function () {
+            current = target.slice(0, current.length + 1);
+            pre.textContent = full + current;
+            if (current.length >= target.length) {
+              global.clearInterval(charTimer);
+              full += target + '\n';
+              if (full.split('\n').length > 46) {
+                pre.classList.add('is-fading');
+                global.setTimeout(function () {
+                  full = '';
+                  pre.textContent = '';
+                  pre.classList.remove('is-fading');
+                }, 1300);
+              }
+              nextLine();
+            }
+          }, 7 + Math.random() * 8);
+        } else {
+          nextLine();
+        }
+      }, 60 + Math.random() * 180);
+    }
+    nextLine();
   }
 
   // --- меню -------------------------------------------------------------------
@@ -196,32 +245,22 @@
     if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
     box.appendChild(list);
     box.appendChild(el('div', 'menu-build', 'build: ' + (LOS.BUILD || '—')));
-    // v1.1.10: DDOS-фон и мелькающее лицо Князя (только пока активно меню)
+    // v1.1.10.1: DDOS-фон печатающимися строками на весь экран + глитч-лицо Князя
     var menuBg = el('div', 'menu-bg');
     menuBg.id = 'menu-bg';
     menuBg.setAttribute('aria-hidden', 'true');
-    for (var ci = 0; ci < 14; ci += 1) {
-      var col = el('div', 'menu-code-col');
-      col.style.left = (ci * 7.2) + '%';
-      var stream = el('div', 'menu-code-stream');
-      var lines = [];
-      for (var li = 0; li < 24; li += 1) {
-        lines.push(MENU_CODE_LINES[(ci * 7 + li * 3) % MENU_CODE_LINES.length] + ' · #' + (1000 + ((ci * 37 + li * 91) % 9000)));
-      }
-      var streamText = lines.join('\n');
-      stream.textContent = streamText + '\n' + streamText;
-      stream.style.animationDuration = (11 + (ci % 5) * 3.7) + 's';
-      stream.style.animationDelay = (-(ci * 1.7)) + 's';
-      col.appendChild(stream);
-      menuBg.appendChild(col);
-    }
+    var codePre = el('pre', 'menu-code', '');
+    codePre.id = 'menu-code';
+    menuBg.appendChild(codePre);
     var faceFlash = el('pre', 'menu-face', LOS.ui.princeFaceText ? LOS.ui.princeFaceText('av', 0, 0, 0, false) : '');
     faceFlash.id = 'menu-face';
     screen.appendChild(menuBg);
     screen.appendChild(faceFlash);
     screen.appendChild(box);
     LOS.ui.menuBgEl = menuBg;
+    LOS.ui.menuCodeEl = codePre;
     LOS.ui.menuFaceEl = faceFlash;
+    startMenuCodeRain(codePre, screen);
     scheduleMenuFaceFlash(faceFlash, screen);
     return screen;
   }
@@ -2279,6 +2318,7 @@
       LOS.ui.musicPanel = modal;
       modal.querySelector('#music-close').addEventListener('click', function () {
         LOS.ui.musicPanel.classList.remove('is-open');
+        if (LOS.audio && LOS.audio.stopPreview) LOS.audio.stopPreview(); // v1.1.10.1: бесконечное превью вернуть ситуации
       });
     }
     LOS.ui.musicPanel.classList.add('is-open');
@@ -2314,7 +2354,8 @@
         '<div class="music-row__meta">' + t.bpm + ' BPM · ' + t.context + '</div>' +
         '</div>' +
         '<button type="button" class="btn music-preview" data-preview="' + t.id + '">' + M.preview + '</button>' +
-        (t.id === 'awakening' ? '<button type="button" class="btn music-theme" data-theme="' + t.id + '">' + M.setMenuTheme + '</button>' : '') +
+        (isMenu ? '<span class="music-theme is-set">тема меню</span>'
+          : '<button type="button" class="btn music-theme" data-theme="' + t.id + '">' + M.setMenuTheme + '</button>') +
         '</div>';
     });
     html += '</div>';

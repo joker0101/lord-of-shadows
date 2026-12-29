@@ -17,7 +17,6 @@
   var LOSS_MS = 22000;      // «реквием» после потери узла
   var GROWTH_MS = 24000;    // «Сеть растёт» после захвата
   var TRIUMPH_MS = 45000;   // тема Князя после взятия провайдера
-  var PREVIEW_MS = 15000;
 
   // ситуации, когда «ничего не происходит» — здесь играет фон (или момент-победа)
   var BACKGROUND = { start: 1, quiet: 1, isp: 1 };
@@ -608,18 +607,22 @@
     }
   };
 
-  // превью стиля, затем возврат к ситуации
+  // v1.1.10.1: превью играет БЕСКОНЕЧНО (без таймера возврата), пока его не остановят
+  // (закрытие панели музыки / startMusic / updateContext после stopPreview).
   A.preview = function (id) {
     if (!A.ensure()) return;
     if (!A._previewTimer) A._previewFrom = A.track;
-    else global.clearTimeout(A._previewTimer);
-    A._previewTimer = true; // флаг нужен уже к первому такту
+    A._previewTimer = true; // флаг (не таймер!): превью активно, авто-режим на паузе
+    A._previewActiveId = id;
     A.playTrack(id);
-    A._previewTimer = global.setTimeout(function () {
-      A._previewTimer = null;
-      if (A._previewFrom) A.playTrack(A._previewFrom);
-      refresh();
-    }, PREVIEW_MS);
+  };
+  A.stopPreview = function () {
+    if (!A._previewTimer) return;
+    A._previewTimer = null;
+    A._previewActiveId = null;
+    if (A._previewFrom) A.playTrack(A._previewFrom);
+    A._previewFrom = null;
+    refresh();
   };
 
   // что играет сейчас (панель «Музыка»)

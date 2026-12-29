@@ -1497,16 +1497,24 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   background: #04120c; border: 1px solid #14532d; padding: 6px; margin-top: 6px;
 }
 
-/* v1.1.10: фон меню — DDOS-строки и мелькающее лицо Князя */
+/* v1.1.10.1: фон меню — печатающиеся DDOS-строки на весь экран + глитч-лицо Князя */
 .menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
-.menu-code-col { position: absolute; top: 0; height: 100%; width: 7.2%; overflow: hidden; opacity: 0.42; }
-.menu-code-stream { position: absolute; top: 0; left: 0; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 10px; line-height: 1.55; color: #35b877; animation-name: menuRain; animation-timing-function: linear; animation-iteration-count: infinite; transform: translateY(-50%); }
-@keyframes menuRain { from { transform: translateY(-50%); } to { transform: translateY(0); } }
-.menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 15px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); transition: opacity 0.16s ease-in; }
-.menu-face.is-flash { opacity: 0.9; }
+.menu-code { position: absolute; inset: 0; margin: 0; padding: 16px 20px; overflow: hidden; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 13px; line-height: 1.65; color: #42d98b; text-shadow: 0 0 6px rgba(66,217,139,0.28); transition: opacity 1.2s ease; }
+.menu-code.is-fading { opacity: 0; }
+.menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 16px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); }
+.menu-face.is-glitch { animation: menuGlitch 0.74s steps(1) both; }
+@keyframes menuGlitch {
+  0% { opacity: 0; transform: translate(0, 0); clip-path: inset(0 0 100% 0); }
+  8% { opacity: 1; transform: translate(-6px, 2px); clip-path: inset(12% 0 55% 0); }
+  18% { transform: translate(5px, -3px); clip-path: inset(40% 0 20% 0); }
+  30% { transform: translate(-3px, 1px) skewX(-4deg); clip-path: inset(0 0 70% 0); }
+  45% { transform: translate(7px, 0); clip-path: inset(25% 0 35% 0); }
+  60% { transform: translate(-5px, -2px) skewX(3deg); clip-path: inset(60% 0 8% 0); }
+  78% { opacity: 1; transform: translate(2px, 1px); clip-path: inset(5% 0 5% 0); }
+  100% { opacity: 0; transform: translate(0, 0); clip-path: inset(0 0 100% 0); }
+}
 .menu-btn.menu-mute.is-muted { opacity: 0.55; }
 
-/* v1.1.10: банк в терминале — счета и мини-игра пароля */
 .bank-panel { flex: 0 0 300px; display: none; overflow-y: auto; border-left: 1px solid var(--border); padding: 10px; }
 .bank-panel.is-open { display: block; }
 .bank-head { color: var(--green); letter-spacing: 0.1em; margin-bottom: 8px; }

@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10: штамп сборки', LOS.BUILD === 'v1.1.10');
+    check('v1.1.10.1: штамп сборки', LOS.BUILD === 'v1.1.10.1');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2826,7 +2826,48 @@ function finish() {
     const menuBoxRule10 = css10.slice(css10.indexOf('.menu-box'), css10.indexOf('.menu-box') + 220);
     check('v1.1.10: окно меню по центру, в CSS есть DDOS-фон/лицо/анимация дождя',
       menuBoxRule10.indexOf('margin: auto') >= 0 && css10.indexOf('.menu-bg') >= 0 &&
-      css10.indexOf('.menu-face') >= 0 && css10.indexOf('@keyframes menuRain') >= 0);
+      css10.indexOf('.menu-face') >= 0 && css10.indexOf('@keyframes menuGlitch') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.1: музыка без 15 секунд, тема меню для любого трека, меню-фон/лицо ============================
+  console.log('\n== v1.1.10.1 ==');
+  (() => {
+    // бесконечное превью: играет, пока не остановят; stopPreview возвращает прежний трек
+    const savedEnsure10 = LOS.audio.ensure;
+    LOS.audio.ensure = () => (LOS.audio.ctx || {});
+    LOS.audio.playTrack('awakening');
+    LOS.audio.preview('paranoia');
+    const prevPlaying10 = LOS.audio.track === 'paranoia' && !!LOS.audio._previewTimer &&
+      LOS.audio._previewFrom === 'awakening' && DATA.ui.music.preview.indexOf('∞') >= 0;
+    LOS.audio.stopPreview();
+    const prevStopped10 = !LOS.audio._previewTimer && LOS.audio.track !== 'paranoia'; // refresh() мог вернуть музыку ситуации
+    LOS.audio.ensure = savedEnsure10;
+    check('v1.1.10.1: превью бесконечное (без таймера 15с), stopPreview возвращает ситуацию',
+      prevPlaying10 && prevStopped10);
+
+    // любую композицию — темой меню
+    let themeBtnsOk10 = false;
+    try {
+      const menuBtns10 = LOS.ui.screens.menu.querySelectorAll('.menu-btn');
+      const musicBtn10 = menuBtns10.find((b) => b.getAttribute && b.getAttribute('data-menu') === 'music');
+      if (musicBtn10) musicBtn10.dispatchEvent({ type: 'click' });
+      const bodyHtml10 = LOS.ui.musicPanel.querySelector('#music-body').innerHTML;
+      const themeCount10 = (bodyHtml10.match(/data-theme=/g) || []).length;
+      themeBtnsOk10 = themeCount10 >= DATA.audio.trackList.length - 1; // у текущего меню-трека плашка «тема меню»
+      LOS.ui.musicPanel.classList.remove('is-open');
+    } catch (e) { themeBtnsOk10 = false; }
+    check('v1.1.10.1: любую композицию можно сделать музыкой меню', themeBtnsOk10);
+
+    // фон меню: печать строк на весь экран; лицо — глитч со сменой эмоций (CSS/структура)
+    const css1101 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const codeRule1101 = css1101.slice(css1101.indexOf('.menu-code {'), css1101.indexOf('.menu-code {') + 340);
+    const uiSrc1101 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    check('v1.1.10.1: DDOS-фон печатается на весь экран (pre, 13px, inset 0), лицо глитчит и меняет эмоции',
+      !!LOS.ui.menuCodeEl && codeRule1101.indexOf('font-size: 13px') >= 0 && codeRule1101.indexOf('inset: 0') >= 0 &&
+      css1101.indexOf('@keyframes menuGlitch') >= 0 && css1101.indexOf('.menu-face.is-glitch') >= 0 &&
+      uiSrc1101.indexOf('MENU_FACE_MOODS') >= 0 && uiSrc1101.indexOf('paranoia') >= 0 &&
+      uiSrc1101.indexOf('menuCodeLine') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
