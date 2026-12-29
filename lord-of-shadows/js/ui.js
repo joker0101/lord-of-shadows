@@ -1941,6 +1941,7 @@
   LOS.bus.on('card:stolen', function () { princeFlash('curious', 2000); LOS.ui.princeSay(pickPhrase('card')); });
   LOS.bus.on('bank:owned', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('bankowned')); });
   LOS.bus.on('bank:locked', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('banklocked')); });
+  LOS.bus.on('ransom:hang', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('ransom')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {
@@ -2115,6 +2116,43 @@
           M.scanStartBtn.replace('{n}', String(scanCfg.cost)) + '</button></div>';
       }
     }
+    // --- Шантаж: шифрование ценных файлов + баннер выкупа (v1.1.11) ---
+    var ransomBlock = '';
+    if (node.owned && !node.lost && LOS.ransomModuleInstalled && LOS.ransomModuleInstalled()) {
+      var escR = LOS.util.escapeHtml;
+      var rstat = (LOS.state.ransom && LOS.state.ransom[nodeId]) || null;
+      var rfiles = LOS.valuableFilesFor ? LOS.valuableFilesFor(nodeId).length : 0;
+      var rcdLeft = 0;
+      if (LOS.state.ransomCooldown && typeof LOS.state.ransomCooldown[nodeId] === 'number') {
+        rcdLeft = Math.max(0, (DATA.ransom.cooldownWeeks || 8) - (LOS.state.weekIndex - LOS.state.ransomCooldown[nodeId]));
+      }
+      var ownedAccs = Object.keys(LOS.state.ownedAccounts || {}).filter(function (a) {
+        return LOS.state.ownedAccounts[a] && !(LOS.state.closedAccounts || {})[a];
+      });
+      var curOpts = Object.keys(DATA.currencies || {}).map(function (c) {
+        return '<option value="' + c + '"' + (rstat && rstat.currency === c ? ' selected' : '') + '>' + c + ' — ' + escR(DATA.currencies[c].name) + ' (×' + DATA.currencies[c].rate + ')</option>';
+      }).join('');
+      var accOpts = ownedAccs.map(function (a) {
+        return '<option value="' + escR(a) + '"' + (rstat && rstat.account === a ? ' selected' : '') + '>' + escR(a) + '</option>';
+      }).join('');
+      var hangForm = '<div class="machine-ransom-form">' +
+        '<label>Сумма выкупа <input type="number" id="ransom-amount" min="1" step="1" value="' + (rstat && rstat.amount ? rstat.amount : 5000) + '"></label>' +
+        '<label>Валюта <select id="ransom-currency">' + curOpts + '</select></label>' +
+        '<label>Счёт получения <select id="ransom-account">' + accOpts + '</select></label>' +
+        '<button type="button" class="btn" id="ransom-hang"' + (ownedAccs.length ? '' : ' disabled') + '>' + (rstat && rstat.amount ? 'Перевесить баннер' : 'Повесить баннер') + '</button>' +
+        (ownedAccs.length ? '' : '<div class="machine-drain-hint">Сначала возьми счёт в банке</div>') +
+        (rstat && rstat.amount ? '<div class="machine-ransom-banner">' + escR(LOS.ransomBannerText(nodeId)) + '</div>' : '') +
+        '</div>';
+      if (rstat) {
+        ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>данные зашифрованы (' + rfiles + ' файл.)</b></div>' + hangForm + '</div>';
+      } else {
+        ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>ценных файлов: ' + rfiles + '</b></div>' +
+          '<button type="button" class="btn" id="ransom-encrypt"' + (!rfiles || rcdLeft > 0 ? ' disabled' : '') + '>Зашифровать ценные данные</button>' +
+          (!rfiles ? '<div class="machine-drain-hint">На этом ПК нет ценных файлов — шифровать нечего</div>' :
+            (rcdLeft > 0 ? '<div class="machine-drain-hint">Повторное шифрование через ' + rcdLeft + ' нед.</div>' : '')) +
+          hangForm + '</div>';
+      }
+    }
     var bodyHtml = [
       '<div class="machine-grid">',
       '  <div class="machine-svg-wrap">', svgSchema(), '</div>',
@@ -2135,6 +2173,7 @@
       '</div>',
       cpuBlock,
       scanBlock,
+      ransomBlock,
       '<div class="machine-actions">',
       '  <button type="button" class="btn" id="machine-terminal"' + (node.offline ? ' disabled' : '') + '>Открыть терминал</button>',
       '  <button type="button" class="btn" id="machine-mark"' + (!hasMiner && LOS.state.cpu < LOS.minerInstallCost(nodeId) ? ' disabled' : '') + '>' +
@@ -2184,6 +2223,17 @@
     var scanBtn = body.querySelector('#machine-scan-start');
     if (scanBtn) scanBtn.addEventListener('click', function () {
       if (LOS.startActivityScan(nodeId)) renderMachineBody(nodeId);
+    });
+    var encBtn = body.querySelector('#ransom-encrypt');
+    if (encBtn) encBtn.addEventListener('click', function () {
+      if (LOS.ransomEncrypt(nodeId)) renderMachineBody(nodeId);
+    });
+    var hangBtn = body.querySelector('#ransom-hang');
+    if (hangBtn) hangBtn.addEventListener('click', function () {
+      var amtEl = body.querySelector('#ransom-amount');
+      var curEl = body.querySelector('#ransom-currency');
+      var accEl = body.querySelector('#ransom-account');
+      if (LOS.ransomHang(nodeId, amtEl ? amtEl.value : 0, curEl ? curEl.value : 'RUB', accEl ? accEl.value : null)) renderMachineBody(nodeId);
     });
     var scanSliders = body.querySelectorAll('.machine-scan-slider');
     var scanVals = body.querySelectorAll('.machine-scan-period-val');
@@ -2709,6 +2759,8 @@
     if (LOS.ui.camera && typeof LOS.ui.fitCamera === 'function') {
       LOS.ui.fitCamera();
     }
+    // v1.1.11 (П-3): взлом любого узла ВСЕГДА открывает его окно
+    if (payload && payload.nodeId) openMachinePanel(payload.nodeId);
   });
   LOS.bus.on('av:open', function (nodeId) { LOS.av.openModal(nodeId); });
   // hiding-миниигра: открыть модалку, мир авто-пауза

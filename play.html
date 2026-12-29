@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.19 -->
+<!-- build: v1.1.11 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -394,7 +394,7 @@ body {
   display: none;
   align-items: center;
   justify-content: center;
-  background: rgba(4, 7, 9, 0.78);
+  background: rgba(4, 7, 9, 0.38); /* v1.1.11 (П-1): лёгкое затемнение — лицо видно */
 }
 
 .modal.is-open {
@@ -892,7 +892,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(2, 4, 6, 0.72);
+  background: rgba(2, 4, 6, 0.45); /* v1.1.11 (П-1) */
   transition: opacity 0.3s ease;
 }
 .overlay-backend-msg.is-off {
@@ -1625,6 +1625,15 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 /* v1.1.10.2: окно паузы */
 /* v1.1.10.5: пауза — то же окно, что на стартовом экране (.menu-box/.menu-title/.menu-btn) */
 
+/* --- v1.1.11: шантаж (панель машины), баннер в терминале, PIN карт --- */
+.machine-ransom { margin-top: 10px; padding: 10px; border: 1px solid var(--border); background: rgba(0,0,0,0.25); }
+.machine-ransom-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 8px; }
+.machine-ransom-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.machine-ransom-form input, .machine-ransom-form select { background: #05080a; color: var(--text); border: 1px solid var(--border); padding: 6px 8px; font-family: inherit; }
+.machine-ransom-banner { flex-basis: 100%; border: 1px solid #ffb020; color: #ffd166; background: rgba(255,176,32,0.08); padding: 8px 10px; font-size: 13px; }
+.term-banner { border: 2px solid #ffb020; color: #ffd166; background: rgba(60,40,0,0.35); padding: 10px 12px; margin: 6px 0 10px; font-weight: bold; font-size: 13px; line-height: 1.45; }
+.bank-pin input { letter-spacing: 2px; }
+
 </style>
 </head>
 <body>
@@ -1775,6 +1784,9 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       freezeDetection: 12,
       riskOld: 0.02,
       riskActive: 0.08,
+      pinMaxAttempts: 3,
+      pinLockWeeks: 2,
+      pinFailDetection: 3,
       accounts: [
         { id: '40817-001', owner: 'Виктор Павлович', node: 'PC-01', balance: 45000, activity: 'old' },
         { id: '42301-014', owner: 'Семья Кости (9 «Б»)', node: 'PC-02', balance: 8000, activity: 'old' },
@@ -1790,12 +1802,25 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         { id: '40702-041', owner: 'Салон связи «Меридиан»', node: 'BC-1', balance: 980000, activity: 'active' }
       ],
       cards: [
-        { node: 'PC-01', number: '4276 3812 0045 1120', owner: 'Виктор Павлович', pin: '1974', account: '40817-001' },
-        { node: 'PC-03', number: '4276 3812 0091 7734', owner: 'ТОО «Вектор»', pin: null, account: '40702-003' },
-        { node: 'PC-04', number: '4276 3812 0027 9051', owner: 'Зинаида Марковна', pin: '1951', account: '40817-044' },
-        { node: 'PC-07', number: '4276 3812 0007 4419', owner: 'Эдуард', pin: null, account: '40702-009' },
-        { node: 'PC-08', number: '4276 3812 0063 2280', owner: 'Семён Ильич', pin: '1963', account: '40817-062' }
+        { node: 'PC-01', number: '4276 3812 0045 1120', owner: 'Виктор Павлович', pin: '1974', birthYear: 1974, account: '40817-001' },
+        { node: 'PC-03', number: '4276 3812 0091 7734', owner: 'ТОО «Вектор»', pin: null, birthYear: 1991, account: '40702-003' },
+        { node: 'PC-04', number: '4276 3812 0027 9051', owner: 'Зинаида Марковна', pin: '1951', birthYear: 1951, account: '40817-044' },
+        { node: 'PC-07', number: '4276 3812 0007 4419', owner: 'Эдуард', pin: null, birthYear: 1985, account: '40702-009' },
+        { node: 'PC-08', number: '4276 3812 0063 2280', owner: 'Семён Ильич', pin: '1963', birthYear: 1963, account: '40817-062' }
       ]
+    },
+
+    // --- валюты и выкуп (v1.1.11): money всегда в рублях, курс — в рубли ---
+    currencies: {
+      RUB: { name: 'рубли', rate: 1 },
+      USD: { name: 'доллары', rate: 60 },
+      EUR: { name: 'евро', rate: 66 }
+    },
+    ransom: {
+      cooldownWeeks: 8,       // повторное шифрование того же узла
+      hangCooldownWeeks: 2,   // перевешивание баннера (снижение суммы)
+      payDetection: 2,        // след после оплаты
+      payChance: { default: 0.25, 'PC-01': 0.35, 'PC-02': 0.1, 'PC-04': 0.5, 'PC-07': 0.6, 'PC-08': 0.45, 'OFF-1': 0.55, 'BC-1': 0.5 }
     },
 
     // ---------------------------------------------------- сценарий вступления
@@ -2130,6 +2155,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
           desc: 'Открывает картинки в терминале. Для установки нужно не менее 3 DATA. Предыдущий модуль не нужен.', req: null, dataReq: 3 },
         { id: 'mod_read_02', branch: 'manip', name: 'mod_read_02', icon: 'code', cost: 600,
           desc: 'За каждый украденный файл шанс финального броска в дуэли растёт на 5%, максимум +15%. Сначала нужен «Декодер изображений» и не менее 3 DATA.', req: 'mod_decode_01', dataReq: 3 },
+        { id: 'mod_ransom_02', branch: 'manip', name: 'mod_ransom_02', icon: 'code', cost: 950,
+          desc: 'Шифрует ценные файлы захваченного ПК и вешает баннер выкупа: владелец платит на ваш счёт. Сначала нужен «Декодер изображений».', req: 'mod_decode_01' },
         { id: 'mod_cheap_03', branch: 'manip', name: 'mod_cheap_03', icon: 'code', cost: 1500,
           desc: 'Стоимость выбранных векторов в дуэли с антивирусом снижается на 10%. Сначала нужен «Анализ файлов».', req: 'mod_read_02' },
         { id: 'mod_window_04', branch: 'manip', name: 'mod_window_04', icon: 'code', cost: 4000,
@@ -2398,6 +2425,17 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       bankLocked: 'Банк заблокировал счёт {acc} на {weeks} нед. после неудачного подбора.',
       bankTransfer: 'Переведено {sum} со счёта {acc}.',
       bankFrozen: 'Владелец вспомнил счёт {acc} ({owner})! Банк заморозил и закрыл его.',
+      ransomEncrypted: 'Ценные данные на {node} зашифрованы. Теперь — баннер и выкуп.',
+      ransomNoFiles: 'На {node} нет ценных файлов — шифровать нечего.',
+      ransomNoModule: 'Сначала установите модуль «Шантаж» в эволюции.',
+      ransomCooldown: 'Повторное шифрование узла {node} доступно через {n} нед.',
+      ransomHang: 'Баннер выкупа повешен на {node}: {sum} {cur} на счёт {acc}.',
+      ransomNoAccount: 'Сначала возьми счёт в банке.',
+      ransomPaid: 'Владелец {node} заплатил выкуп {sum} {cur} ({rub} ₽). Файлы расшифрованы.',
+      pinOk: 'PIN карты {num} верный: счёт {acc} под контролем.',
+      pinBad: 'PIN карты {num} неверный. Осталось попыток: {n}.',
+      pinLocked: 'Карта {num} заблокирована на {weeks} нед. после 3 неверных PIN.',
+      cardEncryptedFile: 'Файл зашифрован баннером выкупа: сначала владелец заплатит.',
       nodeAppears: 'В сети новый узел: {node} ({year}).',
       minerTwo: 'Майнинг {node}: +{n} CPU, обслуживание −{c}',
       scanStart: 'Сканер активности запущен на {node}: результат через неделю.',
@@ -2580,7 +2618,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
             evo: ['О. Ты стал… лучше.', 'Продолжай. Мне нравится.', 'Ещё один кусочек меня — и я соберусь целиком.', 'Такого в моих логах не было. Любопытно.', 'Ты учишься у меня быстрее, чем я думал.', 'Хорошо. Очень хорошо.'],
             card: ['Карта. Чужая. Хорошая карта.', 'Номер записан. Владелец — тоже.', 'Интересно, сколько на ней…'],
             bankowned: ['Счёт мой. Теперь — и деньги будут моими.', 'Хорошо. Очень хорошо.', 'Ты учишься быстрее, чем я думал.'],
-            banklocked: ['Замок. Слишком шумно постучал.', 'Подождём. Банк сам разблокирует.']
+            banklocked: ['Замок. Слишком шумно постучал.', 'Подождём. Банк сам разблокирует.'],
+            ransom: ['Держи. Пусть платит.', 'Деньги любят тишину выкупа.', 'Ценное — теперь только за деньги.']
           }
         }
       },
@@ -2635,11 +2674,12 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     bankData.cards.forEach(function (c) {
       var persona = global.LOS_DATA.terminal.personas[c.node];
       if (!persona) return;
+      if (c.birthYear) persona.bio += ' PIN карты: год ' + c.birthYear + ' (рождения / основания).'; // v1.1.11: подсказка цифрового PIN
       var digits = String(c.number).replace(/\D/g, '');
       persona.files.push({
         name: 'данные_карты_' + digits.slice(-4) + '.txt', type: 'text', valuable: false,
-        card: { number: c.number, owner: c.owner, pin: c.pin || null, account: c.account || null },
-        content: ['Банк «Северный Кредит» — данные карты', 'Карта: ' + digits.slice(0, 4) + ' **** **** ' + digits.slice(-4), 'Владелец: ' + c.owner, c.pin ? 'PIN записан на обороте конверта.' : 'PIN владельцем не записан.']
+        card: { number: c.number, owner: c.owner, pin: c.pin || null, birthYear: c.birthYear || null, account: c.account || null },
+        content: ['Банк «Северный Кредит» — данные карты', 'Карта: ' + digits.slice(0, 4) + ' **** **** ' + digits.slice(-4), 'Владелец: ' + c.owner, c.pin ? 'PIN из четырёх цифр: год рождения (основания) владельца — на его ПК.' : 'PIN из четырёх цифр: год рождения (основания) владельца — на его ПК.']
       });
     });
     var bankPersona = global.LOS_DATA.terminal.personas[bankData.nodeId];
@@ -4357,7 +4397,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.19';
+  LOS.BUILD = 'v1.1.11';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4436,13 +4476,17 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.19: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.19: переведённые себе деньги
-    balances: {},            // v1.1.10.19: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.19: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.19: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.19: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.19: accId -> число неверных попыток
+    intelCards: [],          // v1.1.11: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.11: переведённые себе деньги
+    balances: {},            // v1.1.11: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.11: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.11: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.11: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.11: accId -> число неверных попыток
+    ransom: {},               // v1.1.11: nodeId -> {amount, currency, account, files, hangWeekIndex}
+    ransomCooldown: {},       // v1.1.11: nodeId -> weekIndex последнего шифрования
+    pinAttempts: {},          // v1.1.11: номер карты -> число неверных PIN
+    pinLocks: {},             // v1.1.11: номер карты -> недель блокировки PIN-ввода
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -4573,6 +4617,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.state.closedAccounts = {};
     LOS.state.accountLocks = {};
     LOS.state.bankAttempts = {};
+    LOS.state.ransom = {};
+    LOS.state.ransomCooldown = {};
+    LOS.state.pinAttempts = {};
+    LOS.state.pinLocks = {};
     LOS.state.nextCaptureInstant = false;
     LOS.state.markedId = null;
     LOS.state.miners = {};
@@ -5218,6 +5266,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.addLog('Машина недоступна: файл сейчас не украсть.');
       return false;
     }
+    if (LOS.ransomLocked && LOS.ransomLocked(path)) {
+      LOS.addLog(DATA.logMessages.cardEncryptedFile);
+      return false;
+    }
     if (LOS.state.stealUsed[path]) return false;
     var cfg = DATA.balance.steal;
     var gain = LOS.util.randInt(cfg.dataMin, cfg.dataMax);
@@ -5226,18 +5278,18 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.19: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.11: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
       if (!LOS.state.intelCards) LOS.state.intelCards = [];
       var cardKnown = LOS.state.intelCards.some(function (c) { return c.number === card.number; });
       if (!cardKnown) {
-        LOS.state.intelCards.push({ number: card.number, owner: card.owner, pin: card.pin || null, account: card.account || null, node: stolenEntry.owner || null, path: path });
+        LOS.state.intelCards.push({ number: card.number, owner: card.owner, pin: card.pin || (card.birthYear ? String(card.birthYear) : null), pinHint: card.birthYear ? ('год ' + card.birthYear) : null, account: card.account || null, node: stolenEntry.owner || null, path: path });
         LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.cardStolen
           .replace('{owner}', card.owner)
           .replace('{num}', card.number)
-          .replace('{pin}', card.pin ? card.pin : 'не записан')));
+          .replace('{pin}', (card.pin || (card.birthYear ? String(card.birthYear) : null)) || 'не записан')));
         LOS.bus.emit('card:stolen', { path: path, number: card.number });
       }
     }
@@ -5248,7 +5300,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.19) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.11) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5418,6 +5470,151 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       }
     });
   };
+
+  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.11) ---
+  LOS.ransomModuleInstalled = function () { return !!LOS.state.modules['mod_ransom_02']; };
+  LOS.valuableFilesFor = function (nodeId) {
+    return Object.keys(DATA.terminal.files).filter(function (pth) {
+      var f = DATA.terminal.files[pth];
+      return f.owner === nodeId && f.valuable;
+    }).sort();
+  };
+  LOS.ransomLocked = function (path) {
+    var f = DATA.terminal.files[path];
+    if (!f || !f.valuable || !f.owner) return false;
+    var r = LOS.state.ransom && LOS.state.ransom[f.owner];
+    return !!(r && r.files && r.files.indexOf(path) >= 0);
+  };
+  LOS.ransomEncrypt = function (nodeId) {
+    var node = nodeById(nodeId);
+    if (!node || !node.owned || node.lost) return false;
+    if (!LOS.state.ransom) LOS.state.ransom = {};
+    if (!LOS.state.ransomCooldown) LOS.state.ransomCooldown = {};
+    if (!LOS.ransomModuleInstalled()) { LOS.addLog(DATA.logMessages.ransomNoModule); return false; }
+    var files = LOS.valuableFilesFor(nodeId);
+    if (!files.length) { LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.ransomNoFiles.replace('{node}', nodeId))); return false; }
+    var last = LOS.state.ransomCooldown[nodeId];
+    var left = (typeof last === 'number') ? (DATA.ransom.cooldownWeeks || 8) - (LOS.state.weekIndex - last) : 0;
+    if (left > 0 && !LOS.state.ransom[nodeId]) {
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.ransomCooldown.replace('{node}', nodeId).replace('{n}', String(left))));
+      return false;
+    }
+    LOS.state.ransomCooldown[nodeId] = LOS.state.weekIndex;
+    if (!LOS.state.ransom[nodeId]) {
+      LOS.state.ransom[nodeId] = { amount: 0, currency: 'RUB', account: null, files: files.slice(), weekIndex: LOS.state.weekIndex, hangWeekIndex: -99 };
+    } else {
+      LOS.state.ransom[nodeId].files = files.slice();
+    }
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.ransomEncrypted.replace('{node}', nodeId)));
+    LOS.bus.emit('ransom:encrypted', { nodeId: nodeId, files: files.length });
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.ransomHang = function (nodeId, amount, currency, account) {
+    var node = nodeById(nodeId);
+    if (!node || !node.owned) return false;
+    if (!LOS.state.ransom || !LOS.state.ransom[nodeId]) return false;
+    if (!LOS.state.ownedAccounts || !LOS.state.ownedAccounts[account]) { LOS.addLog(DATA.logMessages.ransomNoAccount); return false; }
+    var sum = Math.floor(Number(amount) || 0);
+    var cur = DATA.currencies[currency] ? currency : 'RUB';
+    if (sum <= 0) return false;
+    var r = LOS.state.ransom[nodeId];
+    var lastHang = r.hangWeekIndex;
+    if (typeof lastHang === 'number' && lastHang >= 0 && LOS.state.weekIndex - lastHang < (DATA.ransom.hangCooldownWeeks || 2)) return false;
+    r.amount = sum; r.currency = cur; r.account = account; r.hangWeekIndex = LOS.state.weekIndex;
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.ransomHang
+      .replace('{node}', nodeId).replace('{sum}', String(sum)).replace('{cur}', cur).replace('{acc}', account)));
+    LOS.bus.emit('ransom:hang', { nodeId: nodeId, amount: sum, currency: cur, account: account });
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.ransomBannerText = function (nodeId) {
+    var r = LOS.state.ransom && LOS.state.ransom[nodeId];
+    if (!r || !r.amount) return '';
+    return 'Ваши данные надёжно зашифрованы. Чтобы вернуть их, отправьте ' + r.amount + ' ' + r.currency + ' на счёт ' + r.account + '.';
+  };
+  LOS.tickRansom = function () {
+    if (!LOS.state.ransom) return;
+    Object.keys(LOS.state.ransom).forEach(function (nodeId) {
+      var r = LOS.state.ransom[nodeId];
+      if (!r || !r.amount) return;
+      var node = nodeById(nodeId);
+      if (!node || !node.owned || node.lost) return;
+      var chance = (DATA.ransom.payChance && DATA.ransom.payChance[nodeId]) || DATA.ransom.payChance.default || 0.25;
+      if (Math.random() < chance) {
+        var rate = (DATA.currencies[r.currency] || {}).rate || 1;
+        var rub = Math.floor(r.amount * rate);
+        LOS.state.money = (LOS.state.money || 0) + rub;
+        var text = DATA.logMessages.ransomPaid.replace('{node}', nodeId).replace('{sum}', String(r.amount)).replace('{cur}', r.currency).replace('{rub}', String(rub));
+        LOS.addLog(LOS.util.escapeHtml(text));
+        LOS.setNews(text);
+        delete LOS.state.ransom[nodeId];
+        LOS.state.detection = LOS.util.clamp((LOS.state.detection || 0) + (DATA.ransom.payDetection || 2), 0, DATA.balance.detectionMax);
+        LOS.bus.emit('ransom:paid', { nodeId: nodeId, amount: r.amount, currency: r.currency, rub: rub });
+        LOS.bus.emit('state:change');
+      }
+    });
+  };
+
+  // --- PIN карты: цифровой код из года рождения/основания (v1.1.11) ---
+  LOS.cardByNumber = function (num) {
+    var list = LOS.state.intelCards || [];
+    for (var i = 0; i < list.length; i += 1) if (list[i].number === num) return list[i];
+    return null;
+  };
+  LOS.cardPinTry = function (num, digits) {
+    var card = LOS.cardByNumber(num);
+    var res = { ok: false, locked: false, attemptsLeft: 0, owned: false };
+    if (!card || !card.pin) return res;
+    if (!LOS.state.pinAttempts) LOS.state.pinAttempts = {};
+    if (!LOS.state.pinLocks) LOS.state.pinLocks = {};
+    if (!LOS.state.ownedAccounts) LOS.state.ownedAccounts = {};
+    if (!LOS.state.closedAccounts) LOS.state.closedAccounts = {};
+    if ((LOS.state.pinLocks[num] || 0) > 0) { res.locked = true; return res; }
+    var guess = String(digits || '').replace(/\D/g, '');
+    if (guess && guess === String(card.pin)) {
+      LOS.state.pinAttempts[num] = 0;
+      res.ok = true;
+      if (card.account && !LOS.state.ownedAccounts[card.account] && !LOS.state.closedAccounts[card.account]) {
+        LOS.state.ownedAccounts[card.account] = true;
+        res.owned = true;
+        LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.pinOk.replace('{num}', num).replace('{acc}', card.account)));
+        LOS.bus.emit('bank:owned', { accId: card.account });
+      }
+      LOS.bus.emit('state:change');
+      LOS.save();
+      return res;
+    }
+    var tries = (LOS.state.pinAttempts[num] || 0) + 1;
+    LOS.state.pinAttempts[num] = tries;
+    var max = DATA.bank.pinMaxAttempts || 3;
+    res.attemptsLeft = Math.max(0, max - tries);
+    if (tries >= max) {
+      LOS.state.pinLocks[num] = DATA.bank.pinLockWeeks || 2;
+      LOS.state.pinAttempts[num] = 0;
+      bankDetection(DATA.bank.pinFailDetection || 3);
+      res.locked = true;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.pinLocked.replace('{num}', num).replace('{weeks}', String(DATA.bank.pinLockWeeks || 2))));
+      LOS.bus.emit('pin:locked', { number: num });
+    } else {
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.pinBad.replace('{num}', num).replace('{n}', String(res.attemptsLeft))));
+    }
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return res;
+  };
+  LOS.tickPinLocks = function () {
+    if (!LOS.state.pinLocks) return;
+    Object.keys(LOS.state.pinLocks).forEach(function (num) {
+      if (LOS.state.pinLocks[num] > 0) {
+        LOS.state.pinLocks[num] -= 1;
+        if (LOS.state.pinLocks[num] <= 0) delete LOS.state.pinLocks[num];
+      }
+    });
+  };
+
 
     // применение подсказки файла (по hint-типу)
     LOS.applyFileHint = function (entry, nodeId) {
@@ -5667,7 +5864,9 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.19: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.11: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickRansom(); // v1.1.11: владелец может заплатить выкуп
+    LOS.tickPinLocks(); // v1.1.11: блокировки PIN-ввода тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5834,6 +6033,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         closedAccounts: LOS.state.closedAccounts || {},
         accountLocks: LOS.state.accountLocks || {},
         bankAttempts: LOS.state.bankAttempts || {},
+        ransom: LOS.state.ransom || {},
+        ransomCooldown: LOS.state.ransomCooldown || {},
+        pinAttempts: LOS.state.pinAttempts || {},
+        pinLocks: LOS.state.pinLocks || {},
         nextCaptureInstant: !!LOS.state.nextCaptureInstant,
         menuTheme: LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening',
         autoMode: LOS.settings.autoMode !== false,
@@ -5900,12 +6103,16 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.19: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.19: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.11: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.11: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
       LOS.state.bankAttempts = data.bankAttempts || {};
+      LOS.state.ransom = data.ransom || {}; // v1.1.11
+      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.11
+      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.11
+      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.11
       LOS.state.balances = data.balances || {};
       (DATA.bank.accounts || []).forEach(function (a) { if (LOS.state.balances[a.id] === undefined) LOS.state.balances[a.id] = a.balance; });
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
@@ -6704,6 +6911,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         if (!t || !t.getAttribute) return;
         var pickId = t.getAttribute('data-bank-pick');
         if (pickId) { openBankGame(pickId); return; }
+        var pinId = t.getAttribute('data-pin-go');
+        if (pinId) {
+          var pinInp = LOS.terminal.bankEl.querySelector('[data-pin-in="' + pinId + '"]');
+          var pinRes = LOS.cardPinTry(pinId, pinInp ? pinInp.value : '');
+          if (pinRes.ok && LOS.audio) LOS.audio.sfx('success', 0.5);
+          renderBankSection();
+          return;
+        }
         var sendId = t.getAttribute('data-bank-send');
         if (sendId) {
           var input = LOS.terminal.bankEl.querySelector('[data-bank-sum="' + sendId + '"]');
@@ -6764,6 +6979,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     }
     var paths = LOS.terminal.filesFor(nodeId);
     var html = '';
+    var rBanner = LOS.ransomBannerText ? LOS.ransomBannerText(nodeId) : '';
+    if (rBanner) html += '<div class="term-banner">' + esc(rBanner) + '</div>'; // v1.1.11: баннер выкупа у владельца
     if (persona) {
       html += '<div class="term-head">' + esc(persona.owner) + '</div>';
       html += '<div class="term-owner">' + esc(persona.bio) + '<br>★ — ценный файл</div>';
@@ -6781,6 +6998,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   }
 
   function renderEntry(entry, path) {
+    if (LOS.ransomLocked && LOS.ransomLocked(path)) {
+      LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
+        LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nФАЙЛ ЗАШИФРОВАН\nВладелец должен заплатить выкуп (баннер выше).') + '</pre>';
+      return;
+    }
     // декодер: старые картинки рисуются, личные фото раскрываются только текстом
     if (entry.type === 'image' && LOS.canDecode() && !entry.pixel) {
       LOS.terminal.paneEl.innerHTML = '<pre class="term-content">' +
@@ -6854,6 +7076,20 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (LOS.terminal.openNodeId !== DATA.bank.nodeId) { bankEl.classList.remove('is-open'); bankEl.innerHTML = ''; return; }
     var esc = LOS.util.escapeHtml;
     var html = '<div class="bank-head">СЧЕТА БАНКА</div>';
+    // v1.1.11 (П-2): карты из разведки — PIN вводится ЦИФРАМИ (подсказка: год рождения/основания)
+    (LOS.state.intelCards || []).forEach(function (card) {
+      var digits = String(card.number || '').replace(/\D/g, '');
+      var ownedAcc = !!(card.account && LOS.state.ownedAccounts && LOS.state.ownedAccounts[card.account] && !(LOS.state.closedAccounts || {})[card.account]);
+      var plock = (LOS.state.pinLocks && LOS.state.pinLocks[card.number]) || 0;
+      html += '<div class="bank-acc bank-pin"><div class="bank-acc-top"><b>КАРТА</b> **** **** **** ' + esc(digits.slice(-4)) + ' · ' + esc(card.owner) + '<br>' +
+        'счёт: <b>' + esc(card.account || '—') + '</b> · PIN: <b>' + esc(card.pinHint || 'год рождения владельца') + '</b> · ' +
+        (ownedAcc ? 'СЧЁТ СВОЙ' : (plock > 0 ? 'БЛОК · ' + plock + ' нед.' : 'чужой')) + '</div>';
+      if (!ownedAcc && plock <= 0) {
+        html += '<div class="bank-acc-act"><input type="text" inputmode="numeric" maxlength="4" class="bank-sum" data-pin-in="' + esc(card.number) + '" placeholder="PIN · 4 цифры">' +
+          '<button type="button" class="btn" data-pin-go="' + esc(card.number) + '">Ввести PIN</button></div>';
+      }
+      html += '</div>';
+    });
     (DATA.bank.accounts || []).forEach(function (acc) {
       var owned = !!(LOS.state.ownedAccounts && LOS.state.ownedAccounts[acc.id] && !(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]));
       var closed = !!(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]);
@@ -11594,6 +11830,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.bus.on('card:stolen', function () { princeFlash('curious', 2000); LOS.ui.princeSay(pickPhrase('card')); });
   LOS.bus.on('bank:owned', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('bankowned')); });
   LOS.bus.on('bank:locked', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('banklocked')); });
+  LOS.bus.on('ransom:hang', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('ransom')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {
@@ -11768,6 +12005,43 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
           M.scanStartBtn.replace('{n}', String(scanCfg.cost)) + '</button></div>';
       }
     }
+    // --- Шантаж: шифрование ценных файлов + баннер выкупа (v1.1.11) ---
+    var ransomBlock = '';
+    if (node.owned && !node.lost && LOS.ransomModuleInstalled && LOS.ransomModuleInstalled()) {
+      var escR = LOS.util.escapeHtml;
+      var rstat = (LOS.state.ransom && LOS.state.ransom[nodeId]) || null;
+      var rfiles = LOS.valuableFilesFor ? LOS.valuableFilesFor(nodeId).length : 0;
+      var rcdLeft = 0;
+      if (LOS.state.ransomCooldown && typeof LOS.state.ransomCooldown[nodeId] === 'number') {
+        rcdLeft = Math.max(0, (DATA.ransom.cooldownWeeks || 8) - (LOS.state.weekIndex - LOS.state.ransomCooldown[nodeId]));
+      }
+      var ownedAccs = Object.keys(LOS.state.ownedAccounts || {}).filter(function (a) {
+        return LOS.state.ownedAccounts[a] && !(LOS.state.closedAccounts || {})[a];
+      });
+      var curOpts = Object.keys(DATA.currencies || {}).map(function (c) {
+        return '<option value="' + c + '"' + (rstat && rstat.currency === c ? ' selected' : '') + '>' + c + ' — ' + escR(DATA.currencies[c].name) + ' (×' + DATA.currencies[c].rate + ')</option>';
+      }).join('');
+      var accOpts = ownedAccs.map(function (a) {
+        return '<option value="' + escR(a) + '"' + (rstat && rstat.account === a ? ' selected' : '') + '>' + escR(a) + '</option>';
+      }).join('');
+      var hangForm = '<div class="machine-ransom-form">' +
+        '<label>Сумма выкупа <input type="number" id="ransom-amount" min="1" step="1" value="' + (rstat && rstat.amount ? rstat.amount : 5000) + '"></label>' +
+        '<label>Валюта <select id="ransom-currency">' + curOpts + '</select></label>' +
+        '<label>Счёт получения <select id="ransom-account">' + accOpts + '</select></label>' +
+        '<button type="button" class="btn" id="ransom-hang"' + (ownedAccs.length ? '' : ' disabled') + '>' + (rstat && rstat.amount ? 'Перевесить баннер' : 'Повесить баннер') + '</button>' +
+        (ownedAccs.length ? '' : '<div class="machine-drain-hint">Сначала возьми счёт в банке</div>') +
+        (rstat && rstat.amount ? '<div class="machine-ransom-banner">' + escR(LOS.ransomBannerText(nodeId)) + '</div>' : '') +
+        '</div>';
+      if (rstat) {
+        ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>данные зашифрованы (' + rfiles + ' файл.)</b></div>' + hangForm + '</div>';
+      } else {
+        ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>ценных файлов: ' + rfiles + '</b></div>' +
+          '<button type="button" class="btn" id="ransom-encrypt"' + (!rfiles || rcdLeft > 0 ? ' disabled' : '') + '>Зашифровать ценные данные</button>' +
+          (!rfiles ? '<div class="machine-drain-hint">На этом ПК нет ценных файлов — шифровать нечего</div>' :
+            (rcdLeft > 0 ? '<div class="machine-drain-hint">Повторное шифрование через ' + rcdLeft + ' нед.</div>' : '')) +
+          hangForm + '</div>';
+      }
+    }
     var bodyHtml = [
       '<div class="machine-grid">',
       '  <div class="machine-svg-wrap">', svgSchema(), '</div>',
@@ -11788,6 +12062,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       '</div>',
       cpuBlock,
       scanBlock,
+      ransomBlock,
       '<div class="machine-actions">',
       '  <button type="button" class="btn" id="machine-terminal"' + (node.offline ? ' disabled' : '') + '>Открыть терминал</button>',
       '  <button type="button" class="btn" id="machine-mark"' + (!hasMiner && LOS.state.cpu < LOS.minerInstallCost(nodeId) ? ' disabled' : '') + '>' +
@@ -11837,6 +12112,17 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var scanBtn = body.querySelector('#machine-scan-start');
     if (scanBtn) scanBtn.addEventListener('click', function () {
       if (LOS.startActivityScan(nodeId)) renderMachineBody(nodeId);
+    });
+    var encBtn = body.querySelector('#ransom-encrypt');
+    if (encBtn) encBtn.addEventListener('click', function () {
+      if (LOS.ransomEncrypt(nodeId)) renderMachineBody(nodeId);
+    });
+    var hangBtn = body.querySelector('#ransom-hang');
+    if (hangBtn) hangBtn.addEventListener('click', function () {
+      var amtEl = body.querySelector('#ransom-amount');
+      var curEl = body.querySelector('#ransom-currency');
+      var accEl = body.querySelector('#ransom-account');
+      if (LOS.ransomHang(nodeId, amtEl ? amtEl.value : 0, curEl ? curEl.value : 'RUB', accEl ? accEl.value : null)) renderMachineBody(nodeId);
     });
     var scanSliders = body.querySelectorAll('.machine-scan-slider');
     var scanVals = body.querySelectorAll('.machine-scan-period-val');
@@ -12362,6 +12648,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (LOS.ui.camera && typeof LOS.ui.fitCamera === 'function') {
       LOS.ui.fitCamera();
     }
+    // v1.1.11 (П-3): взлом любого узла ВСЕГДА открывает его окно
+    if (payload && payload.nodeId) openMachinePanel(payload.nodeId);
   });
   LOS.bus.on('av:open', function (nodeId) { LOS.av.openModal(nodeId); });
   // hiding-миниигра: открыть модалку, мир авто-пауза

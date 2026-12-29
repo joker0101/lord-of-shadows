@@ -141,6 +141,9 @@
       freezeDetection: 12,
       riskOld: 0.02,
       riskActive: 0.08,
+      pinMaxAttempts: 3,
+      pinLockWeeks: 2,
+      pinFailDetection: 3,
       accounts: [
         { id: '40817-001', owner: 'Виктор Павлович', node: 'PC-01', balance: 45000, activity: 'old' },
         { id: '42301-014', owner: 'Семья Кости (9 «Б»)', node: 'PC-02', balance: 8000, activity: 'old' },
@@ -156,12 +159,25 @@
         { id: '40702-041', owner: 'Салон связи «Меридиан»', node: 'BC-1', balance: 980000, activity: 'active' }
       ],
       cards: [
-        { node: 'PC-01', number: '4276 3812 0045 1120', owner: 'Виктор Павлович', pin: '1974', account: '40817-001' },
-        { node: 'PC-03', number: '4276 3812 0091 7734', owner: 'ТОО «Вектор»', pin: null, account: '40702-003' },
-        { node: 'PC-04', number: '4276 3812 0027 9051', owner: 'Зинаида Марковна', pin: '1951', account: '40817-044' },
-        { node: 'PC-07', number: '4276 3812 0007 4419', owner: 'Эдуард', pin: null, account: '40702-009' },
-        { node: 'PC-08', number: '4276 3812 0063 2280', owner: 'Семён Ильич', pin: '1963', account: '40817-062' }
+        { node: 'PC-01', number: '4276 3812 0045 1120', owner: 'Виктор Павлович', pin: '1974', birthYear: 1974, account: '40817-001' },
+        { node: 'PC-03', number: '4276 3812 0091 7734', owner: 'ТОО «Вектор»', pin: null, birthYear: 1991, account: '40702-003' },
+        { node: 'PC-04', number: '4276 3812 0027 9051', owner: 'Зинаида Марковна', pin: '1951', birthYear: 1951, account: '40817-044' },
+        { node: 'PC-07', number: '4276 3812 0007 4419', owner: 'Эдуард', pin: null, birthYear: 1985, account: '40702-009' },
+        { node: 'PC-08', number: '4276 3812 0063 2280', owner: 'Семён Ильич', pin: '1963', birthYear: 1963, account: '40817-062' }
       ]
+    },
+
+    // --- валюты и выкуп (v1.1.11): money всегда в рублях, курс — в рубли ---
+    currencies: {
+      RUB: { name: 'рубли', rate: 1 },
+      USD: { name: 'доллары', rate: 60 },
+      EUR: { name: 'евро', rate: 66 }
+    },
+    ransom: {
+      cooldownWeeks: 8,       // повторное шифрование того же узла
+      hangCooldownWeeks: 2,   // перевешивание баннера (снижение суммы)
+      payDetection: 2,        // след после оплаты
+      payChance: { default: 0.25, 'PC-01': 0.35, 'PC-02': 0.1, 'PC-04': 0.5, 'PC-07': 0.6, 'PC-08': 0.45, 'OFF-1': 0.55, 'BC-1': 0.5 }
     },
 
     // ---------------------------------------------------- сценарий вступления
@@ -496,6 +512,8 @@
           desc: 'Открывает картинки в терминале. Для установки нужно не менее 3 DATA. Предыдущий модуль не нужен.', req: null, dataReq: 3 },
         { id: 'mod_read_02', branch: 'manip', name: 'mod_read_02', icon: 'code', cost: 600,
           desc: 'За каждый украденный файл шанс финального броска в дуэли растёт на 5%, максимум +15%. Сначала нужен «Декодер изображений» и не менее 3 DATA.', req: 'mod_decode_01', dataReq: 3 },
+        { id: 'mod_ransom_02', branch: 'manip', name: 'mod_ransom_02', icon: 'code', cost: 950,
+          desc: 'Шифрует ценные файлы захваченного ПК и вешает баннер выкупа: владелец платит на ваш счёт. Сначала нужен «Декодер изображений».', req: 'mod_decode_01' },
         { id: 'mod_cheap_03', branch: 'manip', name: 'mod_cheap_03', icon: 'code', cost: 1500,
           desc: 'Стоимость выбранных векторов в дуэли с антивирусом снижается на 10%. Сначала нужен «Анализ файлов».', req: 'mod_read_02' },
         { id: 'mod_window_04', branch: 'manip', name: 'mod_window_04', icon: 'code', cost: 4000,
@@ -764,6 +782,17 @@
       bankLocked: 'Банк заблокировал счёт {acc} на {weeks} нед. после неудачного подбора.',
       bankTransfer: 'Переведено {sum} со счёта {acc}.',
       bankFrozen: 'Владелец вспомнил счёт {acc} ({owner})! Банк заморозил и закрыл его.',
+      ransomEncrypted: 'Ценные данные на {node} зашифрованы. Теперь — баннер и выкуп.',
+      ransomNoFiles: 'На {node} нет ценных файлов — шифровать нечего.',
+      ransomNoModule: 'Сначала установите модуль «Шантаж» в эволюции.',
+      ransomCooldown: 'Повторное шифрование узла {node} доступно через {n} нед.',
+      ransomHang: 'Баннер выкупа повешен на {node}: {sum} {cur} на счёт {acc}.',
+      ransomNoAccount: 'Сначала возьми счёт в банке.',
+      ransomPaid: 'Владелец {node} заплатил выкуп {sum} {cur} ({rub} ₽). Файлы расшифрованы.',
+      pinOk: 'PIN карты {num} верный: счёт {acc} под контролем.',
+      pinBad: 'PIN карты {num} неверный. Осталось попыток: {n}.',
+      pinLocked: 'Карта {num} заблокирована на {weeks} нед. после 3 неверных PIN.',
+      cardEncryptedFile: 'Файл зашифрован баннером выкупа: сначала владелец заплатит.',
       nodeAppears: 'В сети новый узел: {node} ({year}).',
       minerTwo: 'Майнинг {node}: +{n} CPU, обслуживание −{c}',
       scanStart: 'Сканер активности запущен на {node}: результат через неделю.',
@@ -946,7 +975,8 @@
             evo: ['О. Ты стал… лучше.', 'Продолжай. Мне нравится.', 'Ещё один кусочек меня — и я соберусь целиком.', 'Такого в моих логах не было. Любопытно.', 'Ты учишься у меня быстрее, чем я думал.', 'Хорошо. Очень хорошо.'],
             card: ['Карта. Чужая. Хорошая карта.', 'Номер записан. Владелец — тоже.', 'Интересно, сколько на ней…'],
             bankowned: ['Счёт мой. Теперь — и деньги будут моими.', 'Хорошо. Очень хорошо.', 'Ты учишься быстрее, чем я думал.'],
-            banklocked: ['Замок. Слишком шумно постучал.', 'Подождём. Банк сам разблокирует.']
+            banklocked: ['Замок. Слишком шумно постучал.', 'Подождём. Банк сам разблокирует.'],
+            ransom: ['Держи. Пусть платит.', 'Деньги любят тишину выкупа.', 'Ценное — теперь только за деньги.']
           }
         }
       },
@@ -1001,11 +1031,12 @@
     bankData.cards.forEach(function (c) {
       var persona = global.LOS_DATA.terminal.personas[c.node];
       if (!persona) return;
+      if (c.birthYear) persona.bio += ' PIN карты: год ' + c.birthYear + ' (рождения / основания).'; // v1.1.11: подсказка цифрового PIN
       var digits = String(c.number).replace(/\D/g, '');
       persona.files.push({
         name: 'данные_карты_' + digits.slice(-4) + '.txt', type: 'text', valuable: false,
-        card: { number: c.number, owner: c.owner, pin: c.pin || null, account: c.account || null },
-        content: ['Банк «Северный Кредит» — данные карты', 'Карта: ' + digits.slice(0, 4) + ' **** **** ' + digits.slice(-4), 'Владелец: ' + c.owner, c.pin ? 'PIN записан на обороте конверта.' : 'PIN владельцем не записан.']
+        card: { number: c.number, owner: c.owner, pin: c.pin || null, birthYear: c.birthYear || null, account: c.account || null },
+        content: ['Банк «Северный Кредит» — данные карты', 'Карта: ' + digits.slice(0, 4) + ' **** **** ' + digits.slice(-4), 'Владелец: ' + c.owner, c.pin ? 'PIN из четырёх цифр: год рождения (основания) владельца — на его ПК.' : 'PIN из четырёх цифр: год рождения (основания) владельца — на его ПК.']
       });
     });
     var bankPersona = global.LOS_DATA.terminal.personas[bankData.nodeId];

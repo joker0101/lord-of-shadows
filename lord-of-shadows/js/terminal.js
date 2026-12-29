@@ -125,6 +125,14 @@
         if (!t || !t.getAttribute) return;
         var pickId = t.getAttribute('data-bank-pick');
         if (pickId) { openBankGame(pickId); return; }
+        var pinId = t.getAttribute('data-pin-go');
+        if (pinId) {
+          var pinInp = LOS.terminal.bankEl.querySelector('[data-pin-in="' + pinId + '"]');
+          var pinRes = LOS.cardPinTry(pinId, pinInp ? pinInp.value : '');
+          if (pinRes.ok && LOS.audio) LOS.audio.sfx('success', 0.5);
+          renderBankSection();
+          return;
+        }
         var sendId = t.getAttribute('data-bank-send');
         if (sendId) {
           var input = LOS.terminal.bankEl.querySelector('[data-bank-sum="' + sendId + '"]');
@@ -185,6 +193,8 @@
     }
     var paths = LOS.terminal.filesFor(nodeId);
     var html = '';
+    var rBanner = LOS.ransomBannerText ? LOS.ransomBannerText(nodeId) : '';
+    if (rBanner) html += '<div class="term-banner">' + esc(rBanner) + '</div>'; // v1.1.11: баннер выкупа у владельца
     if (persona) {
       html += '<div class="term-head">' + esc(persona.owner) + '</div>';
       html += '<div class="term-owner">' + esc(persona.bio) + '<br>★ — ценный файл</div>';
@@ -202,6 +212,11 @@
   }
 
   function renderEntry(entry, path) {
+    if (LOS.ransomLocked && LOS.ransomLocked(path)) {
+      LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
+        LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nФАЙЛ ЗАШИФРОВАН\nВладелец должен заплатить выкуп (баннер выше).') + '</pre>';
+      return;
+    }
     // декодер: старые картинки рисуются, личные фото раскрываются только текстом
     if (entry.type === 'image' && LOS.canDecode() && !entry.pixel) {
       LOS.terminal.paneEl.innerHTML = '<pre class="term-content">' +
@@ -275,6 +290,20 @@
     if (LOS.terminal.openNodeId !== DATA.bank.nodeId) { bankEl.classList.remove('is-open'); bankEl.innerHTML = ''; return; }
     var esc = LOS.util.escapeHtml;
     var html = '<div class="bank-head">СЧЕТА БАНКА</div>';
+    // v1.1.11 (П-2): карты из разведки — PIN вводится ЦИФРАМИ (подсказка: год рождения/основания)
+    (LOS.state.intelCards || []).forEach(function (card) {
+      var digits = String(card.number || '').replace(/\D/g, '');
+      var ownedAcc = !!(card.account && LOS.state.ownedAccounts && LOS.state.ownedAccounts[card.account] && !(LOS.state.closedAccounts || {})[card.account]);
+      var plock = (LOS.state.pinLocks && LOS.state.pinLocks[card.number]) || 0;
+      html += '<div class="bank-acc bank-pin"><div class="bank-acc-top"><b>КАРТА</b> **** **** **** ' + esc(digits.slice(-4)) + ' · ' + esc(card.owner) + '<br>' +
+        'счёт: <b>' + esc(card.account || '—') + '</b> · PIN: <b>' + esc(card.pinHint || 'год рождения владельца') + '</b> · ' +
+        (ownedAcc ? 'СЧЁТ СВОЙ' : (plock > 0 ? 'БЛОК · ' + plock + ' нед.' : 'чужой')) + '</div>';
+      if (!ownedAcc && plock <= 0) {
+        html += '<div class="bank-acc-act"><input type="text" inputmode="numeric" maxlength="4" class="bank-sum" data-pin-in="' + esc(card.number) + '" placeholder="PIN · 4 цифры">' +
+          '<button type="button" class="btn" data-pin-go="' + esc(card.number) + '">Ввести PIN</button></div>';
+      }
+      html += '</div>';
+    });
     (DATA.bank.accounts || []).forEach(function (acc) {
       var owned = !!(LOS.state.ownedAccounts && LOS.state.ownedAccounts[acc.id] && !(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]));
       var closed = !!(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]);

@@ -750,7 +750,7 @@ function finish() {
     if (!pr) { check('A: проекция ' + id, false); return; }
     LOS.ui.machinePanel = null;
     clickAt(pr[0], pr[1]);
-    const titleEl = sandbox.document.querySelector('#machine-title');
+    const titleEl = LOS.ui.machinePanel ? LOS.ui.machinePanel.querySelector('#machine-title') : sandbox.document.querySelector('#machine-title'); // v1.1.11: заголовок ищем внутри живой панели (авто-открытие П-3 могло оставить старую панель в дереве stub)
     const titleOk = titleEl && titleEl.textContent === DATA.ui.machine.title + ': ' + id;
     check('A: клик ' + id + ' → selectedNodeId=' + LOS.ui.selectedNodeId + ' + панель «' + (titleEl ? titleEl.textContent : '') + '»',
       LOS.ui.selectedNodeId === id && titleOk && LOS.ui.machinePanel && LOS.ui.machinePanel.classList.contains('is-open'));
@@ -828,7 +828,7 @@ function finish() {
   check('тихий: доход ×0.5', LOS.nodeIncome(pc) === 0.5 || LOS.nodeIncome(pc) === 1, String(LOS.nodeIncome(pc)));
 
   // эволюция-модули
-  check('эволюция: 12 модулей', DATA.evolution.modules.length === 12);
+  check('эволюция: 13 модулей', DATA.evolution.modules.length === 13);
   check('эволюция: модуль thread locked (требует spread)', LOS.moduleReqMet(LOS.moduleById('mod_thread_02')) === false);
   LOS.state.cpu = 5000;
   const before = LOS.state.cpu;
@@ -1326,7 +1326,7 @@ function finish() {
 
     // Блок 5: все desc человеческие и реально попадают в панель эволюции.
     fresh(); LOS.state.cpu = 10000; LOS.state.data = 3;
-    check('v1.1.1: у 12 модулей есть понятное desc', DATA.evolution.modules.length === 12 && DATA.evolution.modules.every((m) =>
+    check('v1.1.1: у 13 модулей есть понятное desc', DATA.evolution.modules.length === 13 && DATA.evolution.modules.every((m) =>
       typeof m.desc === 'string' && m.desc.length >= 25 && !/\/ур|detect/i.test(m.desc)));
     check('v1.1.1: DATA ≥3 действительно требуется декодеру', LOS.moduleReqMet(LOS.moduleById('mod_decode_01')));
     LOS.state.data = 0;
@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.19: штамп сборки', LOS.BUILD === 'v1.1.10.19');
+    check('v1.1.11: штамп сборки', LOS.BUILD === 'v1.1.11');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2696,8 +2696,8 @@ function finish() {
     LOS.terminal.openNodeId = 'PC-07';
     const stolen1 = LOS.stealFile('/home/PC-07/данные_карты_4419.txt');
     const ic1 = (LOS.state.intelCards || []).find((c) => c.owner === 'Эдуард');
-    check('v1.1.9: кража карты → intelCards (номер/владелец/счёт, PIN не записан)',
-      stolen1 === true && !!ic1 && ic1.number === '4276 3812 0007 4419' && ic1.pin === null && ic1.account === '40702-009' && ic1.node === 'PC-07',
+    check('v1.1.9/v1.1.11: кража карты → intelCards (PIN цифровой из года рождения: 1985)',
+      stolen1 === true && !!ic1 && ic1.number === '4276 3812 0007 4419' && ic1.pin === '1985' && !!ic1.pinHint && ic1.pinHint.indexOf('1985') >= 0 && ic1.account === '40702-009' && ic1.node === 'PC-07',
       JSON.stringify(LOS.state.intelCards));
     const stolenDup = LOS.stealFile('/home/PC-07/данные_карты_4419.txt');
     check('v1.1.9: повторная кража той же карты не дублирует intelCards',
@@ -3182,6 +3182,75 @@ function finish() {
       hsDetail1119 = '85=' + (h85.length / LOS.modem.SAMPLE_RATE).toFixed(2) + 's 00=' + (h00.length / LOS.modem.SAMPLE_RATE).toFixed(2) + 's';
     } catch (e) { hsDetail1119 = 'ERR ' + (e && e.message); }
     check('v1.1.10.19: handshake — последовательность gibberlink addHandshake (425Гц, flip ANSam, V.8bis-тоны, FSK-кадры)', hsOk1119, hsDetail1119);
+  })();
+
+  // ============================ v1.1.11: шантаж (шифрование + баннер выкупа) + правки П-1..П-4 ============================
+  console.log('\n== v1.1.11 ==');
+  (() => {
+    const css = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    check('v1.1.11 (П-1): окна затемняют слабо (модалка 0.38, бэкенд 0.45) — лицо Князя видно',
+      css.indexOf('rgba(4, 7, 9, 0.38)') >= 0 && css.indexOf('rgba(2, 4, 6, 0.45)') >= 0 && css.indexOf('rgba(4, 7, 9, 0.78)') < 0);
+    check('v1.1.11: валюты (RUB×1, USD×60, EUR×66) + модуль «Шантаж» (manip, req mod_decode_01, 950 CPU)',
+      DATA.currencies && DATA.currencies.RUB.rate === 1 && DATA.currencies.USD.rate === 60 && DATA.currencies.EUR.rate === 66 &&
+      (() => { const m = DATA.evolution.modules.find((x) => x.id === 'mod_ransom_02'); return !!m && m.branch === 'manip' && m.req === 'mod_decode_01' && m.cost === 950; })());
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    const arch = LOS.state.nodes['PC-04']; arch.owned = true;
+    const valPath = LOS.valuableFilesFor('PC-04')[0];
+    check('v1.1.11: без модуля «Шантаж» шифрование недоступно', LOS.ransomEncrypt('PC-04') === false && !!!LOS.state.ransom['PC-04']);
+    LOS.state.modules['mod_ransom_02'] = true;
+    check('v1.1.11: шифрование ценных файлов работает (state.ransom с путями)',
+      LOS.ransomEncrypt('PC-04') === true && !!LOS.state.ransom['PC-04'] && LOS.state.ransom['PC-04'].files.indexOf(valPath) >= 0);
+    check('v1.1.11: зашифрованный файл не крадётся', LOS.stealFile(valPath) === false && !LOS.state.stealUsed[valPath]);
+    check('v1.1.11: без своего счёта баннер недоступен (хинт «Сначала возьми счёт в банке»)',
+      LOS.ransomHang('PC-04', 5000, 'USD', '40817-044') === false && !LOS.state.ransom['PC-04'].amount);
+    LOS.state.ownedAccounts['40817-044'] = true;
+    const hung = LOS.ransomHang('PC-04', 5000, 'USD', '40817-044');
+    const rr = LOS.state.ransom['PC-04'];
+    check('v1.1.11: баннер повешен (сумма/валюта/счёт в состоянии, текст по шаблону)',
+      hung === true && rr.amount === 5000 && rr.currency === 'USD' && rr.account === '40817-044' &&
+      LOS.ransomBannerText('PC-04').indexOf('5000 USD') >= 0 && LOS.ransomBannerText('PC-04').indexOf('40817-044') >= 0);
+    const moneyBefore = LOS.state.money || 0;
+    const savedChance = DATA.ransom.payChance['PC-04'];
+    DATA.ransom.payChance['PC-04'] = 1;
+    LOS.tickWeek();
+    DATA.ransom.payChance['PC-04'] = savedChance;
+    check('v1.1.11: оплата ровно сумма×курс (5000 USD → +300000 ₽), файлы расшифрованы',
+      LOS.state.money === moneyBefore + 300000 && !!!LOS.state.ransom['PC-04']);
+    check('v1.1.11: после оплаты файл снова крадётся', LOS.stealFile(valPath) === true);
+    LOS.state.nodes['BANK-1'].owned = true;
+    check('v1.1.11: без ценных файлов шифровать нечего (BANK-1)',
+      LOS.valuableFilesFor('BANK-1').length === 0 && LOS.ransomEncrypt('BANK-1') === false);
+
+    // П-2: цифровой PIN карты по подсказке года рождения
+    LOS.terminal.openNodeId = 'PC-07';
+    LOS.stealFile('/home/PC-07/данные_карты_4419.txt');
+    const badPin = LOS.cardPinTry('4276 3812 0007 4419', '0000');
+    const goodPin = LOS.cardPinTry('4276 3812 0007 4419', '1985');
+    check('v1.1.11 (П-2): неверный PIN отвергнут, верный цифровой (1985) открывает счёт',
+      badPin.ok === false && badPin.attemptsLeft === 2 && goodPin.ok === true && goodPin.owned === true &&
+      LOS.state.ownedAccounts['40702-009'] === true);
+    LOS.save(); LOS.load();
+    check('v1.1.11: состояние выкупа/PIN переживает сейв (payload v6)',
+      !!LOS.state.ransom && !!LOS.state.ransomCooldown && !!LOS.state.pinAttempts && !!LOS.state.pinLocks);
+
+    // П-3 + П-4: захват открывает окно; повторное открытие того же узла — без модема
+    LOS.state.nodes['PC-01'].owned = true;
+    LOS.state.nodes['PC-08'].owned = true;
+    let connectCalls = 0;
+    const origConnect = LOS.audio.connect;
+    LOS.audio.connect = function () { connectCalls += 1; return origConnect.apply(null, arguments); };
+    let capErr = '';
+    try { LOS.bus.emit('capture:done', { nodeId: 'PC-01' }); } catch (e) { capErr = String(e && e.message); }
+    const afterCap = connectCalls;
+    try { LOS.ui.openMachinePanel('PC-01'); } catch (e) { capErr += ' / ' + String(e && e.message); }
+    const afterReopen = connectCalls;
+    try { LOS.ui.openMachinePanel('PC-08'); } catch (e) { capErr += ' / ' + String(e && e.message); }
+    LOS.audio.connect = origConnect;
+    check('v1.1.11 (П-3): capture:done открывает окно узла', LOS.ui.machineNodeId === 'PC-08' && afterCap >= 1, capErr);
+    check('v1.1.11 (П-4): повторное открытие того же окна не повторяет модем; чужой узел — один раз',
+      afterReopen === afterCap && connectCalls === afterCap + 1, 'cap=' + afterCap + ' reopen=' + afterReopen + ' final=' + connectCalls + ' ' + capErr);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

@@ -386,7 +386,7 @@ body {
   display: none;
   align-items: center;
   justify-content: center;
-  background: rgba(4, 7, 9, 0.78);
+  background: rgba(4, 7, 9, 0.38); /* v1.1.11 (П-1): лёгкое затемнение — лицо видно */
 }
 
 .modal.is-open {
@@ -884,7 +884,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(2, 4, 6, 0.72);
+  background: rgba(2, 4, 6, 0.45); /* v1.1.11 (П-1) */
   transition: opacity 0.3s ease;
 }
 .overlay-backend-msg.is-off {
@@ -1616,3 +1616,12 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
 /* v1.1.10.2: окно паузы */
 /* v1.1.10.5: пауза — то же окно, что на стартовом экране (.menu-box/.menu-title/.menu-btn) */
+
+/* --- v1.1.11: шантаж (панель машины), баннер в терминале, PIN карт --- */
+.machine-ransom { margin-top: 10px; padding: 10px; border: 1px solid var(--border); background: rgba(0,0,0,0.25); }
+.machine-ransom-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 8px; }
+.machine-ransom-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.machine-ransom-form input, .machine-ransom-form select { background: #05080a; color: var(--text); border: 1px solid var(--border); padding: 6px 8px; font-family: inherit; }
+.machine-ransom-banner { flex-basis: 100%; border: 1px solid #ffb020; color: #ffd166; background: rgba(255,176,32,0.08); padding: 8px 10px; font-size: 13px; }
+.term-banner { border: 2px solid #ffb020; color: #ffd166; background: rgba(60,40,0,0.35); padding: 10px 12px; margin: 6px 0 10px; font-weight: bold; font-size: 13px; line-height: 1.45; }
+.bank-pin input { letter-spacing: 2px; }
