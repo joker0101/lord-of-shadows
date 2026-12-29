@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.11: штамп сборки', LOS.BUILD === 'v1.1.10.11');
+    check('v1.1.10.12: штамп сборки', LOS.BUILD === 'v1.1.10.12');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3025,10 +3025,13 @@ function finish() {
   console.log('\n== v1.1.10.11 ==');
   (() => {
     const uiSrc1111 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
-    check('v1.1.10.11: при гличе иногда проскакивают Lord 0f fuck / Lord 0f evel / Lord 0f World (с восстановлением)',
-      uiSrc1111.indexOf('GLITCH_TITLES') >= 0 && uiSrc1111.indexOf('Lord 0f fuck') >= 0 &&
-      uiSrc1111.indexOf('Lord 0f evel') >= 0 && uiSrc1111.indexOf('Lord 0f World') >= 0 &&
+    check('v1.1.10.12: при гличе заголовок подменяется ЗАГЛАВНЫМИ с .EXE — LORD OF FUCK.EXE / LORD OF EVEL.EXE / LORD OF WORLD.EXE',
+      uiSrc1111.indexOf('GLITCH_TITLES') >= 0 && uiSrc1111.indexOf('LORD OF FUCK.EXE') >= 0 &&
+      uiSrc1111.indexOf('LORD OF EVEL.EXE') >= 0 && uiSrc1111.indexOf('LORD OF WORLD.EXE') >= 0 &&
       uiSrc1111.indexOf('GLITCH_TITLES[Math.floor(Math.random()') >= 0);
+    const titleRule1112 = (require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8').match(/\.menu-title\s*\{[^}]*\}/) || [''])[0];
+    check('v1.1.10.12: заголовок всегда заглавными (text-transform: uppercase) тем же шрифтом Micro 5',
+      titleRule1112.indexOf('text-transform: uppercase') >= 0 && titleRule1112.indexOf('Micro 5') >= 0);
     check('v1.1.10.11: сеть сама медленно вращается при простое (yaw+dt*0.05 после 4 с без ввода, не в паузе)',
       uiSrc1111.indexOf('_lastCamInteract') >= 0 && uiSrc1111.indexOf('LOS.ui.camera.yaw += dt * 0.05') >= 0 &&
       uiSrc1111.indexOf('!LOS.ui._camDragging') >= 0 && uiSrc1111.indexOf('!LOS.state.paused') >= 0);

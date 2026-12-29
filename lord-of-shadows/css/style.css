@@ -116,6 +116,7 @@ body {
   letter-spacing: 0.01em;
   line-height: 1.15;
   white-space: nowrap;
+  text-transform: uppercase;
   color: var(--green);
   text-shadow: 0 0 18px rgba(0, 255, 156, 0.35);
 }

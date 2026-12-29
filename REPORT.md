@@ -856,3 +856,17 @@ base64 `@font-face`; заголовок `clamp(24px, 10.5vw, 50px)` — при 5
 (`state.screen=game`) yaw вырос на +0,316 за 8 с простоя; во время интро
 вращение корректно не идёт. Ошибок нет. `play.html` 553 692 байта
 (1 style + 14 script).
+
+
+## v1.1.10.12 — глитч-подмены названия полностью заглавными (как заголовок)
+
+Правка игрока по скриншотам (`image-43/44`): подмена при гличе должна быть
+ЗАГЛАВНЫМИ буквами, с `.EXE` и тем же шрифтом Micro 5, что у заголовка.
+Пул `GLITCH_TITLES` теперь: `LORD OF FUCK.EXE`, `LORD OF EVEL.EXE`,
+`LORD OF WORLD.EXE`; плюс `text-transform: uppercase` у `.menu-title`
+как гарантия регистра заголовка в любом случае.
+
+Проверки: smoke **524 ✓** (2 проверки по исходнику); jsdom — computed
+`textTransform=uppercase`, шрифт Micro 5, поллингом пойманы подмены
+«LORD OF WORLD.EXE» и «LORD OF FUCK.EXE». Ошибок нет. `play.html`
+553 740 байт (1 style + 14 script).

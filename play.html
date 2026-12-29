@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.11 -->
+<!-- build: v1.1.10.12 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -124,6 +124,7 @@ body {
   letter-spacing: 0.01em;
   line-height: 1.15;
   white-space: nowrap;
+  text-transform: uppercase;
   color: var(--green);
   text-shadow: 0 0 18px rgba(0, 255, 156, 0.35);
 }
@@ -4286,7 +4287,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.11';
+  LOS.BUILD = 'v1.1.10.12';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4365,13 +4366,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.11: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.11: переведённые себе деньги
-    balances: {},            // v1.1.10.11: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.11: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.11: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.11: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.11: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.12: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.12: переведённые себе деньги
+    balances: {},            // v1.1.10.12: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.12: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.12: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.12: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.12: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5155,7 +5156,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.11: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.12: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5177,7 +5178,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.11) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.12) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5596,7 +5597,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.11: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.12: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5829,8 +5830,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.11: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.11: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.12: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.12: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
@@ -9642,7 +9643,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       pre.textContent = txt;
     }
     var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
-    var GLITCH_TITLES = ['Lord 0f fuck', 'Lord 0f evel', 'Lord 0f World']; // v1.1.10.11: при гличе иногда проскакивает подмена названия
+    var GLITCH_TITLES = ['LORD OF FUCK.EXE', 'LORD OF EVEL.EXE', 'LORD OF WORLD.EXE']; // v1.1.10.12: подмены названия — ЗАГЛАВНЫМИ и с .EXE, как заголовок
     function corruptMenuWindow() {
       var els = [];
       var titleEl = screen.querySelector('.menu-title');

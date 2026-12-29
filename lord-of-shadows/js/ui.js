@@ -215,7 +215,7 @@
       pre.textContent = txt;
     }
     var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
-    var GLITCH_TITLES = ['Lord 0f fuck', 'Lord 0f evel', 'Lord 0f World']; // v1.1.10.11: при гличе иногда проскакивает подмена названия
+    var GLITCH_TITLES = ['LORD OF FUCK.EXE', 'LORD OF EVEL.EXE', 'LORD OF WORLD.EXE']; // v1.1.10.12: подмены названия — ЗАГЛАВНЫМИ и с .EXE, как заголовок
     function corruptMenuWindow() {
       var els = [];
       var titleEl = screen.querySelector('.menu-title');
