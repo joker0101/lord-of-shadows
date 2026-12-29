@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.17: штамп сборки', LOS.BUILD === 'v1.1.10.17');
+    check('v1.1.10.18: штамп сборки', LOS.BUILD === 'v1.1.10.18');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2359,7 +2359,7 @@ function finish() {
     const hs85 = LOS.modem.renderHandshake(null, 1985);
     const hs00 = LOS.modem.renderHandshake(null, 2000);
     check('v1.1.7: handshake 1985 длиннее 2000; длительности по годам',
-      hs85.length > hs00.length && LOS.modem.handshakeDuration(1985) === 8.6 && LOS.modem.handshakeDuration(2000) === 5.0);
+      hs85.length > hs00.length && LOS.modem.handshakeDuration(1985) === 8.3 && LOS.modem.handshakeDuration(2000) === 6.4);
     const savedCtx2 = LOS.audio.ctx, savedEnsure2 = LOS.audio.ensure;
     if (!savedCtx2) {
       LOS.audio.ensure = () => LOS.audio.ctx;
@@ -3050,10 +3050,10 @@ function finish() {
       sceneMarks1115 && introSrc1115.indexOf('I Am the Lord of Darkness') >= 0 &&
       introSrc1115.indexOf('CONNECT 14400/ARQ') >= 0 &&
       introSrc1115.indexOf('I AM ON THE NETWORK. COMMAND EXECUTED! :)') >= 0 &&
-      introSrc1115.indexOf('Получилось!') >= 0 && introSrc1115.indexOf('ПРОШЛО 10 ЛЕТ') >= 0);
+      introSrc1115.indexOf('Получилось!') >= 0 && dataSrc1115.indexOf('ПРОШЛО 10 ЛЕТ') >= 0);
     check('v1.1.10.15: комикс-движок (runComic, чистка таймеров в finish) + шаг «Князь проснулся» wakeLine',
       introSrc1115.indexOf('function runComic') >= 0 && introSrc1115.indexOf('_comicTimers') >= 0 &&
-      introSrc1115.indexOf('step === 6') >= 0 && introSrc1115.indexOf('intro.wakeCmd') >= 0 && introSrc1115.indexOf('intro.princeWake') >= 0 &&
+      introSrc1115.indexOf('step === 4') >= 0 && introSrc1115.indexOf('intro.wakeCmd') >= 0 && introSrc1115.indexOf('intro.princeWake') >= 0 &&
       dataSrc1115.indexOf('Я ПРОСНУЛСЯ') >= 0 &&
       cssSrc1115.indexOf('.intro-comic') >= 0 && cssSrc1115.indexOf('@keyframes kbIn') >= 0 &&
       cssSrc1115.indexOf('.comic-scene.is-active') >= 0);
@@ -3130,12 +3130,33 @@ function finish() {
     let hsOk1117 = false, hsDetail1117 = '';
     try {
       const hs1117 = LOS.modem.renderHandshake(null, 1985);
-      hsOk1117 = hs1117.length > LOS.modem.SAMPLE_RATE * 8 && LOS.modem.handshakeDuration(1985) === 8.6 &&
-        LOS.modem.handshakeDuration(2000) === 5.0 && modemSrc1117.indexOf('84955550195') >= 0 &&
-        modemSrc1117.indexOf('2250') >= 0;
+      hsOk1117 = hs1117.length > LOS.modem.SAMPLE_RATE * 8 && LOS.modem.handshakeDuration(1985) === 8.3 &&
+        LOS.modem.handshakeDuration(2000) === 6.4 && modemSrc1117.indexOf('84955550195') >= 0 &&
+        modemSrc1117.indexOf('2225') >= 0;
       hsDetail1117 = 'len=' + hs1117.length;
     } catch (e) { hsDetail1117 = 'ERR ' + (e && e.message); }
     check('v1.1.10.17: классический dial-up handshake (гудок/DTMF/звонки/пробы/несущая; 1985 — 8.6с)', hsOk1117, hsDetail1117);
+  })();
+
+
+  // ============================ v1.1.10.18: счётчик из темноты -> консоль (код+kernel+ответ), модем по канону ITU ============================
+  console.log('\n== v1.1.10.18 ==');
+  (() => {
+    const introSrc1118 = require('fs').readFileSync('lord-of-shadows/js/intro.js', 'utf8');
+    const cssSrc1118 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const modemSrc1118 = require('fs').readFileSync('lord-of-shadows/js/audio/modem.js', 'utf8');
+    check('v1.1.10.18: в комиксе нет «10 лет» (панель 7 без финал-ярлыка), счётчик годов — первый шаг консоли из темноты',
+      introSrc1118.indexOf('comic-final') < 0 && cssSrc1118.indexOf('.comic-final') < 0 &&
+      introSrc1118.indexOf("counterEl.classList.add('is-in')") >= 0 &&
+      cssSrc1118.indexOf('@keyframes counterIn') >= 0);
+    check('v1.1.10.18: wake-команда и ответ Князя — append в той же консоли ниже кода (без очистки)',
+      introSrc1118.indexOf("typeTextAppend(LOS.intro.consoleEl, '\\n' + intro.wakeCmd") >= 0 &&
+      introSrc1118.indexOf("typeTextAppend(LOS.intro.consoleEl, '\\n' + intro.princeWake") >= 0);
+    check('v1.1.10.18: модем — канон ITU (ANSam 2100/2225, меню 980/1180 и 1650/1850, зонд-аккорд до 3750Гц)',
+      modemSrc1118.indexOf('2225') >= 0 && modemSrc1118.indexOf('980') >= 0 &&
+      modemSrc1118.indexOf('1180') >= 0 && modemSrc1118.indexOf('1650') >= 0 &&
+      modemSrc1118.indexOf('1850') >= 0 && modemSrc1118.indexOf('3750') >= 0 &&
+      modemSrc1118.indexOf('440') >= 0 && modemSrc1118.indexOf('480') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

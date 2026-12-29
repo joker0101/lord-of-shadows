@@ -2,13 +2,12 @@
  * intro.js — вступительный ролик «Пробуждение» на движке LOS3D (не видео-файл).
  * Строгая шаговая машина: ОДИН активный шаг, переход только по колбэку завершения.
  * Параллельных setTimeout-таймеров между шагами НЕТ.
- * Каждый шаг владеет СВОИМ слоем и чистит его на выходе:
- *   шаг1 титр «14 марта 1985…» (слой титра, гаснет к шагу2);
- *   шаг2 консоль + typewriter worm.c (слой консоли);
+ * Каждый шаг владеет СВОИМ слоем:
+ *   шаг1 счётчик лет из темноты: 1985→1995, «ПРОШЛО 10 ЛЕТ»;
+ *   шаг2 консоль + ПОЛНЫЙ typewriter worm.c (слой консоли);
  *   шаг3 run worm.exe + AT-последовательность + dial-up (тот же слой, ДОБАВЛЯЕТ строки);
  *   шаг4 «Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)» — печатается В консоли ПОСЛЕ строки CONNECT;
- *   шаг5 CRT-выключение очищает слой консоли;
- *   шаг6 счётчик 1985→1995 на чистом экране.
+ *   шаг5 в ТОЙ ЖЕ консоли ниже кода: kernel> wake_up(...) — Князь отвечает «Я ПРОСНУЛСЯ!».
  * «Пропустить ⏭» и Esc — с любого шага сразу завершают интро и вызывают onDone.
  * «Анимации: ВЫКЛ» → текст выводится сразу, без typewriter/глитчей/счётчика.
  */
@@ -120,7 +119,7 @@
       '<section class="comic-scene" data-scene="4"><div class="lab-pan kb-pan">' + comicImg(4) + '<div class="lab-flood">' + floodChips + '</div></div><div class="comic-caption">Университет · 1985</div></section>',
       '<section class="comic-scene" data-scene="5"><div class="comic-art">' + comicImg(5) + '</div><div class="comic-bigline-wrap"><div class="comic-bigline">I Am the Lord of Darkness</div></div><div class="comic-caption">Смайлик на весь экран</div></section>',
       '<section class="comic-scene" data-scene="6"><div class="comic-art">' + comicImg(6) + '</div><div class="comic-bubble">Получилось!</div><div class="comic-caption">Получилось!</div></section>',
-      '<section class="comic-scene" data-scene="7"><div class="comic-art">' + comicImg(7) + '</div><div class="comic-final"><div class="comic-final-big">ПРОШЛО 10 ЛЕТ</div><div class="comic-final-small">10 YEARS LATER</div></div></section>'
+      '<section class="comic-scene" data-scene="7"><div class="comic-art">' + comicImg(7) + '</div></section>'
     ].join('');
   }
 
@@ -294,22 +293,53 @@
     machine.active = true;
 
     if (step === 0) {
-      // шаг1: титр. Слой титра. Гаснет к шагу2.
-      LOS.intro.titleEl.hidden = false;
+      // шаг1: счётчик лет «из темноты» — 1985 -> 1995 -> «ПРОШЛО 10 ЛЕТ», затем консоль
+      LOS.intro.titleEl.hidden = true;
+      LOS.intro.titleEl.textContent = '';
       LOS.intro.consoleEl.textContent = '';
-      LOS.intro.counterEl.hidden = true;
-      typeText(LOS.intro.titleEl, intro.title1985, function () {
-        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOn', 0.4);
+      LOS.intro.counterEl.hidden = false;
+      LOS.intro.counterEl.classList.remove('is-in');
+      try { void LOS.intro.counterEl.offsetWidth; } catch (e) { /* stub DOM */ }
+      LOS.intro.counterEl.classList.add('is-in');
+      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
+      if (LOS.settings.anims === false) {
+        LOS.intro.counterEl.textContent = String(intro.yearsTo);
         machine.stepTimer = global.setTimeout(function () {
-          machine.completeStep();
-        }, LOS.settings.anims === false ? 300 : 1600);
-      });
+          LOS.intro.counterEl.textContent = intro.yearsText;
+          machine.stepTimer = global.setTimeout(function () {
+            machine.completeStep();
+          }, 700);
+        }, 400);
+        return;
+      }
+      var year = intro.yearsFrom;
+      var target = intro.yearsTo;
+      var glitch = 0;
+      LOS.intro.counterEl.textContent = String(year);
+      machine.stepTimer = global.setInterval(function () {
+        glitch += 1;
+        year += 1;
+        if (year % 3 === 0 && glitch % 2 === 1) {
+          LOS.intro.counterEl.textContent = String(year - 1);
+        } else {
+          LOS.intro.counterEl.textContent = String(year);
+        }
+        if (year >= target) {
+          clearInterval(machine.stepTimer);
+          machine.stepTimer = null;
+          LOS.intro.counterEl.textContent = intro.yearsText;
+          machine.stepTimer = global.setTimeout(function () {
+            machine.completeStep();
+          }, 1000);
+        }
+      }, 180);
     } else if (step === 1) {
       // шаг2: консоль + worm.c. Слой консоли (пустой в начале).
       LOS.intro.titleEl.hidden = true;
       LOS.intro.titleEl.textContent = '';
       LOS.intro.consoleEl.textContent = '';
       LOS.intro.counterEl.hidden = true;
+      LOS.intro.counterEl.classList.remove('is-in');
       typeText(LOS.intro.consoleEl, intro.wormCode.join('\n'), function () {
         if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
         machine.stepTimer = global.setTimeout(function () {
@@ -363,59 +393,10 @@
         }, LOS.settings.anims === false ? 400 : 2200);
       });
     } else if (step === 4) {
-      // шаг5: CRT-выключение — очищает слой консоли (очистка при входе в шаг).
-      LOS.intro.overlay.classList.add('is-off');
-      LOS.intro.consoleEl.textContent = '';
+      // шаг5: команда пробуждения от ядра — в ТОЙ ЖЕ консоли, ниже кода; Князь отвечает сам, дальше сразу игра
       LOS.intro.titleEl.hidden = true;
       LOS.intro.counterEl.hidden = true;
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('crtOff', 0.4);
-      machine.stepTimer = global.setTimeout(function () {
-        LOS.intro.overlay.classList.remove('is-off');
-        machine.completeStep();
-      }, LOS.settings.anims === false ? 300 : 900);
-    } else if (step === 5) {
-      // шаг6: счётчик лет на чистом экране.
-      LOS.intro.titleEl.hidden = true;
-      LOS.intro.consoleEl.textContent = '';
-      LOS.intro.counterEl.hidden = false;
-      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
-      if (LOS.settings.anims === false) {
-        LOS.intro.counterEl.textContent = String(intro.yearsTo);
-        machine.stepTimer = global.setTimeout(function () {
-          LOS.intro.counterEl.textContent = intro.yearsText;
-          machine.stepTimer = global.setTimeout(function () {
-            machine.completeStep();
-          }, 700);
-        }, 400);
-        return;
-      }
-      var year = intro.yearsFrom;
-      var target = intro.yearsTo;
-      var glitch = 0;
-      LOS.intro.counterEl.textContent = String(year);
-      machine.stepTimer = global.setInterval(function () {
-        glitch += 1;
-        year += 1;
-        if (year % 3 === 0 && glitch % 2 === 1) {
-          LOS.intro.counterEl.textContent = String(year - 1);
-        } else {
-          LOS.intro.counterEl.textContent = String(year);
-        }
-        if (year >= target) {
-          clearInterval(machine.stepTimer);
-          machine.stepTimer = null;
-          LOS.intro.counterEl.textContent = intro.yearsText;
-          machine.stepTimer = global.setTimeout(function () {
-            machine.completeStep();
-          }, 1000);
-        }
-      }, 180);
-    } else if (step === 6) {
-      // шаг7: ядро (kernel) отдаёт команду пробуждения — Князь отвечает сам, дальше сразу игра
-      LOS.intro.titleEl.hidden = true;
-      LOS.intro.counterEl.hidden = true;
-      LOS.intro.consoleEl.textContent = '';
-      typeText(LOS.intro.consoleEl, intro.wakeCmd, function () {
+      typeTextAppend(LOS.intro.consoleEl, '\n' + intro.wakeCmd, function () {
         if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
         machine.stepTimer = global.setTimeout(function () {
           typeTextAppend(LOS.intro.consoleEl, '\n' + intro.princeWake, function () {
@@ -451,7 +432,7 @@
       if (!LOS.intro.machine) LOS.intro.machine = new Machine();
       LOS.intro.machine.start(function () {
         // машинный колбэк: следующий шаг
-        if (LOS.intro.machine.step <= 6) {
+        if (LOS.intro.machine.step <= 4) {
           runStep(LOS.intro.machine, LOS.intro.machine.step);
         } else {
           LOS.intro.finish();

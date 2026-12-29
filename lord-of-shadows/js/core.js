@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.17';
+  LOS.BUILD = 'v1.1.10.18';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -95,13 +95,13 @@
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.17: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.17: переведённые себе деньги
-    balances: {},            // v1.1.10.17: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.17: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.17: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.17: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.17: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.18: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.18: переведённые себе деньги
+    balances: {},            // v1.1.10.18: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.18: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.18: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.18: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.18: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -885,7 +885,7 @@
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.17: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.18: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -907,7 +907,7 @@
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.17) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.18) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -1326,7 +1326,7 @@
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.17: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.18: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -1559,8 +1559,8 @@
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.17: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.17: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.18: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.18: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
