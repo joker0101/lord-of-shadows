@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.15: штамп сборки', LOS.BUILD === 'v1.1.10.15');
+    check('v1.1.10.16: штамп сборки', LOS.BUILD === 'v1.1.10.16');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3074,6 +3074,40 @@ function finish() {
       comicDetail1115 = 'shown=' + shown1115 + ' scenes=' + scenes1115 + ' hiddenAfterSkip=' + hidden1115 + ' onDone=' + done1115;
     } catch (e) { comicDetail1115 = 'ERR ' + (e && e.message); }
     check('v1.1.10.15: старт показывает комикс, Skip/Esc завершают в onDone (игра)', comicFlow1115, comicDetail1115);
+  })();
+
+
+  // ============================ v1.1.10.16: живописные панели комикса (без SVG) ============================
+  console.log('\n== v1.1.10.16 ==');
+  (() => {
+    const introSrc1116 = require('fs').readFileSync('lord-of-shadows/js/intro.js', 'utf8');
+    const cssSrc1116 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const fs1116 = require('fs');
+    let filesOk1116 = true;
+    for (let n1116 = 1; n1116 <= 7; n1116 += 1) {
+      const fp1116 = 'lord-of-shadows/assets/comic/scene' + n1116 + '.jpg';
+      if (!fs1116.existsSync(fp1116) || fs1116.statSync(fp1116).size < 10000) filesOk1116 = false;
+    }
+    check('v1.1.10.16: комикс — живописные панели assets/comic/scene1..7.jpg, SVG-арт удалён',
+      introSrc1116.indexOf('assets/comic/scene1.jpg') >= 0 && introSrc1116.indexOf('assets/comic/scene7.jpg') >= 0 &&
+      introSrc1116.indexOf('<svg') < 0 && introSrc1116.indexOf('johnGroup') < 0 &&
+      introSrc1116.indexOf('flood-chip') >= 0 && filesOk1116 &&
+      cssSrc1116.indexOf('.comic-art img') >= 0 && cssSrc1116.indexOf('.flood-chip') >= 0);
+
+    let comicFlow1116 = false, comicDetail1116 = '';
+    try {
+      const savedAnims1116 = LOS.settings.anims;
+      LOS.settings.anims = true;
+      let done1116 = false;
+      LOS.intro.start(function () { done1116 = true; });
+      const scenes1116 = LOS.intro.comicEl ? LOS.intro.comicEl.querySelectorAll('.comic-scene').length : -1;
+      LOS.intro.skip();
+      const hidden1116 = LOS.intro.comicRunning === false && LOS.intro.comicEl.hidden === true;
+      LOS.settings.anims = savedAnims1116;
+      comicFlow1116 = hidden1116 && done1116; // число сцен проверяется статически (stub-парсер плоский)
+      comicDetail1116 = 'scenes=' + scenes1116 + ' hidden=' + hidden1116 + ' onDone=' + done1116;
+    } catch (e) { comicDetail1116 = 'ERR ' + (e && e.message); }
+    check('v1.1.10.16: старт→комикс (7 сцен), Skip/Esc завершают в onDone', comicFlow1116, comicDetail1116);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
