@@ -225,11 +225,13 @@
         if (btns[i].id !== 'menu-mute') els.push(btns[i]);
       }
       els.forEach(function (elm) {
-        if (elm === titleEl && Math.random() < 0.45) { // v1.1.10.11: заголовок иногда подменяется целиком
-          var origTitle = elm.textContent;
-          if (origTitle) {
-            menuGlitchSaved.push({ el: elm, text: origTitle });
-            elm.textContent = GLITCH_TITLES[Math.floor(Math.random() * GLITCH_TITLES.length)];
+        if (elm === titleEl) { // v1.1.10.13: название игры — всегда целиком Micro 5; по буквам не портим (кракозябры ушли бы в чужой шрифт)
+          if (Math.random() < 0.45) {
+            var origTitle = elm.textContent;
+            if (origTitle) {
+              menuGlitchSaved.push({ el: elm, text: origTitle });
+              elm.textContent = GLITCH_TITLES[Math.floor(Math.random() * GLITCH_TITLES.length)];
+            }
           }
           return;
         }
