@@ -1674,6 +1674,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .disp-maskline { font-size: 13px; color: #7dffce; margin-bottom: 6px; }
 .disp-princehint { font-size: 13px; color: #ffd166; margin-bottom: 8px; min-height: 18px; }
 
+/* --- v1.1.15: Князь всегда на своей полосе (без «плавающей карточки» v1.1.14);
+   полоса поверх модалок (z 80), лицо паркуется сбоку от окна внутри полосы --- */
+.prince-strip { position: relative; z-index: 120; }
+
 /* --- v1.1.14: окна программ справа, AltaVista, ICQ, глитч паузы, Князь сбоку --- */
 .program-window { position: fixed; right: 14px; top: 118px; width: 400px; max-width: calc(100vw - 28px); max-height: calc(100vh - 140px); overflow: auto; z-index: 1200; background: #0c1512; border: 2px solid #00ff9c; box-shadow: 0 0 0 2px #04231a, 0 14px 44px rgba(0,0,0,.8); color: #c8f5dc; }
 .program-window__bar { display: flex; justify-content: space-between; align-items: center; background: #123528; padding: 6px 10px; border-bottom: 1px solid #00ff9c; }
@@ -1720,9 +1724,6 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 @keyframes srvBlink { 0%, 45% { opacity: 1; } 50%, 95% { opacity: .15; } }
 .pause-glitch .pause-box, .pause-glitch .menu-box { animation: pauseJitter .18s infinite; }
 @keyframes pauseJitter { 0% { transform: translate(0,0); } 25% { transform: translate(1px,-1px); } 50% { transform: translate(-1px,1px); } 75% { transform: translate(1px,1px); } 100% { transform: translate(0,0); } }
-.prince-strip--side { position: fixed; top: 64px; height: 132px; width: 240px; z-index: 1300; background: rgba(8, 18, 14, .92); border: 1px solid #00ff9c; box-shadow: 0 10px 34px rgba(0,0,0,.7); }
-.prince-strip--left { left: 10px; }
-.prince-strip--right { right: 10px; }
 .hud-chip__zone { margin-left: 6px; font-size: 10px; font-weight: bold; padding: 1px 5px; border-radius: 2px; letter-spacing: .05em; }
 .hud-zone--safe { background: #0d3d24; color: #3fd27a; }
 .hud-zone--attention { background: #4a3a05; color: #ffd23f; }

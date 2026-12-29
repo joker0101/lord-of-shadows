@@ -605,20 +605,9 @@
         }
       });
     }
-    LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); parkPrinceSide(); });
-    LOS.bus.on('ui:context', function () { parkPrinceSide(); });
-    function parkPrinceSide() {
-      var strip = LOS.ui.princeStripEl;
-      if (!strip) return;
-      var anyOpen = !!global.document.querySelector('.modal.is-open, .terminal-modal.is-open, .program-window');
-      if (!anyOpen) { strip.classList.remove('prince-strip--side'); strip.classList.remove('prince-strip--left'); strip.classList.remove('prince-strip--right'); if (LOS.ui._prince) LOS.ui._prince.parkSide = null; return; }
-      if (!LOS.ui._prince) LOS.ui._prince = {};
-      if (!LOS.ui._prince.parkSide) LOS.ui._prince.parkSide = Math.random() < 0.5 ? 'left' : 'right';
-      strip.classList.add('prince-strip--side');
-      strip.classList.toggle('prince-strip--left', LOS.ui._prince.parkSide === 'left');
-      strip.classList.toggle('prince-strip--right', LOS.ui._prince.parkSide === 'right');
-    }
-    LOS.ui.parkPrinceSide = parkPrinceSide;
+    LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
+    // v1.1.15: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
+    // механизм updatePrinceLife паркует его сбоку от окна ВНУТРИ полосы (как в v1.1.8.3)
     LOS.ui.renderPrinceFace();
     return screen;
   }
@@ -1312,8 +1301,7 @@
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      if (node.owned && node.countdown > 0 && LOS.ui.openDispatcher) LOS.ui.openDispatcher(node.id); // v1.1.12: вход под отчётом → диспетчер
-      else openMachinePanel(node.id);
+      openMachinePanel(node.id); // v1.1.15: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -1797,6 +1785,12 @@
       parkBox = LOS.ui.machinePanel.querySelector('.machine-box');
     } else if (LOS.terminal && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open')) {
       parkBox = LOS.terminal.modal.querySelector('.modal__box');
+    } else if (LOS.ui.evolutionPanel && LOS.ui.evolutionPanel.classList.contains('is-open')) {
+      parkBox = LOS.ui.evolutionPanel.querySelector('.evolution-box') || LOS.ui.evolutionPanel.querySelector('.modal__box');
+    } else if (LOS.ui.dispatcherModal && LOS.ui.dispatcherModal.classList.contains('is-open')) {
+      parkBox = LOS.ui.dispatcherModal.querySelector('.modal__box');
+    } else if (LOS.ui.programWindowEl) {
+      parkBox = LOS.ui.programWindowEl;
     }
     if (parkBox) {
       try { parkRect = parkBox.getBoundingClientRect(); } catch (errP) { parkRect = null; }
@@ -2084,7 +2078,7 @@
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.14: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.1.15: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -2459,9 +2453,10 @@
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
-  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.14 п.16-18) ---
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.15 п.16-18) ---
   LOS.ui.programWindowEl = null;
   function closeProgramWindow() {
+    if (LOS.ui._programBootTimer) { global.clearInterval(LOS.ui._programBootTimer); LOS.ui._programBootTimer = null; }
     if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) LOS.ui.programWindowEl.parentNode.removeChild(LOS.ui.programWindowEl);
     LOS.ui.programWindowEl = null;
     if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
@@ -2489,6 +2484,7 @@
       : file.icq
         ? ['C:\\ICQ\\icq.exe', 'Подключение к пейджер-серверу ... OK', 'Авторизация UIN ... OK', 'Загрузка списка контактов...', 'Интерфейс готов.']
         : ['Запуск ' + (file.name || 'программы') + ' ...', 'Загрузка библиотек: MFC40.DLL OK', 'Инициализация интерфейса эпохи...'];
+    LOS.ui._programBootTimer = null;
     var bootEl = win.querySelector('.program-boot');
     var uiEl = win.querySelector('.program-ui');
     var li = 0;
@@ -2499,12 +2495,14 @@
         li += 1; return;
       }
       global.clearInterval(bootTimer);
+      LOS.ui._programBootTimer = null;
       bootEl.style.display = 'none';
       uiEl.style.display = 'block';
       if (file.websearch) renderAltaVista(uiEl);
       else if (file.icq) renderIcq(uiEl);
       else renderGenericProgram(uiEl, file);
     }, 260);
+    LOS.ui._programBootTimer = bootTimer;
 
     function renderAltaVista(box) {
       box.innerHTML = '<div class="av-page">' +
@@ -2591,7 +2589,7 @@
   LOS.ui.openProgramWindow = openProgramWindow;
   LOS.bus.on('program:open', openProgramWindow);
 
-  LOS.ui._testSvg = svgSchema; // v1.1.14: тест миниатюр
+  LOS.ui._testSvg = svgSchema; // v1.1.15: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {

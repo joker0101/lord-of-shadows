@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.14: штамп сборки', LOS.BUILD === 'v1.1.14');
+    check('v1.1.15: штамп сборки', LOS.BUILD === 'v1.1.15');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3452,6 +3452,33 @@ function finish() {
     const svgPc = LOS.ui && LOS.ui._testSvg ? LOS.ui._testSvg('pc', 'PC-01') : null;
     const svgSrv = LOS.ui._testSvg ? LOS.ui._testSvg('isp', 'ISP-1') : '';
     check('v1.1.14: миниатюры ПК (монитор) и сервера (стойка) различаются', !!svgPc && svgPc.indexOf('machine-svg--pc') >= 0 && svgSrv.indexOf('machine-svg--server') >= 0 && svgSrv.indexOf('srv-light') >= 0);
+  })();
+
+
+  // ============================ v1.1.15: вход в ПК всегда работает; Князь на своей полосе ============================
+  console.log('\n== v1.1.15 ==');
+  (() => {
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    // терминал открывается даже под обратным отсчётом (без редиректа в диспетчер)
+    const nt = LOS.state.nodes['PC-03'];
+    nt.owned = true; nt.lost = false; nt.offline = false; LOS.ensureAvNode(nt);
+    nt.countdownSec = 30; nt.countdown = 5;
+    LOS.terminal.open('PC-03');
+    const termOk = LOS.terminal.openNodeId === 'PC-03' && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open');
+    LOS.terminal.close();
+    // удаление копии сбрасывает отсчёт; перезахват не наследует старый таймер
+    const nd = LOS.state.nodes['PC-04'];
+    nd.owned = true; nd.lost = false; LOS.ensureAvNode(nd); nd.countdownSec = 2; nd.countdown = 1;
+    LOS.avDeleteCopy('PC-04');
+    const clearedOnDelete = nd.lost === true && nd.countdownSec === null && nd.countdown === null;
+    nd.countdownSec = 3; // устаревший остаток (старый сейв глюканул бы без фикса)
+    nd.capturing = true; nd.captureLostAtStart = true; nd.captureEnd = 0; nd.captureDuration = 1000;
+    nd.visible = true; nd.offline = false; nd.hidden = false;
+    LOS.tickCaptures();
+    const clearedOnRecapture = nd.owned === true && nd.lost === false && nd.countdownSec === null;
+    check('v1.1.15: терминал открывается под отчётом; удаление/перезахват сбрасывают countdownSec',
+      termOk && clearedOnDelete && clearedOnRecapture, [termOk, clearedOnDelete, clearedOnRecapture].join('/'));
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

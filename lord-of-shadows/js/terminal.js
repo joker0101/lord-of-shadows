@@ -99,11 +99,8 @@
         : 'Машина отключена: терминал недоступен.');
       return;
     }
-    // v1.1.12: узел под обратным отчётом — вместо терминала открывается диспетчер задач
-    if (guardNode && guardNode.owned && guardNode.countdown > 0 && LOS.ui && LOS.ui.openDispatcher) {
-      LOS.ui.openDispatcher(nodeId);
-      return;
-    }
+    // v1.1.15: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
+    // машины и чипом атаки; раньше редирект в диспетчер блокировал вход в ПК под отчётом)
     if (!LOS.terminal.modal) {
       var modal = doc.createElement('div');
       modal.className = 'modal terminal-modal';
@@ -200,8 +197,9 @@
     var esc = LOS.util.escapeHtml;
     function row(path, label) {
       var file = DATA.terminal.files[path];
+      var mark = file.websearch ? ' [WWW]' : file.icq ? ' [ICQ]' : file.type === 'program' ? ' [программа]' : '';
       return '<div class="term-file' + (file.valuable ? ' is-valuable' : '') + '" data-path="' + esc(path) + '">' +
-        esc(label) + '</div>';
+        esc(label) + esc(mark) + '</div>';
     }
     var paths = LOS.terminal.filesFor(nodeId);
     var html = '';
@@ -409,6 +407,7 @@
   LOS.terminal.bankGameTry = bankGameTry;
 
   LOS.terminal.close = function () {
+    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.1.15: окно программы не висит после закрытия терминала
     if (LOS.terminal.modal) {
       LOS.terminal.modal.classList.remove('is-open');
       LOS.terminal.openNodeId = null;
