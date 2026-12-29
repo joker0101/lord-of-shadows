@@ -101,10 +101,11 @@ body {
 }
 
 .menu-title {
-  font-family: "Arial Black", "Segoe UI Black", Arial, sans-serif;
+  font-family: Impact, Haettenschweiler, "Arial Narrow Bold", "Arial Black", sans-serif;
   font-weight: 900;
-  font-size: clamp(18px, 5vw, 28px);
-  letter-spacing: 0.02em;
+  font-size: clamp(20px, 6.5vw, 36px);
+  letter-spacing: 0.04em;
+  line-height: 1.1;
   white-space: nowrap;
   color: var(--green);
   text-shadow: 0 0 18px rgba(0, 255, 156, 0.35);

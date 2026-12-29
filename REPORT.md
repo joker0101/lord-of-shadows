@@ -767,3 +767,17 @@ jsdom — BUILD=v1.1.10.5, подёргивание и кракозябры в �
 Проверки: smoke **521 ✓** (новая проверка правила .menu-title); jsdom — computed
 `fontFamily=Arial Black…`, `fontSize=28px`, `fontWeight=900`, `whiteSpace=nowrap`.
 Ошибок нет. `play.html` 537 370 байт (1 style + 14 script).
+
+
+## v1.1.10.7 — заголовок: высокий Impact вместо Arial Black (`image-39`)
+
+Правка игрока по скриншоту v1.1.10.6: Arial Black широкий и приземистый,
+заголовок упирался в рамку окна. Подобрали другой шрифт — **Impact**
+(высокий узкий тяжёлый): буквы выше при заметно меньшей ширине, заголовок
+влезает в окно 420px с запасом. Кегль `clamp(20px, 6.5vw, 36px)`, вес 900,
+межбуквенный 0,04em, `line-height: 1.1`, `nowrap`. Остальное не тронуто;
+пауза использует тот же класс `.menu-title`.
+
+Проверки: smoke **521 ✓** (проверка правила заголовка обновлена на Impact);
+jsdom — computed `fontFamily=Impact…`, `fontSize=36px`, `fontWeight=900`.
+Ошибок нет. `play.html` 537 414 байта (1 style + 14 script).
