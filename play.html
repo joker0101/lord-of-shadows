@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.7 -->
+<!-- build: v1.1.10.8 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -108,12 +108,21 @@ body {
   box-shadow: 0 0 60px rgba(0, 255, 156, 0.06);
 }
 
+/* Пиксельный шрифт заголовка: k8x12+ (subset латиница+цифры), SIL OFL 1.1, Copyright (c) 2024 Mark Li (itmarkibfb@gmail.com) */
+@font-face {
+  font-family: "k8x12 Pixel";
+  src: url("data:font/woff2;base64,AAEAAAAKAIAAAwAgT1MvMmm+Y+gAAAEoAAAAYGNtYXABawFYAAACFAAAAFxnbHlmS8i8uQAAAvwAAA4WaGVhZCkjWb8AAACsAAAANmhoZWEGpgMmAAAA5AAAACRobXR4BXgAZAAAAYgAAACMbG9jYYCTfTwAAAJwAAAAim1heHAATwA8AAABCAAAACBuYW1lAAYAAAAAERQAAAAGcG9zdP+fAGQAABEcAAAAIAABAAAAAQAAzCJzb18PPPUAAwSwAAAAAN/3L1cAAAAA51jllwAA/zgCvAPoAAAADAACAAAAAAAAAAEAAAPo/zgAAAMgAAAAZAK8AGgAAAAAAAAAAAAAAAAAAAACAAEAAABEADoACgAAAAAAAgAAAAAAAAAAAAAAAAAAAAAABAMZAfQABQAABLAEsAAAAlgEsASwAAACWABkAfQAAAIABgAAAAAAAAAAAAABAAAAAAAAAAAAAAAASVRNSwHAACAAegPo/zgAAAPoAMgAAAABAAAAAAJYA4QAAAAgAAADIAAAAZAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAAAAAAABkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQASAAAAA4ACAACAAYAIAAuADoAWgBfAHr//wAAACAALQAwAEEAXwBh////4f/V/9T/zv/K/8kAAQAAAAAAAAAAAAAAAAAAAAAAVwBXAGMAbgCPAKMAxwD1AQ0BMQFZAXEBnQHGAdcB8gITAjYCTAJhAnQCkwKpAr0C0wLwAv4DEwMnA0UDXgN7A5oDygPbA+wEAwQYBD4EVwR1BIEEnQS1BNgE8QUOBSUFRwVdBW8FiwWnBbYFyAXcBfoGEwYrBkEGXwZ2BocGngazBtQG7wcLAAAACgAA/zgCvAPoAAMABwANABMAGQAdACEAJQA1ADkAACUjFTMBFSE1ESM1MzUzATMVIxUjEREzFTMVNxUjNRE1MxUBNSEVExEhETMVMxEzFTMVIxUzETcVIzUBkGRk/nACvMhkZP1EyGRkZGTIZMj+1AEsyP1EZGRkyGTIZGRkZAPoZGT+DGTI/nBkZAEsASzIZGRkZP7UZGQBkGRk/gz+cAEsyAGQZMhkASzIZGQAAQAAASwBLAGQAAMAABE1IRUBLAEsZGQAAQBkAAAAyABkAAMAADM1MxVkZGRkAAMAAAAAASwDhAALAA8AEwAANREzETMRMxEjESMRFTUzFQM1MxVkZGRkZGRkZGQCvP7UASz9RAEs/tRkZGQDIGRkAAEAAAAAASwDhAALAAAxNTMRIzUzNTMRMxVkZGRkZGQCWGRk/OBkAAAEAAAAAAEsA4QABQAJABEAFQAAMREzFTMVATUzFRE1MxEzESMVAzUzFWTI/tRkZGRkZGQBLMhkAljIyP7UyAEs/tTIAfRkZAAGAAAAAAEsA4QAAwAHAAsAEwAXABsAADU1MxUDNTMVETUzFQM1MxEzESMVAzUzFRERMxFkZGRkZGRkZGRkZGTIyAH0yMj9qGRkAZBkASz+1GQBkGRk/UQBLP7UAAIAAAAAASwDhAAJAA0AADURMzUzNTMRIzUnMzUjZGRkZGRkZMgBLMjI/HzIZMgAAAQAAAAAASwDhAADAA0AEQAVAAA1NTMVAxEhFSMVMxUjFRE1MxU1ETMRZGQBLMhkZGRkZMjIASwB9GTIZGT+cGRkZAGQ/nAAAAUAAAAAASwDhAAHAAsADwATABcAADURMxEzFSMRFTUzFQM1MxURETMRAzUzFWRkZGRkZGRkZGQCvP7UZP7UZGRkAyBkZP1EASz+1AH0yMgAAgAAAAABLAOEAAcACwAAETUhESMRIxURETMRASxkZGQCvMj+cAEsZP1EAfT+DAAABQAAAAABLAOEAAsADwATABcAGwAANREzNTM1MxUjFSMRAzUzFRE1MxUDNTMVEREzEWRkZGRkZGRkZGRkZAEsyMjIyP7UAfTIyP2oZGQDIGRk/UQBLP7UAAUAAAAAASwDhAADAAcACwATABcAADU1MxUDETMRETUzFQM1MxEzESMRAzUzFWRkZGRkZGRkZGRkyMgBkAEs/tT+DGRkAZBkASz9RAEsAZBkZAACAGQAAADIAlgAAwAHAAAzNTMVAzUzFWRkZGRkZAH0ZGQAAgAAAAABLAOEAAsADwAAMREzETMRMxEjESMRETUzFWRkZGRkZAMg/nABkPzgASz+1AMgZGQAAwAAAAABLAOEAAsADwATAAAxETMVIxEzFSMRMxU1ETMRAxEzEchkZGRkZGRkA4Rk/tRk/tRkZAEs/tQBkAEs/tQABQAAAAABLAOEAAMABwALAA8AEwAANREzERU1MxUDNTMVETUzFQM1MxVkZGRkZGRkZAK8/URkZGQDIGRk/UTIyAH0yMgAAAIAAAAAASwDhAAHAAsAADERMxUjETMVNREzEchkZGQDhGT9RGRkArz9RAAAAQAAAAABLAOEAAsAADERIRUjETMVIxEzFQEsyGRkyAOEZP7UZP7UZAAAAQAAAAABLAOEAAkAADERIRUjETMVIxEBLMhkZAOEZP7UZP5wAAAEAAAAAAEsA4QAAwAJAA0AEQAANREzERU1MxEzEQM1MxUVNTMVZGRkyGRkZAK8/URkZAGQ/gwDIGRkyMjIAAEAAAAAASwDhAALAAAxETMRMxEzESMRIxFkZGRkZAOE/nABkPx8AZD+cAAAAQAAAAABLAOEAAsAADE1MxEjNSEVIxEzFWRkASxkZGQCvGRk/URkAAMAAAAAASwDhAADAAcACwAANTUzFRU1MxU1ETMRZGRkZMjIZGRkZAMg/OAAAwAAAAABLAOEAAcACwAPAAAxETMRMxUjETMRMxEDETMRZGRkZGRkZAOE/tTI/nABkP5wAlgBLP7UAAEAAAAAASwDhAAFAAAxETMRMxVkyAOE/OBkAAABAAAAAAEsA4QACwAAMREzFTM1MxEjESMRZGRkZGQDhGRk/HwBkP5wAAACAAAAAAEsA4QABQAJAAAxETMVIxEzETMRyGRkZAOEZPzgAyD84AAABAAAAAABLAOEAAMABwALAA8AADURMxEVNTMVAzUzFRERMxFkZGRkZGQCvP1EZGRkAyBkZP1EArz9RAAAAgAAAAABLAOEAAkADQAAMREzFSMRMxUjERMRMxHIZGRkZGQDhGT+1GT+cAH0ASz+1AADAAAAAAEsA4QACQANABEAADURMxEzETMRIzUxMzUjETUzFWRkZMhkZGRkArz+DAH0/OBkZAJYZGQAAwAAAAABLAOEAAkADQARAAAxETMVIxEzFSMRMxEzEQMRMxHIZGRkZGRkZAOEZP7UZP5wAZD+cAH0ASz+1AAHAAAAAAEsA4QAAwAHAAsADwATABcAGwAANTUzFQMRMxERNTMVAzUzFQM1MxURETMRAzUzFWRkZGRkZGRkZGRkZMjIAZABLP7U/gxkZAGQZGQBkGRk/UQBLP7UAfTIyAABAAAAAAEsA4QABwAAETUhFSMRIxEBLGRkAyBkZPzgAyAAAQAAAAABLAOEAAcAADERMxEzETMRZGRkA4T84AMg/HwAAAMAAAAAASwDhAADAAcACwAANREzERU1MxU1ETMRZGRkyAK8/UTIyMjIArz9RAABAAAAAAEsA4QACwAAMREzETMRMxEjNSMVZGRkZGQDhP5wAZD8fGRkAAAEAAAAAAEsA4QABwALAA8AEwAAMREzETMRIxEDETMRExEzEQMRMxFkZGRkZGRkZGQBLAEs/tT+1AJYASz+1P2oASz+1AJYASz+1AAAAwAAAAABLAOEAAMABwALAAARETMZAjMZAjMRZGRkAfQBkP5w/gwB9P4MAfQBkP5wAAADAAAAAAEsA4QABQALAA8AADERMxUzFQE1IREjNQMRMxFkyP7UASxkZGQBLMhkAyBk/tTI/gwBLP7UAAABAAD/nAEsAAAAAwAAMSEVIQEs/tRkAAACAAAAAAEsAlgADQARAAA1NTM1MzUzESM1MzUjFQM1MxVkZGTIZGRkyGTIZGT+DGTIyAGQZGQAAAIAAAAAASwDhAAJAA0AADERMxEzFSMRMxU1ETMRZGRkZGQDhP7UZP5wZGQBkP5wAAUAAAAAASwCWAADAAcACwAPABMAADURMxEVNTMVAzUzFRE1MxUDNTMVZGRkZGRkZGQBkP5wZGRkAfRkZP5wZGQBLGRkAAACAAAAAAEsA4QAAwANAAA1ETMRFTUzESM1MxEzEWRkZGRkZAGQ/nBkZAGQZAEs/HwAAAMAAAAAASwCWAAJAA0AEQAANREzFTM1MxEjFRU1MxUDNTMVZGRkyMjIZGQBkMjI/tRkZGRkAfRkZAABAAAAAAEsA4QADQAAETUzETMVIxUzFSMRIxFkyGRkZGQB9GQBLGTIZP4MAfQABAAA/5wBLAJYAAMABwALABUAADE1MxUDNTMVETMVIxE1MzUjNTMRIzVkZGRkZGRkyGRkZAEsyMj+1GQBLGTIZP2oyAACAAAAAAEsA4QABwALAAAxETMRMxUjETMRMxFkZGRkZAOE/tRk/gwB9P4MAAIAZAAAAMgDhAADAAcAADMRMxEDNTMVZGRkZAJY/agDIGRkAAQAAP+cASwDhAADAAcACwAPAAAxNTMVMTMVIzcRMxEDNTMVZGRkZGRkZMjIZGQCWP2oAyBkZAAAAwAAAAABLAOEAAcACwAPAAAxETMRMxUjETMRMxEDNTMVZGRkZGRkZAOE/gxk/tQBLP7UAZDIyAABAAAAAADIA4QABQAAETUzESMRyGQDIGT8fAMgAAABAAAAAAEsAlgACQAAMREzFTMRIzUjFchkZGQCWGT+DMjIAAACAAAAAAEsAlgABQAJAAAxETMVIxEzETMRyGRkZAJYZP4MAfT+DAAABAAAAAABLAJYAAMABwALAA8AADURMxEVNTMVAzUzFRERMxFkZGRkZGQBkP5wZGRkAfRkZP5wAZD+cAAAAgAA/5wBLAJYAAkADQAAFREzFSMRMxUjFRMRMxHIZGRkZGRkArxk/tRkyAEsASz+1AACAAD/nAEsAlgAAwANAAA1ETMRFTUzESM1MxEjNWRkZMhkyAEs/tRkZAEsZP1EyAACAAAAAAEsAlgABwALAAAxETMVMxUjERM1MxVkZGRkZAJYZGT+cAH0ZGQAAAMAAAAAASwCWAALAA8AEwAAMTUzNSM1MxUzFSMVAzUzFTU1MxXIZGRkZMhkyGTIZGTIZAGQZGRkZGQAAAEAAAAAASwDIAANAAARNTM1MxUzFSMRMxUjEWRkZGRkyAH0ZMjIZP5wZAH0AAABAAAAAAEsAlgABwAAMREzETMRMxFkZGQCWP4MAfT9qAAAAwAAAAABLAJYAAMABwALAAA1ETMRFTUzFTURMxFkZGTIAZD+cMjIyMgBkP5wAAEAAAAAASwCWAALAAAxETMRMxEzESM1IxVkZGRkZAJY/tQBLP2oZGQAAAQAAAAAASwCWAAHAAsADwATAAAxNTM1MxUjFQM1MxUTNTMVAzUzFWRkZGRkZGRkZMjIyMgBkMjI/nDIyAGQyMgAAAMAAP+cASwCWAADAAcADwAAMTMVIxERMxEVNTMRMxEjNcjIZGRkZGQBkAEs/tRkZAEs/ajIAAMAAAAAASwCWAAFAAsADwAAMTUzFTMVATUhFSM1AzUzFWTI/tQBLGRkZMhkZAH0ZMhk/tTIyAAAAAAAAAAABgAAAAMAAAAAAAD/nABkAAAAAAAAAAAAAAAAAAAAAAAAAAA=") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 .menu-title {
-  font-family: Impact, Haettenschweiler, "Arial Narrow Bold", "Arial Black", sans-serif;
-  font-weight: 900;
-  font-size: clamp(20px, 6.5vw, 36px);
-  letter-spacing: 0.04em;
-  line-height: 1.1;
+  font-family: "k8x12 Pixel", Impact, sans-serif;
+  font-weight: 400;
+  font-size: clamp(24px, 11vw, 52px);
+  letter-spacing: 0.01em;
+  line-height: 1.15;
   white-space: nowrap;
   color: var(--green);
   text-shadow: 0 0 18px rgba(0, 255, 156, 0.35);
@@ -4277,7 +4286,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.7';
+  LOS.BUILD = 'v1.1.10.8';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4356,13 +4365,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.7: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.7: переведённые себе деньги
-    balances: {},            // v1.1.10.7: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.7: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.7: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.7: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.7: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.8: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.8: переведённые себе деньги
+    balances: {},            // v1.1.10.8: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.8: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.8: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.8: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.8: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5146,7 +5155,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.7: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.8: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5168,7 +5177,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.7) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.8) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5587,7 +5596,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.7: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.8: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5820,8 +5829,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.7: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.7: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.8: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.8: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
