@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.13: штамп сборки', LOS.BUILD === 'v1.1.10.13');
+    check('v1.1.10.14: штамп сборки', LOS.BUILD === 'v1.1.10.14');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3017,7 +3017,7 @@ function finish() {
     check('v1.1.10.10: LORD OF SHADOWS.EXE — острый пиксельный Micro 5 без скруглений (вшит woff2 base64), влезает в окно',
       cssSrc1106.indexOf('@font-face') >= 0 && cssSrc1106.indexOf('data:font/woff2;base64,') >= 0 &&
       titleRule1106.indexOf('Micro 5') >= 0 && titleRule1106.indexOf('font-weight: 400') >= 0 &&
-      titleRule1106.indexOf('clamp(24px, 10.5vw, 50px)') >= 0 && titleRule1106.indexOf('white-space: nowrap') >= 0);
+      titleRule1106.indexOf('clamp(24px, 10.8vw, 53px)') >= 0 && titleRule1106.indexOf('white-space: nowrap') >= 0);
   })();
 
 
@@ -3025,11 +3025,11 @@ function finish() {
   console.log('\n== v1.1.10.11 ==');
   (() => {
     const uiSrc1111 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
-    check('v1.1.10.13: при гличе заголовок — только целые подмены Micro 5 (LORD OF FUCK.EXE / EVEL / WORLD), по буквам не портится',
+    check('v1.1.10.14: при гличе заголовок — подмены Micro 5 + краказябры только его глифами (TITLE_GIBBERISH), шрифт не меняется',
       uiSrc1111.indexOf('GLITCH_TITLES') >= 0 && uiSrc1111.indexOf('LORD OF FUCK.EXE') >= 0 &&
       uiSrc1111.indexOf('LORD OF EVEL.EXE') >= 0 && uiSrc1111.indexOf('LORD OF WORLD.EXE') >= 0 &&
       uiSrc1111.indexOf('GLITCH_TITLES[Math.floor(Math.random()') >= 0 &&
-      uiSrc1111.indexOf('if (elm === titleEl) {') >= 0);
+      uiSrc1111.indexOf('if (elm === titleEl) {') >= 0 && uiSrc1111.indexOf('TITLE_GIBBERISH') >= 0);
     const titleRule1112 = (require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8').match(/\.menu-title\s*\{[^}]*\}/) || [''])[0];
     check('v1.1.10.12: заголовок всегда заглавными (text-transform: uppercase) тем же шрифтом Micro 5',
       titleRule1112.indexOf('text-transform: uppercase') >= 0 && titleRule1112.indexOf('Micro 5') >= 0);

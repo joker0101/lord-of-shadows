@@ -216,6 +216,7 @@
     }
     var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
     var GLITCH_TITLES = ['LORD OF FUCK.EXE', 'LORD OF EVEL.EXE', 'LORD OF WORLD.EXE']; // v1.1.10.12: подмены названия — ЗАГЛАВНЫМИ и с .EXE, как заголовок
+    var TITLE_GIBBERISH = '#@$%&*<>/\\|~^=+;:?0123456789'; // v1.1.10.14: краказябры только глифами Micro 5
     function corruptMenuWindow() {
       var els = [];
       var titleEl = screen.querySelector('.menu-title');
@@ -225,12 +226,21 @@
         if (btns[i].id !== 'menu-mute') els.push(btns[i]);
       }
       els.forEach(function (elm) {
-        if (elm === titleEl) { // v1.1.10.13: название игры — всегда целиком Micro 5; по буквам не портим (кракозябры ушли бы в чужой шрифт)
-          if (Math.random() < 0.45) {
-            var origTitle = elm.textContent;
-            if (origTitle) {
+        if (elm === titleEl) { // v1.1.10.14: название — всегда Micro 5: целая подмена либо краказябры его же глифами
+          var origTitle = elm.textContent;
+          if (origTitle) {
+            if (Math.random() < 0.45) {
               menuGlitchSaved.push({ el: elm, text: origTitle });
               elm.textContent = GLITCH_TITLES[Math.floor(Math.random() * GLITCH_TITLES.length)];
+            } else if (Math.random() < 0.65) {
+              menuGlitchSaved.push({ el: elm, text: origTitle });
+              var tchars = origTitle.split('');
+              var thits = 1 + Math.floor(Math.random() * 2);
+              for (var tNo = 0; tNo < thits; tNo += 1) {
+                var tPos = Math.floor(Math.random() * tchars.length);
+                if (tchars[tPos] !== ' ') tchars[tPos] = TITLE_GIBBERISH[Math.floor(Math.random() * TITLE_GIBBERISH.length)];
+              }
+              elm.textContent = tchars.join('');
             }
           }
           return;
