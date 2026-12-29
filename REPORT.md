@@ -802,3 +802,22 @@ jsdom — computed `fontFamily=Impact…`, `fontSize=36px`, `fontWeight=900`.
 jsdom — computed `fontFamily=k8x12 Pixel…`, `fontSize=52px`; подмножество
 проверено fontTools (все глифы заголовка на месте). Ошибок нет.
 `play.html` 543 590 байт (1 style + 14 script).
+
+
+## v1.1.10.9 — шрифт заголовка подобран под образец с картинки (Pixelify Sans Bold)
+
+Правка игрока (`image-41`): нужен пиксельный шрифт, похожий на присланный
+образец (жирные блочные буквы Atarashipikuseru). Точный файл по-прежнему
+недоступен из песочницы, поэтому кандидатов отрисовали Pillow одним
+размером букв и сравнили с образцом визуально: Press Start 2P — слишком
+широкий/тонкий, Silkscreen Bold — приземистый, Silkscreen Regular —
+тонкий, DotGothic16 — без латиницы в сабсете. Ближе всех по пропорциям
+(ширина строки/высота букв) и толщине штриха оказался **Pixelify Sans
+Bold**: его подмножество (5,1 КБ woff2, SIL OFL 1.1) вшито base64
+`@font-face`; заголовок — `clamp(15px, 6.6vw, 32px)`, вес 700, влезает
+в окно 420px (~340px ширины при 32px). Рендер-превью при 32px проверено
+глазом до встраивания. Предыдущий k8x12+ убран.
+
+Проверки: smoke **521 ✓** (проверка @font-face/Pixelify Sans обновлена);
+jsdom — computed `fontFamily=Pixelify Sans…`, `fontSize=32px`, `fontWeight=700`.
+Ошибок нет. `play.html` 544 478 байт (1 style + 14 script).
