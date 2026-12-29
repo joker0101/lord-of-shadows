@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.4 -->
+<!-- build: v1.1.10.5 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -1515,11 +1515,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .menu-code { position: absolute; inset: 0; margin: 0; padding: 16px 20px; overflow: hidden; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 13px; line-height: 1.65; color: #42d98b; text-shadow: 0 0 6px rgba(66,217,139,0.28); transition: opacity 1.2s ease; }
 .menu-code.is-fading { opacity: 0; }
-.menu-code.is-glitching { animation: menuCodeGlitch 0.13s steps(2, end) infinite; }
-@keyframes menuCodeGlitch {
-  0% { transform: translate(2px, -1px) skewX(-3deg); text-shadow: 2px 0 rgba(255, 45, 120, 0.6), -3px 0 rgba(60, 255, 220, 0.6), 0 0 6px rgba(66, 217, 139, 0.28); filter: hue-rotate(18deg) contrast(1.25); }
-  50% { transform: translate(-3px, 1px) skewX(2deg); text-shadow: -3px 0 rgba(255, 45, 120, 0.5), 3px 0 rgba(60, 255, 220, 0.5); filter: hue-rotate(-12deg) contrast(1.15); }
-  100% { transform: translate(1px, 0) skewX(-1deg); text-shadow: 2px 0 rgba(255, 45, 120, 0.4), -2px 0 rgba(60, 255, 220, 0.4); }
+.screen-menu.is-glitching { animation: menuTwitch 0.16s steps(2, end) infinite; }
+@keyframes menuTwitch {
+  0% { transform: translate(1px, 0); }
+  50% { transform: translate(-1px, 1px); }
+  100% { transform: translate(0, -1px); }
 }
 .menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 16px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); }
 .menu-face.is-glitch { animation: menuGlitch 0.74s steps(1) both; }
@@ -1549,9 +1549,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .bank-feed { min-height: 48px; white-space: pre-wrap; color: #ffb020; margin: 0 0 12px; }
 
 /* v1.1.10.2: окно паузы */
-.pause-box { display: flex; flex-direction: column; gap: 10px; min-width: 280px; }
-.pause-title { color: var(--green); letter-spacing: 0.2em; text-align: center; margin-bottom: 4px; }
-.pause-btn { width: 100%; }
+/* v1.1.10.5: пауза — то же окно, что на стартовом экране (.menu-box/.menu-title/.menu-btn) */
 
 </style>
 </head>
@@ -4275,7 +4273,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.4';
+  LOS.BUILD = 'v1.1.10.5';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4354,13 +4352,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.4: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.4: переведённые себе деньги
-    balances: {},            // v1.1.10.4: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.4: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.4: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.4: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.4: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.5: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.5: переведённые себе деньги
+    balances: {},            // v1.1.10.5: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.5: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.5: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.5: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.5: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5144,7 +5142,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.4: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.5: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5166,7 +5164,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.4) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.5) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5585,7 +5583,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.4: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.5: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5818,8 +5816,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.4: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.4: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.5: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.5: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
@@ -9630,13 +9628,44 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       if (Date.now() < glitchUntil) txt = corruptText(txt);
       pre.textContent = txt;
     }
+    var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
+    function corruptMenuWindow() {
+      var els = [];
+      var titleEl = screen.querySelector('.menu-title');
+      if (titleEl) els.push(titleEl);
+      var btns = screen.querySelectorAll('.menu-btn');
+      for (var i = 0; i < btns.length; i += 1) {
+        if (btns[i].id !== 'menu-mute') els.push(btns[i]);
+      }
+      els.forEach(function (elm) {
+        if (Math.random() < 0.35) return; // часть элементов в эту вспышку цела
+        var orig = elm.textContent;
+        if (!orig) return;
+        menuGlitchSaved.push({ el: elm, text: orig });
+        var chars = orig.split('');
+        var hits = 1 + Math.floor(Math.random() * 2);
+        for (var hNo = 0; hNo < hits; hNo += 1) {
+          var pos = Math.floor(Math.random() * chars.length);
+          if (chars[pos] !== ' ') chars[pos] = GIBBERISH[Math.floor(Math.random() * GIBBERISH.length)];
+        }
+        elm.textContent = chars.join('');
+      });
+    }
+    function restoreMenuWindow() {
+      menuGlitchSaved.forEach(function (rec) { rec.el.textContent = rec.text; });
+      menuGlitchSaved = [];
+    }
     function scheduleGlitch() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          var glitchDur = 500 + Math.random() * 900; // v1.1.10.4: дольше и визуально заметнее
+          var glitchDur = 500 + Math.random() * 900;
           glitchUntil = Date.now() + glitchDur;
-          pre.classList.add('is-glitching');
-          global.setTimeout(function () { pre.classList.remove('is-glitching'); }, glitchDur);
+          screen.classList.add('is-glitching'); // v1.1.10.5: слабое подёргивание всего экрана
+          corruptMenuWindow();
+          global.setTimeout(function () {
+            screen.classList.remove('is-glitching');
+            restoreMenuWindow();
+          }, glitchDur);
         }
         scheduleGlitch();
       }, 2500 + Math.random() * 4500);
@@ -10014,22 +10043,43 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       var modal = doc.createElement('div');
       modal.className = 'modal pause-modal';
       modal.innerHTML = [
-        '<div class="modal__box pause-box">',
-        '  <div class="pause-title">ПАУЗА</div>',
-        '  <button type="button" class="btn pause-btn" id="pause-resume">Продолжить</button>',
-        '  <button type="button" class="btn pause-btn" id="pause-music">Музыка</button>',
-        '  <button type="button" class="btn pause-btn" id="pause-settings">Настройки</button>',
-        '  <button type="button" class="btn pause-btn" id="pause-tomenu">В главное меню</button>',
+        '<div class="menu-box pause-box">',
+        '  <div class="menu-title">' + DATA.ui.menu.title + '</div>',
+        '  <div class="menu-list">',
+        '    <button type="button" class="menu-btn" id="pause-new">Новая игра</button>',
+        '    <button type="button" class="menu-btn" id="pause-resume">Продолжить</button>',
+        '    <button type="button" class="menu-btn" id="pause-music">МУЗЫКА</button>',
+        '    <button type="button" class="menu-btn" id="pause-settings">Настройки</button>',
+        '    <button type="button" class="menu-btn" id="pause-about">Об игре</button>',
+        '    <button type="button" class="menu-btn" id="pause-fullscreen">Полный экран</button>',
+        '    <button type="button" class="menu-btn" id="pause-tomenu">В главное меню</button>',
+        '    <button type="button" class="menu-btn menu-mute" id="pause-mute"></button>',
+        '  </div>',
         '</div>'
       ].join('');
       doc.body.appendChild(modal);
       LOS.ui.pausePanel = modal;
+      LOS.ui.paintPauseMute = function () {
+        var muted = !!(LOS.audio && LOS.audio.muted);
+        var mb = modal.querySelector('#pause-mute');
+        if (mb) mb.textContent = muted ? '\u266a МУЗЫКА: ВЫКЛ' : '\u266a МУЗЫКА: ВКЛ';
+      };
+      LOS.ui.paintPauseMute();
       modal.querySelector('#pause-resume').addEventListener('click', function () { setPaused(false); });
+      modal.querySelector('#pause-new').addEventListener('click', function () { closePauseMenu(); onMenu('new'); if (LOS.ui.hudRefs.action_pause) LOS.ui.hudRefs.action_pause.textContent = '\u23f8'; });
       modal.querySelector('#pause-music').addEventListener('click', function () { openMusicPanel(); });
       modal.querySelector('#pause-settings').addEventListener('click', function () { openSettings(); });
+      modal.querySelector('#pause-about').addEventListener('click', function () { openAbout(); });
+      modal.querySelector('#pause-fullscreen').addEventListener('click', function () { toggleFullscreen(); });
       modal.querySelector('#pause-tomenu').addEventListener('click', function () { backToMainMenu(); });
+      modal.querySelector('#pause-mute').addEventListener('click', function () {
+        if (LOS.audio) LOS.audio.setMute(!(LOS.audio.muted));
+        LOS.ui.paintPauseMute();
+        if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
+      });
     }
     LOS.ui.pausePanel.classList.add('is-open');
+    if (LOS.ui.paintPauseMute) LOS.ui.paintPauseMute();
   }
   LOS.ui.openPauseMenu = openPauseMenu;
   function closePauseMenu() {

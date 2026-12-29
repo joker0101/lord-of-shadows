@@ -214,13 +214,44 @@
       if (Date.now() < glitchUntil) txt = corruptText(txt);
       pre.textContent = txt;
     }
+    var menuGlitchSaved = []; // v1.1.10.5: глитч затрагивает и окно меню, потом всё восстанавливается
+    function corruptMenuWindow() {
+      var els = [];
+      var titleEl = screen.querySelector('.menu-title');
+      if (titleEl) els.push(titleEl);
+      var btns = screen.querySelectorAll('.menu-btn');
+      for (var i = 0; i < btns.length; i += 1) {
+        if (btns[i].id !== 'menu-mute') els.push(btns[i]);
+      }
+      els.forEach(function (elm) {
+        if (Math.random() < 0.35) return; // часть элементов в эту вспышку цела
+        var orig = elm.textContent;
+        if (!orig) return;
+        menuGlitchSaved.push({ el: elm, text: orig });
+        var chars = orig.split('');
+        var hits = 1 + Math.floor(Math.random() * 2);
+        for (var hNo = 0; hNo < hits; hNo += 1) {
+          var pos = Math.floor(Math.random() * chars.length);
+          if (chars[pos] !== ' ') chars[pos] = GIBBERISH[Math.floor(Math.random() * GIBBERISH.length)];
+        }
+        elm.textContent = chars.join('');
+      });
+    }
+    function restoreMenuWindow() {
+      menuGlitchSaved.forEach(function (rec) { rec.el.textContent = rec.text; });
+      menuGlitchSaved = [];
+    }
     function scheduleGlitch() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          var glitchDur = 500 + Math.random() * 900; // v1.1.10.4: дольше и визуально заметнее
+          var glitchDur = 500 + Math.random() * 900;
           glitchUntil = Date.now() + glitchDur;
-          pre.classList.add('is-glitching');
-          global.setTimeout(function () { pre.classList.remove('is-glitching'); }, glitchDur);
+          screen.classList.add('is-glitching'); // v1.1.10.5: слабое подёргивание всего экрана
+          corruptMenuWindow();
+          global.setTimeout(function () {
+            screen.classList.remove('is-glitching');
+            restoreMenuWindow();
+          }, glitchDur);
         }
         scheduleGlitch();
       }, 2500 + Math.random() * 4500);
@@ -598,22 +629,43 @@
       var modal = doc.createElement('div');
       modal.className = 'modal pause-modal';
       modal.innerHTML = [
-        '<div class="modal__box pause-box">',
-        '  <div class="pause-title">ПАУЗА</div>',
-        '  <button type="button" class="btn pause-btn" id="pause-resume">Продолжить</button>',
-        '  <button type="button" class="btn pause-btn" id="pause-music">Музыка</button>',
-        '  <button type="button" class="btn pause-btn" id="pause-settings">Настройки</button>',
-        '  <button type="button" class="btn pause-btn" id="pause-tomenu">В главное меню</button>',
+        '<div class="menu-box pause-box">',
+        '  <div class="menu-title">' + DATA.ui.menu.title + '</div>',
+        '  <div class="menu-list">',
+        '    <button type="button" class="menu-btn" id="pause-new">Новая игра</button>',
+        '    <button type="button" class="menu-btn" id="pause-resume">Продолжить</button>',
+        '    <button type="button" class="menu-btn" id="pause-music">МУЗЫКА</button>',
+        '    <button type="button" class="menu-btn" id="pause-settings">Настройки</button>',
+        '    <button type="button" class="menu-btn" id="pause-about">Об игре</button>',
+        '    <button type="button" class="menu-btn" id="pause-fullscreen">Полный экран</button>',
+        '    <button type="button" class="menu-btn" id="pause-tomenu">В главное меню</button>',
+        '    <button type="button" class="menu-btn menu-mute" id="pause-mute"></button>',
+        '  </div>',
         '</div>'
       ].join('');
       doc.body.appendChild(modal);
       LOS.ui.pausePanel = modal;
+      LOS.ui.paintPauseMute = function () {
+        var muted = !!(LOS.audio && LOS.audio.muted);
+        var mb = modal.querySelector('#pause-mute');
+        if (mb) mb.textContent = muted ? '\u266a МУЗЫКА: ВЫКЛ' : '\u266a МУЗЫКА: ВКЛ';
+      };
+      LOS.ui.paintPauseMute();
       modal.querySelector('#pause-resume').addEventListener('click', function () { setPaused(false); });
+      modal.querySelector('#pause-new').addEventListener('click', function () { closePauseMenu(); onMenu('new'); if (LOS.ui.hudRefs.action_pause) LOS.ui.hudRefs.action_pause.textContent = '\u23f8'; });
       modal.querySelector('#pause-music').addEventListener('click', function () { openMusicPanel(); });
       modal.querySelector('#pause-settings').addEventListener('click', function () { openSettings(); });
+      modal.querySelector('#pause-about').addEventListener('click', function () { openAbout(); });
+      modal.querySelector('#pause-fullscreen').addEventListener('click', function () { toggleFullscreen(); });
       modal.querySelector('#pause-tomenu').addEventListener('click', function () { backToMainMenu(); });
+      modal.querySelector('#pause-mute').addEventListener('click', function () {
+        if (LOS.audio) LOS.audio.setMute(!(LOS.audio.muted));
+        LOS.ui.paintPauseMute();
+        if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
+      });
     }
     LOS.ui.pausePanel.classList.add('is-open');
+    if (LOS.ui.paintPauseMute) LOS.ui.paintPauseMute();
   }
   LOS.ui.openPauseMenu = openPauseMenu;
   function closePauseMenu() {

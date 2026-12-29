@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.4: штамп сборки', LOS.BUILD === 'v1.1.10.4');
+    check('v1.1.10.5: штамп сборки', LOS.BUILD === 'v1.1.10.5');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2977,7 +2977,35 @@ function finish() {
     const uiSrc1104 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
     check('v1.1.10.4: глитч фона усилен (класс is-glitching, 2–4 участка кракозябр, 0,5–1,4 с)',
       uiSrc1104.indexOf('is-glitching') >= 0 && uiSrc1104.indexOf('2 + Math.floor(Math.random() * 3)') >= 0 &&
-      cssSrc1104.indexOf('@keyframes menuCodeGlitch') >= 0);
+      cssSrc1104.indexOf('@keyframes menuTwitch') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.5: пауза = стартовое окно; глитч всего экрана ============================
+  console.log('\n== v1.1.10.5 ==');
+  (() => {
+    const uiSrc1105 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    const cssSrc1105 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.ui.setPaused(true);
+    const pp1105 = LOS.ui.pausePanel;
+    const pauseSrc1105 = uiSrc1105.slice(uiSrc1105.indexOf('function openPauseMenu'), uiSrc1105.indexOf('LOS.ui.openPauseMenu'));
+    const pauseLooksMenu1105 = !!pp1105 && pp1105.classList.contains('is-open') &&
+      typeof LOS.ui.paintPauseMute === 'function' &&
+      pauseSrc1105.indexOf('menu-box pause-box') >= 0 && pauseSrc1105.indexOf('menu-title') >= 0 &&
+      pauseSrc1105.indexOf('DATA.ui.menu.title') >= 0 && pauseSrc1105.indexOf('#pause-new') >= 0 &&
+      pauseSrc1105.indexOf('#pause-resume') >= 0 && pauseSrc1105.indexOf('#pause-tomenu') >= 0 &&
+      pauseSrc1105.indexOf('#pause-mute') >= 0;
+    LOS.ui.setPaused(false);
+    check('v1.1.10.5: пауза — то же окно, что на стартовом экране (menu-box, заголовок, кнопки меню)',
+      pauseLooksMenu1105);
+
+    check('v1.1.10.5: глитч всего экрана — кракозябры в окне меню с восстановлением, слабое подёргивание',
+      uiSrc1105.indexOf('corruptMenuWindow') >= 0 && uiSrc1105.indexOf('restoreMenuWindow') >= 0 &&
+      uiSrc1105.indexOf('menuGlitchSaved') >= 0 &&
+      cssSrc1105.indexOf('.screen-menu.is-glitching') >= 0 && cssSrc1105.indexOf('@keyframes menuTwitch') >= 0 &&
+      cssSrc1105.indexOf('@keyframes menuCodeGlitch') < 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
