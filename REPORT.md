@@ -821,3 +821,19 @@ Bold**: его подмножество (5,1 КБ woff2, SIL OFL 1.1) вшито
 Проверки: smoke **521 ✓** (проверка @font-face/Pixelify Sans обновлена);
 jsdom — computed `fontFamily=Pixelify Sans…`, `fontSize=32px`, `fontWeight=700`.
 Ошибок нет. `play.html` 544 478 байт (1 style + 14 script).
+
+
+## v1.1.10.10 — заголовок: острый Micro 5 вместо округлого Pixelify Sans (`image-42`)
+
+Правка игрока: Pixelify Sans «какой-то закруглённый», нужен без скруглений,
+ближе к образцу Atarashipikuseru. Кандидаты с Fontsource (npm) отрисованы
+Pillow на одной высоте букв и сравнены с образцом: VT323 и Tiny5 Regular —
+слишком тонкие; Tiny5 900 — приземистый, просветы букв щелевидные;
+Micro 5 — острые квадратные углы, открытые просветы, пропорции ближе всех
+к образцу. Вшит его сабсет (11 КБ woff2, SIL OFL 1.1, Google Fonts)
+base64 `@font-face`; заголовок `clamp(24px, 10.5vw, 50px)` — при 50px
+строка ~330px и влезает в окно 420px. Рендер при 50px проверен глазом.
+
+Проверки: smoke **521 ✓**; jsdom — computed `fontFamily="Micro 5"…`,
+`fontSize=50px`, `fontWeight=400`. Ошибок нет. `play.html` 552 286 байт
+(1 style + 14 script).

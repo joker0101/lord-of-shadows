@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.9: штамп сборки', LOS.BUILD === 'v1.1.10.9');
+    check('v1.1.10.10: штамп сборки', LOS.BUILD === 'v1.1.10.10');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3014,10 +3014,10 @@ function finish() {
   (() => {
     const cssSrc1106 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
     const titleRule1106 = (cssSrc1106.match(/\.menu-title\s*\{[^}]*\}/) || [''])[0];
-    check('v1.1.10.9: LORD OF SHADOWS.EXE — пиксельный Pixelify Sans Bold (вшит woff2 base64), подобран под образец, влезает в окно',
+    check('v1.1.10.10: LORD OF SHADOWS.EXE — острый пиксельный Micro 5 без скруглений (вшит woff2 base64), влезает в окно',
       cssSrc1106.indexOf('@font-face') >= 0 && cssSrc1106.indexOf('data:font/woff2;base64,') >= 0 &&
-      titleRule1106.indexOf('Pixelify Sans') >= 0 && titleRule1106.indexOf('font-weight: 700') >= 0 &&
-      titleRule1106.indexOf('clamp(15px, 6.6vw, 32px)') >= 0 && titleRule1106.indexOf('white-space: nowrap') >= 0);
+      titleRule1106.indexOf('Micro 5') >= 0 && titleRule1106.indexOf('font-weight: 400') >= 0 &&
+      titleRule1106.indexOf('clamp(24px, 10.5vw, 50px)') >= 0 && titleRule1106.indexOf('white-space: nowrap') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
