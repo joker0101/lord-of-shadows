@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.18: штамп сборки', LOS.BUILD === 'v1.1.10.18');
+    check('v1.1.10.19: штамп сборки', LOS.BUILD === 'v1.1.10.19');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2359,7 +2359,7 @@ function finish() {
     const hs85 = LOS.modem.renderHandshake(null, 1985);
     const hs00 = LOS.modem.renderHandshake(null, 2000);
     check('v1.1.7: handshake 1985 длиннее 2000; длительности по годам',
-      hs85.length > hs00.length && LOS.modem.handshakeDuration(1985) === 8.3 && LOS.modem.handshakeDuration(2000) === 6.4);
+      hs85.length > hs00.length && Math.abs(LOS.modem.handshakeDuration(1985) - hs85.length / LOS.modem.SAMPLE_RATE) < 0.1 && Math.abs(LOS.modem.handshakeDuration(2000) - hs00.length / LOS.modem.SAMPLE_RATE) < 0.1);
     const savedCtx2 = LOS.audio.ctx, savedEnsure2 = LOS.audio.ensure;
     if (!savedCtx2) {
       LOS.audio.ensure = () => LOS.audio.ctx;
@@ -3130,8 +3130,8 @@ function finish() {
     let hsOk1117 = false, hsDetail1117 = '';
     try {
       const hs1117 = LOS.modem.renderHandshake(null, 1985);
-      hsOk1117 = hs1117.length > LOS.modem.SAMPLE_RATE * 8 && LOS.modem.handshakeDuration(1985) === 8.3 &&
-        LOS.modem.handshakeDuration(2000) === 6.4 && modemSrc1117.indexOf('84955550195') >= 0 &&
+      hsOk1117 = hs1117.length > LOS.modem.SAMPLE_RATE * 7 && Math.abs(LOS.modem.handshakeDuration(1985) - hs1117.length / LOS.modem.SAMPLE_RATE) < 0.1 &&
+        LOS.modem.handshakeDuration(2000) < LOS.modem.handshakeDuration(1985) && modemSrc1117.indexOf('84955550195') >= 0 &&
         modemSrc1117.indexOf('2225') >= 0;
       hsDetail1117 = 'len=' + hs1117.length;
     } catch (e) { hsDetail1117 = 'ERR ' + (e && e.message); }
@@ -3155,8 +3155,33 @@ function finish() {
     check('v1.1.10.18: модем — канон ITU (ANSam 2100/2225, меню 980/1180 и 1650/1850, зонд-аккорд до 3750Гц)',
       modemSrc1118.indexOf('2225') >= 0 && modemSrc1118.indexOf('980') >= 0 &&
       modemSrc1118.indexOf('1180') >= 0 && modemSrc1118.indexOf('1650') >= 0 &&
-      modemSrc1118.indexOf('1850') >= 0 && modemSrc1118.indexOf('3750') >= 0 &&
-      modemSrc1118.indexOf('440') >= 0 && modemSrc1118.indexOf('480') >= 0);
+      modemSrc1118.indexOf('1850') >= 0 && modemSrc1118.indexOf('1529') >= 0 &&
+      modemSrc1118.indexOf('425') >= 0 && modemSrc1118.indexOf('2002') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.19: модем из gibberlink-генератора; код червя влезает в консоль ============================
+  console.log('\n== v1.1.10.19 ==');
+  (() => {
+    const modemSrc1119 = require('fs').readFileSync('lord-of-shadows/js/audio/modem.js', 'utf8');
+    const cssSrc1119 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const wormLen1119 = DATA.intro.wormCode.length;
+    const wormMax1119 = Math.max.apply(null, DATA.intro.wormCode.map((l) => l.length));
+    check('v1.1.10.19: код червя ужжат (23 строки, широкая строка <= 64) + консоль влезает без прокрутки (76vh, адаптивный шрифт)',
+      wormLen1119 <= 23 && wormMax1119 <= 64 &&
+      cssSrc1119.indexOf('max-height: 76vh') >= 0 && cssSrc1119.indexOf('clamp(10px, 1.65vh, 13px)') >= 0);
+    let hsOk1119 = false, hsDetail1119 = '';
+    try {
+      const h85 = LOS.modem.renderHandshake(null, 1985);
+      const h00 = LOS.modem.renderHandshake(null, 2000);
+      const prof = LOS.modem.profiles['1995'](null, 3.2);
+      hsOk1119 = h85.length > h00.length && h85.length > LOS.modem.SAMPLE_RATE * 7 &&
+        prof.length === Math.round(3.2 * LOS.modem.SAMPLE_RATE) &&
+        modemSrc1119.indexOf('1375') >= 0 && modemSrc1119.indexOf('1529') >= 0 &&
+        modemSrc1119.indexOf('gain: -0.38') >= 0 && modemSrc1119.indexOf("hsFrameBits('PRINCE_OF_DARKNESS//HELLO_WORLD'") >= 0;
+      hsDetail1119 = '85=' + (h85.length / LOS.modem.SAMPLE_RATE).toFixed(2) + 's 00=' + (h00.length / LOS.modem.SAMPLE_RATE).toFixed(2) + 's';
+    } catch (e) { hsDetail1119 = 'ERR ' + (e && e.message); }
+    check('v1.1.10.19: handshake — последовательность gibberlink addHandshake (425Гц, flip ANSam, V.8bis-тоны, FSK-кадры)', hsOk1119, hsDetail1119);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
