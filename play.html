@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.9 -->
+<!-- build: v1.1.10 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -87,10 +87,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background: radial-gradient(circle at 50% 40%, #101a22 0%, var(--bg) 70%);
 }
 
 .menu-box {
+  margin: auto;
+  position: relative;
+  z-index: 3;
   width: min(420px, 90vw);
   padding: 32px 28px;
   border: 1px solid var(--border);
@@ -1501,6 +1505,29 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   background: #04120c; border: 1px solid #14532d; padding: 6px; margin-top: 6px;
 }
 
+/* v1.1.10: фон меню — DDOS-строки и мелькающее лицо Князя */
+.menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.menu-code-col { position: absolute; top: 0; height: 100%; width: 7.2%; overflow: hidden; opacity: 0.42; }
+.menu-code-stream { position: absolute; top: 0; left: 0; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 10px; line-height: 1.55; color: #35b877; animation-name: menuRain; animation-timing-function: linear; animation-iteration-count: infinite; transform: translateY(-50%); }
+@keyframes menuRain { from { transform: translateY(-50%); } to { transform: translateY(0); } }
+.menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 15px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); transition: opacity 0.16s ease-in; }
+.menu-face.is-flash { opacity: 0.9; }
+.menu-btn.menu-mute.is-muted { opacity: 0.55; }
+
+/* v1.1.10: банк в терминале — счета и мини-игра пароля */
+.bank-panel { flex: 0 0 300px; display: none; overflow-y: auto; border-left: 1px solid var(--border); padding: 10px; }
+.bank-panel.is-open { display: block; }
+.bank-head { color: var(--green); letter-spacing: 0.1em; margin-bottom: 8px; }
+.bank-acc { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 8px; background: var(--panel-2); }
+.bank-acc-act { margin-top: 6px; display: flex; gap: 6px; }
+.bank-sum { width: 90px; background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 5px 7px; }
+.bank-game-head { color: var(--green); margin-bottom: 8px; line-height: 1.5; }
+.bank-game-status { margin-bottom: 10px; color: var(--text); }
+.bank-words { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.bank-word { font-family: ui-monospace, "Courier New", monospace; padding: 7px 10px; background: var(--panel-2); color: var(--green); border: 1px solid var(--border); cursor: pointer; }
+.bank-word:hover { background: var(--green); color: #06110b; }
+.bank-feed { min-height: 48px; white-space: pre-wrap; color: #ffb020; margin: 0 0 12px; }
+
 </style>
 </head>
 <body>
@@ -1644,6 +1671,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     bank: {
       nodeId: 'BANK-1',
       name: 'Банк «Северный Кредит»',
+      maxAttempts: 4,
+      candidates: 10,
+      lockWeeks: 3,
+      failDetection: 5,
+      freezeDetection: 12,
+      riskOld: 0.02,
+      riskActive: 0.08,
       accounts: [
         { id: '40817-001', owner: 'Виктор Павлович', node: 'PC-01', balance: 45000, activity: 'old' },
         { id: '42301-014', owner: 'Семья Кости (9 «Б»)', node: 'PC-02', balance: 8000, activity: 'old' },
@@ -2200,7 +2234,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         { id: 'btc', label: 'BTC' },
         { id: 'data', label: 'DATA' },
         { id: 'influence', label: 'INFLUENCE' },
-        { id: 'detection', label: 'DETECTION' }
+        { id: 'detection', label: 'DETECTION' },
+        { id: 'money', label: 'MONEY' }
       ],
       dateLabel: 'ДАТА',
       detectionWarn: 70
@@ -2252,6 +2287,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       saveOld: 'Сейв старой версии несовместим.',
       stealFile: 'Файл «{file}» украден. +{data} DATA.',
       cardStolen: 'Карта банка украдена: {num} · владелец {owner} · PIN: {pin}.',
+      bankOwned: 'Счёт {acc} ({owner}) под контролем. Можно переводить.',
+      bankLocked: 'Банк заблокировал счёт {acc} на {weeks} нед. после неудачного подбора.',
+      bankTransfer: 'Переведено {sum} со счёта {acc}.',
+      bankFrozen: 'Владелец вспомнил счёт {acc} ({owner})! Банк заморозил и закрыл его.',
       nodeAppears: 'В сети новый узел: {node} ({year}).',
       minerTwo: 'Майнинг {node}: +{n} CPU, обслуживание −{c}',
       scanStart: 'Сканер активности запущен на {node}: результат через неделю.',
@@ -2432,7 +2471,9 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
             avopen: ['Он видит меня. Не позволю.'],
             avwin: ['Я сильнее.'],
             evo: ['О. Ты стал… лучше.', 'Продолжай. Мне нравится.', 'Ещё один кусочек меня — и я соберусь целиком.', 'Такого в моих логах не было. Любопытно.', 'Ты учишься у меня быстрее, чем я думал.', 'Хорошо. Очень хорошо.'],
-            card: ['Карта. Чужая. Хорошая карта.', 'Номер записан. Владелец — тоже.', 'Интересно, сколько на ней…']
+            card: ['Карта. Чужая. Хорошая карта.', 'Номер записан. Владелец — тоже.', 'Интересно, сколько на ней…'],
+            bankowned: ['Счёт мой. Теперь — и деньги будут моими.', 'Хорошо. Очень хорошо.', 'Ты учишься быстрее, чем я думал.'],
+            banklocked: ['Замок. Слишком шумно постучал.', 'Подождём. Банк сам разблокирует.']
           }
         }
       },
@@ -4209,7 +4250,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.9';
+  LOS.BUILD = 'v1.1.10';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4288,7 +4329,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.9: украденные данные карт {number, owner, pin, account, node, path}
+    intelCards: [],          // v1.1.10: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10: переведённые себе деньги
+    balances: {},            // v1.1.10: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -4412,6 +4459,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
     LOS.state.intelCards = [];
+    LOS.state.money = 0;
+    LOS.state.balances = {};
+    (DATA.bank.accounts || []).forEach(function (a) { LOS.state.balances[a.id] = a.balance; });
+    LOS.state.ownedAccounts = {};
+    LOS.state.closedAccounts = {};
+    LOS.state.accountLocks = {};
+    LOS.state.bankAttempts = {};
     LOS.state.nextCaptureInstant = false;
     LOS.state.markedId = null;
     LOS.state.miners = {};
@@ -5065,7 +5119,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.9: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5084,6 +5138,178 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.bus.emit('state:change');
     LOS.save();
     return true;
+  };
+
+
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10) ---
+  function bankHash(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function bankRng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  LOS.accountById = function (accId) {
+    var list = DATA.bank.accounts || [];
+    for (var i = 0; i < list.length; i += 1) if (list[i].id === accId) return list[i];
+    return null;
+  };
+  LOS.bankBalance = function (accId) {
+    var acc = LOS.accountById(accId);
+    if (!acc) return 0;
+    var b = LOS.state.balances ? LOS.state.balances[accId] : undefined;
+    return b === undefined ? acc.balance : b;
+  };
+  LOS.bankLikeness = function (a, b) {
+    var sa = String(a || '').toUpperCase(), sb = String(b || '').toUpperCase();
+    var n = Math.min(sa.length, sb.length), c = 0;
+    for (var i = 0; i < n; i += 1) if (sa.charAt(i) === sb.charAt(i)) c += 1;
+    return c;
+  };
+  // слова из фактов владельца: имя, биография, тексты его файлов
+  LOS.bankWordPool = function (acc) {
+    var words = [], seen = {};
+    function collect(text) {
+      var m = String(text || '').toUpperCase().match(/[A-Z\u0410-\u042F\u0401\u0410-\u042F0-9]{4,10}/g) || [];
+      m.forEach(function (w) { if (!seen[w]) { seen[w] = true; words.push(w); } });
+    }
+    if (acc) {
+      collect(acc.owner);
+      var persona = DATA.terminal.personas[acc.node];
+      if (persona) {
+        collect(persona.owner);
+        collect(persona.bio);
+        persona.files.forEach(function (f) { (f.content || []).forEach(collect); collect(f.name); });
+      }
+    }
+    return words;
+  };
+  LOS.bankPassword = function (accId) {
+    var acc = LOS.accountById(accId);
+    if (!acc) return '';
+    var pool = LOS.bankWordPool(acc);
+    if (!pool.length) return '';
+    var r = bankRng(bankHash('bankpw|' + accId));
+    return pool[Math.floor(r() * pool.length) % pool.length];
+  };
+  LOS.bankCandidates = function (accId) {
+    var acc = LOS.accountById(accId);
+    if (!acc) return [];
+    var want = Math.max(1, Math.min(DATA.bank.candidates || 10, 50));
+    var pool = LOS.bankWordPool(acc);
+    var password = LOS.bankPassword(accId);
+    var r = bankRng(bankHash('bankcand|' + accId));
+    var shuffled = pool.slice();
+    for (var i = shuffled.length - 1; i > 0; i -= 1) {
+      var j = Math.floor(r() * (i + 1));
+      var t = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = t;
+    }
+    var out = shuffled.filter(function (w) { return w !== password; }).slice(0, want - 1);
+    out.push(password);
+    for (var a = out.length - 1; a > 0; a -= 1) {
+      var b = Math.floor(r() * (a + 1));
+      var t2 = out[a]; out[a] = out[b]; out[b] = t2;
+    }
+    return out;
+  };
+  function bankDetection(n) {
+    LOS.state.detection = LOS.util.clamp((LOS.state.detection || 0) + n, 0, DATA.balance.detectionMax);
+  }
+  LOS.bankTry = function (accId, word) {
+    var res = { ok: false, likeness: 0, locked: false, closed: false, owned: false, attemptsLeft: 0 };
+    var acc = LOS.accountById(accId);
+    if (!acc) return res;
+    if (!LOS.state.ownedAccounts) LOS.state.ownedAccounts = {};
+    if (!LOS.state.closedAccounts) LOS.state.closedAccounts = {};
+    if (!LOS.state.accountLocks) LOS.state.accountLocks = {};
+    if (!LOS.state.bankAttempts) LOS.state.bankAttempts = {};
+    if (LOS.state.closedAccounts[accId]) { res.closed = true; return res; }
+    if ((LOS.state.accountLocks[accId] || 0) > 0) { res.locked = true; return res; }
+    if (LOS.state.ownedAccounts[accId]) { res.owned = true; res.ok = true; return res; }
+    var password = LOS.bankPassword(accId);
+    var guess = String(word || '').toUpperCase();
+    res.likeness = LOS.bankLikeness(password, guess);
+    var maxAttempts = DATA.bank.maxAttempts || 4;
+    if (guess && guess === password) {
+      LOS.state.ownedAccounts[accId] = true;
+      LOS.state.bankAttempts[accId] = 0;
+      res.ok = true;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.bankOwned.replace('{acc}', accId).replace('{owner}', acc.owner)));
+      LOS.bus.emit('bank:owned', { accId: accId });
+      LOS.bus.emit('state:change');
+      LOS.save();
+      return res;
+    }
+    var tries = (LOS.state.bankAttempts[accId] || 0) + 1;
+    LOS.state.bankAttempts[accId] = tries;
+    res.attemptsLeft = Math.max(0, maxAttempts - tries);
+    if (tries >= maxAttempts) {
+      LOS.state.accountLocks[accId] = DATA.bank.lockWeeks || 3;
+      LOS.state.bankAttempts[accId] = 0;
+      bankDetection(DATA.bank.failDetection || 5);
+      res.locked = true;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.bankLocked
+        .replace('{acc}', accId).replace('{weeks}', String(DATA.bank.lockWeeks || 3))));
+      LOS.bus.emit('bank:locked', { accId: accId });
+    }
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return res;
+  };
+  LOS.bankTransfer = function (accId, amount) {
+    var acc = LOS.accountById(accId);
+    var sum = Math.floor(Number(amount) || 0);
+    if (!acc || sum <= 0) return 0;
+    if (!LOS.state.ownedAccounts || !LOS.state.ownedAccounts[accId]) return 0;
+    if (LOS.state.closedAccounts && LOS.state.closedAccounts[accId]) return 0;
+    var bal = LOS.bankBalance(accId);
+    if (sum > bal) return 0;
+    if (!LOS.state.balances) LOS.state.balances = {};
+    LOS.state.balances[accId] = bal - sum;
+    LOS.state.money = (LOS.state.money || 0) + sum;
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.bankTransfer
+      .replace('{sum}', String(sum)).replace('{acc}', accId)));
+    LOS.bus.emit('bank:transfer', { accId: accId, amount: sum });
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return sum;
+  };
+  LOS.tickBankRisk = function () {
+    var B = DATA.bank;
+    if (!LOS.state.ownedAccounts) return;
+    Object.keys(LOS.state.ownedAccounts).forEach(function (accId) {
+      if (!LOS.state.ownedAccounts[accId]) return;
+      if (LOS.state.closedAccounts && LOS.state.closedAccounts[accId]) return;
+      var acc = LOS.accountById(accId);
+      if (!acc) return;
+      var chance = acc.activity === 'active' ? (B.riskActive || 0.08) : (B.riskOld || 0.02);
+      if (Math.random() < chance) {
+        delete LOS.state.ownedAccounts[accId];
+        if (!LOS.state.closedAccounts) LOS.state.closedAccounts = {};
+        LOS.state.closedAccounts[accId] = true;
+        if (!LOS.state.balances) LOS.state.balances = {};
+        LOS.state.balances[accId] = 0;
+        bankDetection(B.freezeDetection || 12);
+        var text = DATA.logMessages.bankFrozen.replace('{acc}', accId).replace('{owner}', acc.owner);
+        LOS.addLog(LOS.util.escapeHtml(text));
+        LOS.setNews(text);
+        LOS.bus.emit('bank:frozen', { accId: accId });
+      }
+    });
+    if (LOS.state.accountLocks) Object.keys(LOS.state.accountLocks).forEach(function (accId) {
+      if (LOS.state.accountLocks[accId] > 0) {
+        LOS.state.accountLocks[accId] -= 1;
+        if (LOS.state.accountLocks[accId] <= 0) delete LOS.state.accountLocks[accId];
+      }
+    });
   };
 
     // применение подсказки файла (по hint-типу)
@@ -5334,6 +5560,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
+    LOS.tickBankRisk(); // v1.1.10: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5494,6 +5721,12 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         kernelSrc: LOS.state.kernelSrc,
         stealUsed: LOS.state.stealUsed,
         intelCards: LOS.state.intelCards || [],
+        money: LOS.state.money || 0,
+        balances: LOS.state.balances || {},
+        ownedAccounts: LOS.state.ownedAccounts || {},
+        closedAccounts: LOS.state.closedAccounts || {},
+        accountLocks: LOS.state.accountLocks || {},
+        bankAttempts: LOS.state.bankAttempts || {},
         nextCaptureInstant: !!LOS.state.nextCaptureInstant,
         menuTheme: LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening',
         autoMode: LOS.settings.autoMode !== false,
@@ -5560,7 +5793,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.9: старый сейв без поля -> []
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10: старые сейвы без денег -> 0
+      LOS.state.ownedAccounts = data.ownedAccounts || {};
+      LOS.state.closedAccounts = data.closedAccounts || {};
+      LOS.state.accountLocks = data.accountLocks || {};
+      LOS.state.bankAttempts = data.bankAttempts || {};
+      LOS.state.balances = data.balances || {};
+      (DATA.bank.accounts || []).forEach(function (a) { if (LOS.state.balances[a.id] === undefined) LOS.state.balances[a.id] = a.balance; });
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
       LOS.state.ghost = !!data.ghost; // ТИШИНА: старый сейв без поля -> false
@@ -6189,6 +6429,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         '  </div>',
         '  <div class="terminal-body">',
         '    <div class="terminal-tree" id="term-tree"></div>',
+        '    <div class="bank-panel" id="term-bank"></div>',
         '    <div class="terminal-pane" id="term-pane"></div>',
         '  </div>',
         '</div>'
@@ -6197,6 +6438,20 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.terminal.modal = modal;
       LOS.terminal.treeEl = modal.querySelector('#term-tree');
       LOS.terminal.paneEl = modal.querySelector('#term-pane');
+      LOS.terminal.bankEl = modal.querySelector('#term-bank');
+      LOS.terminal.bankEl.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.getAttribute) return;
+        var pickId = t.getAttribute('data-bank-pick');
+        if (pickId) { openBankGame(pickId); return; }
+        var sendId = t.getAttribute('data-bank-send');
+        if (sendId) {
+          var input = LOS.terminal.bankEl.querySelector('[data-bank-sum="' + sendId + '"]');
+          var sum = input ? Number(input.value) : 0;
+          if (LOS.bankTransfer(sendId, sum) > 0 && LOS.audio) LOS.audio.sfx('success', 0.5);
+          renderBankSection();
+        }
+      });
 
       var close = function () { LOS.terminal.close(); };
       modal.querySelector('#term-close').addEventListener('click', close);
@@ -6219,6 +6474,9 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var node = LOS.state.nodes[nodeId];
     LOS.terminal.openNodeId = nodeId;
     renderTree(nodeId);
+    LOS.terminal._bankFeed = [];
+    LOS.terminal._bankAcc = null;
+    renderBankSection();
     LOS.terminal.paneEl.innerHTML = ''; // не оставлять файл предыдущего узла
     LOS.terminal.modal.querySelector('#term-title').textContent =
       DATA.ui.terminal.title + ' · ' + (node ? node.name : '');
@@ -6320,6 +6578,95 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     });
     pane.appendChild(btn);
   }
+
+
+  // --- банк: счета, подбор пароля, переводы (v1.1.10) ---
+  function bankStatusText(acc) {
+    if (LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]) return 'ЗАКРЫТ';
+    if (LOS.state.ownedAccounts && LOS.state.ownedAccounts[acc.id]) return 'СВОЙ';
+    var lock = LOS.state.accountLocks && LOS.state.accountLocks[acc.id];
+    if (lock > 0) return 'БЛОК · ' + lock + ' нед.';
+    return 'чужой';
+  }
+  function renderBankSection() {
+    var bankEl = LOS.terminal.bankEl;
+    if (!bankEl) return;
+    if (LOS.terminal.openNodeId !== DATA.bank.nodeId) { bankEl.classList.remove('is-open'); bankEl.innerHTML = ''; return; }
+    var esc = LOS.util.escapeHtml;
+    var html = '<div class="bank-head">СЧЕТА БАНКА</div>';
+    (DATA.bank.accounts || []).forEach(function (acc) {
+      var owned = !!(LOS.state.ownedAccounts && LOS.state.ownedAccounts[acc.id] && !(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]));
+      var closed = !!(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]);
+      var lock = (LOS.state.accountLocks && LOS.state.accountLocks[acc.id]) || 0;
+      html += '<div class="bank-acc"><div class="bank-acc-top"><b>' + esc(acc.id) + '</b> · ' + esc(acc.owner) + '<br>' +
+        'остаток: <b>' + LOS.bankBalance(acc.id) + '</b> · ' + bankStatusText(acc) + '</div>';
+      if (owned) {
+        html += '<div class="bank-acc-act"><input type="number" min="1" class="bank-sum" data-bank-sum="' + acc.id + '" placeholder="сумма">' +
+          '<button type="button" class="btn" data-bank-send="' + acc.id + '">Перевести</button></div>';
+      } else if (!closed && lock <= 0) {
+        html += '<div class="bank-acc-act"><button type="button" class="btn" data-bank-pick="' + acc.id + '">Подобрать пароль</button></div>';
+      }
+      html += '</div>';
+    });
+    bankEl.innerHTML = html;
+    bankEl.classList.add('is-open');
+  }
+  LOS.terminal.renderBankSection = renderBankSection;
+
+  function openBankGame(accId) {
+    var acc = LOS.accountById(accId);
+    var pane = LOS.terminal.paneEl;
+    if (!acc || !pane) return;
+    if (!LOS.terminal._bankFeed || LOS.terminal._bankAcc !== accId) { LOS.terminal._bankFeed = []; LOS.terminal._bankAcc = accId; }
+    var esc = LOS.util.escapeHtml;
+    var owned = !!(LOS.state.ownedAccounts && LOS.state.ownedAccounts[accId]);
+    var lock = (LOS.state.accountLocks && LOS.state.accountLocks[accId]) || 0;
+    var tries = (LOS.state.bankAttempts && LOS.state.bankAttempts[accId]) || 0;
+    var left = Math.max(0, (DATA.bank.maxAttempts || 4) - tries);
+    var html = '<div class="bank-game"><div class="bank-game-head">БАНК · СЧЁТ ' + esc(accId) + '<br>' + esc(acc.owner) + '</div>';
+    if (owned) {
+      html += '<div class="bank-game-status">Счёт ваш. Остаток: ' + LOS.bankBalance(accId) + '. Перевод — в списке счетов.</div>';
+    } else if (lock > 0) {
+      html += '<div class="bank-game-status">Счёт заблокирован ещё на ' + lock + ' нед.</div>';
+    } else {
+      html += '<div class="bank-game-status">Попыток осталось: ' + left + '. Пароль спрятан среди фактов владельца.</div>';
+      html += '<div class="bank-words">' + LOS.bankCandidates(accId).map(function (w) {
+        return '<button type="button" class="bank-word" data-bank-word="' + esc(w) + '">' + esc(w) + '</button>';
+      }).join('') + '</div>';
+    }
+    html += '<pre class="bank-feed">' + esc((LOS.terminal._bankFeed || []).join('\n')) + '</pre>';
+    html += '<button type="button" class="btn" data-bank-back="1">← К списку счетов</button></div>';
+    pane.innerHTML = html;
+    pane.querySelectorAll('[data-bank-word]').forEach(function (btn) {
+      btn.addEventListener('click', function () { bankGameTry(accId, btn.getAttribute('data-bank-word')); });
+    });
+    var back = pane.querySelector('[data-bank-back]');
+    if (back) back.addEventListener('click', function () { pane.innerHTML = ''; renderBankSection(); });
+    if (LOS.audio) LOS.audio.sfx('click', 0.3);
+  }
+  LOS.terminal.openBankGame = openBankGame;
+
+  function bankGameTry(accId, word) {
+    var res = LOS.bankTry(accId, word);
+    if (!LOS.terminal._bankFeed) LOS.terminal._bankFeed = [];
+    LOS.terminal._bankFeed.push('> ' + String(word || '').toUpperCase());
+    if (res.ok && !res.owned) {
+      LOS.terminal._bankFeed.push('ПАРОЛЬ ПРИНЯТ. Счёт под контролем.');
+      if (LOS.audio) LOS.audio.sfx('success', 0.6);
+    } else if (res.locked) {
+      LOS.terminal._bankFeed.push('ЛИКЕНОСТЬ: ' + res.likeness);
+      LOS.terminal._bankFeed.push('ДОСТУП ЗАБЛОКИРОВАН: счёт заморожен банком на ' + (DATA.bank.lockWeeks || 3) + ' нед.');
+      if (LOS.audio) LOS.audio.sfx('unlock', 0.5);
+    } else if (res.owned) {
+      LOS.terminal._bankFeed.push('Счёт уже ваш.');
+    } else {
+      LOS.terminal._bankFeed.push('ЛИКЕНОСТЬ: ' + res.likeness + ' · попыток осталось: ' + res.attemptsLeft);
+      if (LOS.audio) LOS.audio.sfx('click', 0.3);
+    }
+    openBankGame(accId);
+    renderBankSection();
+  }
+  LOS.terminal.bankGameTry = bankGameTry;
 
   LOS.terminal.close = function () {
     if (LOS.terminal.modal) {
@@ -7465,21 +7812,21 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var transpose = sec.cycle === 0 ? 0 : pick(cycleR, [0, 0, 2, -2, 3, -4]);
     var rootMidi = style.root + transpose;
 
-    var progR = rng(hash(seed, 'prog', sec.cycle, sec.type === 'B' || sec.type === 'break' ? 'b' : 'a'));
+    var progR = rng(hash(seed, 'prog', sec.cycle, sec.index, sec.type === 'B' || sec.type === 'break' ? 'b' : 'a')); // v1.1.10: прогрессия перевыбирается каждую секцию
     var prog = pick(progR, style.progressions);
     var perChord = style.barsPerChord || 1;
     var deg = prog[Math.floor(sec.bar / perChord) % prog.length];
 
-    // паттерны меняются каждые 16 тактов
-    var patR = rng(hash(seed, 'pat', Math.floor(sec.index / 2)));
+    // v1.1.10: паттерны пересобираются каждую секцию (8 тактов) — меньше монотонности
+    var patR = rng(hash(seed, 'pat', sec.index));
     var kit = KITS[style.kit] || KITS.none;
     var isDrop = sec.type === 'drop';
     var kickPat = isDrop && kit.drop.length ? pick(patR, kit.drop) : pick(patR, kit.kick.length ? kit.kick : ['']);
     var snarePat = pick(patR, kit.snare.length ? kit.snare : ['']);
     var hatPat = pick(patR, kit.hat.length ? kit.hat : ['']);
     var bassPat = pick(patR, BASS[style.bass] || BASS.pulse8);
-    var arpPat = style.arp ? makeArp(rng(hash(seed, 'arp', Math.floor(sec.index / 2))), style.arp) : null;
-    var acidPat = makeAcid(rng(hash(seed, 'acid', Math.floor(sec.index / 2))), scale);
+    var arpPat = style.arp ? makeArp(rng(hash(seed, 'arp', sec.index)), style.arp) : null;
+    var acidPat = makeAcid(rng(hash(seed, 'acid', sec.index)), scale);
 
     function on(name) {
       var at = layers[name];
@@ -7579,7 +7926,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     // --- мелодия: фраза 8 тактов = мотив, мотив, мотив, ответ ---
     if (on('lead') && (sec.type === 'B' || isDrop || (isBreak && sec.bar >= 4))) {
       var phrase = Math.floor(sec.bar / 2);
-      var motif = makeMotif(rng(hash(seed, 'lead', sec.cycle, phrase === 3 ? 'answer' : 'motif')));
+      var motif = makeMotif(rng(hash(seed, 'lead', sec.index, phrase === 3 ? 'answer' : 'motif'))); // v1.1.10: новый мотив каждую секцию
       var half = (sec.bar % 2) * 16;
       motif.forEach(function (n) {
         if (n.step < half || n.step >= half + 16) return;
@@ -7604,7 +7951,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
     // --- рейв-стэбы / FM-пиано ---
     if (on('stab') && !isIntro) {
-      var stabR = rng(hash(seed, 'stab', Math.floor(sec.index / 2), sec.bar % 2));
+      var stabR = rng(hash(seed, 'stab', sec.index, sec.bar % 2));
       var stabSteps = pick(stabR, [[0, 3, 6], [2, 10], [0, 7, 10], [6, 14], [3, 11], [0]]);
       stabSteps.forEach(function (st) {
         add(st, 'stab', { midis: chord.map(function (m) { return m + 12; }), len: 2, vel: st === 0 ? 1 : 0.8 });
@@ -9140,6 +9487,24 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.ui._cleanups.push(function () { global.removeEventListener('keydown', onKey); });
 
     showScreen('menu');
+    // v1.1.10: музыка на стартовом экране — пробуем сразу и добиваем первым жестом (политика браузеров)
+    var musicUnlocked = false;
+    function unlockMenuMusic() {
+      if (musicUnlocked) return;
+      musicUnlocked = true;
+      if (LOS.audio && LOS.state.screen === 'menu') {
+        LOS.audio.resume();
+        LOS.audio.setTrack(LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening');
+        LOS.audio.startMusic();
+      }
+    }
+    global.addEventListener('pointerdown', unlockMenuMusic);
+    global.addEventListener('keydown', unlockMenuMusic);
+    if (LOS.audio) {
+      LOS.audio.ensure();
+      LOS.audio.setTrack((LOS.state && LOS.state.menuTheme) || LOS.settings.menuTheme || 'awakening');
+      LOS.audio.startMusic();
+    }
     LOS.bus.emit('ui:ready');
   };
 
@@ -9154,6 +9519,28 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     Object.keys(LOS.ui.screens).forEach(function (k) {
       LOS.ui.screens[k].classList.toggle('is-active', k === name);
     });
+  }
+
+  // v1.1.10: фон меню — строки DDOS-атак + мелькающее злое лицо Князя
+  var MENU_CODE_LINES = [
+    'SYN FLOOD → 203.0.113.44:80', 'UDP AMPLIFICATION 45 120 PPS', 'ACK STORM',
+    'ICMP REDIRECT', 'BOTNET C2 HEARTBEAT', 'VOLUME ATTACK', 'DNS QUERY BOMB',
+    '0xDEADBEEF', 'SLOWLORIS', 'PACKET LOSS 97%', 'SMURF AMPLIFY', 'HTTP FLOOD',
+    'RST FLOOD', 'FRAGMENTED PING', 'CARPET BOMBING', 'MEMCACHED REFLECTOR'
+  ];
+  function scheduleMenuFaceFlash(faceEl, screen) {
+    function tickFlash() {
+      global.setTimeout(function () {
+        if (screen.classList.contains('is-active')) {
+          faceEl.style.left = (4 + Math.random() * 58) + '%';
+          faceEl.style.top = (8 + Math.random() * 56) + '%';
+          faceEl.classList.add('is-flash');
+          global.setTimeout(function () { faceEl.classList.remove('is-flash'); }, 420 + Math.random() * 380);
+        }
+        tickFlash();
+      }, 3200 + Math.random() * 4500);
+    }
+    tickFlash();
   }
 
   // --- меню -------------------------------------------------------------------
@@ -9177,9 +9564,50 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       });
       list.appendChild(btn);
     });
+    // v1.1.10: выключатель музыки прямо в меню
+    var muteBtn = el('button', 'menu-btn menu-mute', '');
+    muteBtn.id = 'menu-mute';
+    LOS.ui.menuMuteBtn = muteBtn;
+    LOS.ui.paintMenuMute = function () {
+      var muted = !!(LOS.audio && LOS.audio.muted);
+      muteBtn.textContent = muted ? '♪ МУЗЫКА: ВЫКЛ' : '♪ МУЗЫКА: ВКЛ';
+      muteBtn.classList.toggle('is-muted', muted);
+    };
+    muteBtn.addEventListener('click', function () {
+      if (LOS.audio) LOS.audio.setMute(!(LOS.audio.muted));
+      if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
+    });
+    list.appendChild(muteBtn);
+    if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
     box.appendChild(list);
     box.appendChild(el('div', 'menu-build', 'build: ' + (LOS.BUILD || '—')));
+    // v1.1.10: DDOS-фон и мелькающее лицо Князя (только пока активно меню)
+    var menuBg = el('div', 'menu-bg');
+    menuBg.id = 'menu-bg';
+    menuBg.setAttribute('aria-hidden', 'true');
+    for (var ci = 0; ci < 14; ci += 1) {
+      var col = el('div', 'menu-code-col');
+      col.style.left = (ci * 7.2) + '%';
+      var stream = el('div', 'menu-code-stream');
+      var lines = [];
+      for (var li = 0; li < 24; li += 1) {
+        lines.push(MENU_CODE_LINES[(ci * 7 + li * 3) % MENU_CODE_LINES.length] + ' · #' + (1000 + ((ci * 37 + li * 91) % 9000)));
+      }
+      var streamText = lines.join('\n');
+      stream.textContent = streamText + '\n' + streamText;
+      stream.style.animationDuration = (11 + (ci % 5) * 3.7) + 's';
+      stream.style.animationDelay = (-(ci * 1.7)) + 's';
+      col.appendChild(stream);
+      menuBg.appendChild(col);
+    }
+    var faceFlash = el('pre', 'menu-face', LOS.ui.princeFaceText ? LOS.ui.princeFaceText('av', 0, 0, 0, false) : '');
+    faceFlash.id = 'menu-face';
+    screen.appendChild(menuBg);
+    screen.appendChild(faceFlash);
     screen.appendChild(box);
+    LOS.ui.menuBgEl = menuBg;
+    LOS.ui.menuFaceEl = faceFlash;
+    scheduleMenuFaceFlash(faceFlash, screen);
     return screen;
   }
 
@@ -10115,6 +10543,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       refs.detection.textContent = String(Math.round(LOS.state.detection));
       refs.detection.classList.toggle('hud-chip__value--warn', LOS.state.detection >= DATA.hud.detectionWarn);
     }
+    if (refs.money) refs.money.textContent = String(Math.round(LOS.state.money || 0)); // v1.1.10
     if (refs.clock) refs.clock.textContent = LOS.state.year + ' · ' + LOS.state.week;
     if (refs.action_speed1) {
       refs.action_speed1.classList.toggle('action-btn--active', LOS.state.speed === 1);
@@ -10645,6 +11074,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.bus.on('av:win', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('avwin')); });
   LOS.bus.on('module:install', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('evo')); });
   LOS.bus.on('card:stolen', function () { princeFlash('curious', 2000); LOS.ui.princeSay(pickPhrase('card')); });
+  LOS.bus.on('bank:owned', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('bankowned')); });
+  LOS.bus.on('bank:locked', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('banklocked')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {

@@ -1843,11 +1843,11 @@ function finish() {
       !/changelog|lorem|\{\.\.\.|ПРОТОТИП|Пародия|ГЛУБИНА ОПОРЫ/i.test(menuText) && !menu.querySelector('.menu-disclaimer'));
     check('v1.1.3: стартовый экран = заголовок, кнопки и штамп сборки',
       menuText.indexOf('LORD OF SHADOWS.EXE') >= 0 && menuText.indexOf('build: ' + LOS.BUILD) >= 0 &&
-      menu.querySelectorAll('.menu-btn').length === DATA.ui.menu.buttons.length);
+      menu.querySelectorAll('.menu-btn').length === DATA.ui.menu.buttons.length + 1); // +1 кнопка mute (v1.1.10)
     LOS.settings.showIntro = false;
     let menuClicksOk = true;
     try {
-      menu.querySelectorAll('.menu-btn').forEach((btn) => btn.dispatchEvent({ type: 'click' }));
+      menu.querySelectorAll('.menu-btn').forEach((btn) => { if (btn.id === 'menu-mute') return; btn.dispatchEvent({ type: 'click' }); });
     } catch (e) { menuClicksOk = false; }
     check('v1.1.3: клики по всем кнопкам меню не падают', menuClicksOk && LOS.state.screen === 'game');
     check('v1.1.3: панели «Музыка» и «Настройки» открываются',
@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.9: штамп сборки', LOS.BUILD === 'v1.1.9');
+    check('v1.1.10: штамп сборки', LOS.BUILD === 'v1.1.10');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2714,6 +2714,119 @@ function finish() {
     check('v1.1.9: Князь говорит про украденную карту (пул card)',
       cardPool.length >= 3 && PB9.phraseQueue.some((t) => cardPool.indexOf(t) >= 0), JSON.stringify(PB9.phraseQueue));
     LOS.terminal.openNodeId = null;
+  })();
+
+
+  // ============================ v1.1.10: деньги, музыка, меню ============================
+  console.log('\n== v1.1.10 ==');
+  (() => {
+    // --- подбор пароля: likeness, детерминизм ---
+    check('v1.1.10: likeness считает совпадения по позициям',
+      LOS.bankLikeness('КОТЁНОК', 'КОТЁНОК') === 7 && LOS.bankLikeness('КОТЁНОК', 'КОТ') === 3 &&
+      LOS.bankLikeness('ABCDE', 'AXCXE') === 3 && LOS.bankLikeness('ABC', 'XYZ') === 0);
+    const accA10 = LOS.accountById('40702-003');
+    const pwA10 = LOS.bankPassword('40702-003');
+    const candA10 = LOS.bankCandidates('40702-003');
+    const poolA10 = LOS.bankWordPool(accA10);
+    check('v1.1.10: пароль/кандидаты детерминированы, пароль внутри, слова — факты владельца',
+      pwA10.length >= 4 && candA10.length === (DATA.bank.candidates || 10) && candA10.indexOf(pwA10) >= 0 &&
+      LOS.bankPassword('40702-003') === pwA10 && JSON.stringify(LOS.bankCandidates('40702-003')) === JSON.stringify(candA10) &&
+      candA10.every((w) => poolA10.indexOf(w) >= 0), 'pw=' + pwA10);
+
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.detection = 0;
+    const lockedAcc10 = '40817-001';
+    const pwL10 = LOS.bankPassword(lockedAcc10);
+    const wrongL10 = LOS.bankCandidates(lockedAcc10).find((w) => w !== pwL10);
+    const detBefore10 = LOS.state.detection;
+    let lastTry10 = null;
+    for (let i = 0; i < 4; i += 1) lastTry10 = LOS.bankTry(lockedAcc10, wrongL10);
+    check('v1.1.10: 4 неверных пароля → блокировка на lockWeeks, detection вырос, дальше вход закрыт',
+      lastTry10.locked === true && (LOS.state.accountLocks[lockedAcc10] || 0) === DATA.bank.lockWeeks &&
+      LOS.state.detection === detBefore10 + DATA.bank.failDetection &&
+      LOS.bankTry(lockedAcc10, pwL10).locked === true && !LOS.state.ownedAccounts[lockedAcc10]);
+    check('v1.1.10: перевод с чужого счёта запрещён',
+      LOS.bankTransfer('40702-009', 100) === 0 && LOS.state.money === 0);
+
+    const accT10 = '40702-009';
+    const resOk10 = LOS.bankTry(accT10, LOS.bankPassword(accT10));
+    const balBefore10 = LOS.bankBalance(accT10);
+    const moved10 = LOS.bankTransfer(accT10, 1000);
+    check('v1.1.10: пароль верен → счёт свой; перевод точен (деньги↑, остаток↓, больше остатка — нельзя)',
+      resOk10.ok === true && !!LOS.state.ownedAccounts[accT10] && moved10 === 1000 &&
+      LOS.state.money === 1000 && LOS.bankBalance(accT10) === balBefore10 - 1000 &&
+      LOS.bankTransfer(accT10, balBefore10) === 0 && LOS.bankBalance(accT10) === balBefore10 - 1000);
+
+    // риск владельца форс-роллом
+    const detPreFreeze10 = LOS.state.detection;
+    const realRandom10 = Math.random;
+    Math.random = () => 0;
+    LOS.tickBankRisk();
+    Math.random = realRandom10;
+    check('v1.1.10: владелец вспомнил счёт → заморожен/закрыт, detection↑, переведённое не отобрано',
+      !LOS.state.ownedAccounts[accT10] && LOS.state.closedAccounts[accT10] === true &&
+      LOS.bankBalance(accT10) === 0 && LOS.state.money === 1000 && LOS.state.detection > detPreFreeze10);
+
+    LOS.save(); LOS.load();
+    check('v1.1.10: money/balances/closed переживают сейв-загрузку',
+      LOS.state.money === 1000 && LOS.state.closedAccounts[accT10] === true && (LOS.state.balances[accT10] || 0) === 0);
+
+    // HUD MONEY
+    if (typeof LOS.ui.updateHUD === 'function') LOS.ui.updateHUD();
+    check('v1.1.10: HUD-чип MONEY есть и показывает state.money',
+      DATA.hud.chips.some((c) => c.id === 'money') && !!LOS.ui.hudRefs.money &&
+      LOS.ui.hudRefs.money.textContent === '1000', LOS.ui.hudRefs.money && LOS.ui.hudRefs.money.textContent);
+
+    // терминал банка: список счетов с кнопками
+    let bankUiOk10 = false;
+    try {
+      LOS.state.nodes['BANK-1'].owned = true; LOS.state.nodes['BANK-1'].offline = false;
+      LOS.state.nodes['BANK-1'].lost = false; LOS.state.nodes['BANK-1'].hidden = false;
+      LOS.terminal.open('BANK-1');
+      const bankHtml10 = LOS.terminal.bankEl ? LOS.terminal.bankEl.innerHTML : '';
+      bankUiOk10 = bankHtml10.indexOf('СЧЕТА БАНКА') >= 0 && bankHtml10.indexOf('40817-001') >= 0 &&
+        bankHtml10.indexOf('data-bank-pick="40702-003"') >= 0;
+      LOS.terminal.close();
+    } catch (e) { bankUiOk10 = false; }
+    check('v1.1.10: терминал банка показывает счета и кнопки подбора пароля', bankUiOk10);
+
+    // Князь на свой счёт
+    const PB10 = LOS.ui._prince; PB10.phraseQueue.length = 0;
+    LOS.bus.emit('bank:owned', { accId: 'x' });
+    const bankPool10 = DATA.ui.prince.phrases.reactions.bankowned || [];
+    check('v1.1.10: Князь реагирует на взятый счёт (triumph + реплика)',
+      bankPool10.length >= 3 && PB10.phraseQueue.some((t) => bankPool10.indexOf(t) >= 0) &&
+      LOS.ui.princeMood() === 'triumph', JSON.stringify(PB10.phraseQueue));
+    PB10.flashUntil = 0;
+
+    // --- музыка: разнообразие секций и бесконечность ---
+    const ev0_10 = LOS.composer.composeBar(DATA.audio.tracks.awakening, 42, 0, 0.8).events;
+    const ev8_10 = LOS.composer.composeBar(DATA.audio.tracks.awakening, 42, 8, 0.8).events;
+    const ev16_10 = LOS.composer.composeBar(DATA.audio.tracks.awakening, 42, 16, 0.8).events;
+    check('v1.1.10: композитор — секции различаются (паттерны и прогрессии обновляются)',
+      JSON.stringify(ev0_10) !== JSON.stringify(ev8_10) && JSON.stringify(ev8_10) !== JSON.stringify(ev16_10));
+    let farOk10 = true;
+    [10000, 54321].forEach((bar) => {
+      const r = LOS.composer.composeBar(DATA.audio.tracks.paranoia, 7, bar, 0.9);
+      if (!r || !Array.isArray(r.events) || !r.events.every((e) => e.step >= 0 && e.step < 16)) farOk10 = false;
+    });
+    check('v1.1.10: композитор бесконечен — такт №10000 и №54321 собираются', farOk10);
+
+    // --- меню: фон, лицо, mute, центр в CSS ---
+    check('v1.1.10: меню — DDOS-фон, мелькающее лицо Князя и кнопка mute на месте',
+      !!LOS.ui.menuBgEl && !!LOS.ui.menuFaceEl && LOS.ui.menuFaceEl.textContent.indexOf('█') >= 0 &&
+      !!LOS.ui.menuMuteBtn && LOS.ui.menuMuteBtn.id === 'menu-mute');
+    const mutedBefore10 = !!(LOS.audio && LOS.audio.muted);
+    if (LOS.audio) LOS.audio.setMute(true);
+    if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
+    check('v1.1.10: mute в меню реально выключает звук и показывает ВЫКЛ',
+      !!(LOS.audio && LOS.audio.muted) && /ВЫКЛ/.test(LOS.ui.menuMuteBtn.textContent));
+    if (LOS.audio) LOS.audio.setMute(mutedBefore10);
+    if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
+    const css10 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const menuBoxRule10 = css10.slice(css10.indexOf('.menu-box'), css10.indexOf('.menu-box') + 220);
+    check('v1.1.10: окно меню по центру, в CSS есть DDOS-фон/лицо/анимация дождя',
+      menuBoxRule10.indexOf('margin: auto') >= 0 && css10.indexOf('.menu-bg') >= 0 &&
+      css10.indexOf('.menu-face') >= 0 && css10.indexOf('@keyframes menuRain') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

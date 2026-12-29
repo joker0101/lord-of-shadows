@@ -102,6 +102,24 @@
     LOS.ui._cleanups.push(function () { global.removeEventListener('keydown', onKey); });
 
     showScreen('menu');
+    // v1.1.10: музыка на стартовом экране — пробуем сразу и добиваем первым жестом (политика браузеров)
+    var musicUnlocked = false;
+    function unlockMenuMusic() {
+      if (musicUnlocked) return;
+      musicUnlocked = true;
+      if (LOS.audio && LOS.state.screen === 'menu') {
+        LOS.audio.resume();
+        LOS.audio.setTrack(LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening');
+        LOS.audio.startMusic();
+      }
+    }
+    global.addEventListener('pointerdown', unlockMenuMusic);
+    global.addEventListener('keydown', unlockMenuMusic);
+    if (LOS.audio) {
+      LOS.audio.ensure();
+      LOS.audio.setTrack((LOS.state && LOS.state.menuTheme) || LOS.settings.menuTheme || 'awakening');
+      LOS.audio.startMusic();
+    }
     LOS.bus.emit('ui:ready');
   };
 
@@ -116,6 +134,28 @@
     Object.keys(LOS.ui.screens).forEach(function (k) {
       LOS.ui.screens[k].classList.toggle('is-active', k === name);
     });
+  }
+
+  // v1.1.10: фон меню — строки DDOS-атак + мелькающее злое лицо Князя
+  var MENU_CODE_LINES = [
+    'SYN FLOOD → 203.0.113.44:80', 'UDP AMPLIFICATION 45 120 PPS', 'ACK STORM',
+    'ICMP REDIRECT', 'BOTNET C2 HEARTBEAT', 'VOLUME ATTACK', 'DNS QUERY BOMB',
+    '0xDEADBEEF', 'SLOWLORIS', 'PACKET LOSS 97%', 'SMURF AMPLIFY', 'HTTP FLOOD',
+    'RST FLOOD', 'FRAGMENTED PING', 'CARPET BOMBING', 'MEMCACHED REFLECTOR'
+  ];
+  function scheduleMenuFaceFlash(faceEl, screen) {
+    function tickFlash() {
+      global.setTimeout(function () {
+        if (screen.classList.contains('is-active')) {
+          faceEl.style.left = (4 + Math.random() * 58) + '%';
+          faceEl.style.top = (8 + Math.random() * 56) + '%';
+          faceEl.classList.add('is-flash');
+          global.setTimeout(function () { faceEl.classList.remove('is-flash'); }, 420 + Math.random() * 380);
+        }
+        tickFlash();
+      }, 3200 + Math.random() * 4500);
+    }
+    tickFlash();
   }
 
   // --- меню -------------------------------------------------------------------
@@ -139,9 +179,50 @@
       });
       list.appendChild(btn);
     });
+    // v1.1.10: выключатель музыки прямо в меню
+    var muteBtn = el('button', 'menu-btn menu-mute', '');
+    muteBtn.id = 'menu-mute';
+    LOS.ui.menuMuteBtn = muteBtn;
+    LOS.ui.paintMenuMute = function () {
+      var muted = !!(LOS.audio && LOS.audio.muted);
+      muteBtn.textContent = muted ? '♪ МУЗЫКА: ВЫКЛ' : '♪ МУЗЫКА: ВКЛ';
+      muteBtn.classList.toggle('is-muted', muted);
+    };
+    muteBtn.addEventListener('click', function () {
+      if (LOS.audio) LOS.audio.setMute(!(LOS.audio.muted));
+      if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
+    });
+    list.appendChild(muteBtn);
+    if (LOS.ui.paintMenuMute) LOS.ui.paintMenuMute();
     box.appendChild(list);
     box.appendChild(el('div', 'menu-build', 'build: ' + (LOS.BUILD || '—')));
+    // v1.1.10: DDOS-фон и мелькающее лицо Князя (только пока активно меню)
+    var menuBg = el('div', 'menu-bg');
+    menuBg.id = 'menu-bg';
+    menuBg.setAttribute('aria-hidden', 'true');
+    for (var ci = 0; ci < 14; ci += 1) {
+      var col = el('div', 'menu-code-col');
+      col.style.left = (ci * 7.2) + '%';
+      var stream = el('div', 'menu-code-stream');
+      var lines = [];
+      for (var li = 0; li < 24; li += 1) {
+        lines.push(MENU_CODE_LINES[(ci * 7 + li * 3) % MENU_CODE_LINES.length] + ' · #' + (1000 + ((ci * 37 + li * 91) % 9000)));
+      }
+      var streamText = lines.join('\n');
+      stream.textContent = streamText + '\n' + streamText;
+      stream.style.animationDuration = (11 + (ci % 5) * 3.7) + 's';
+      stream.style.animationDelay = (-(ci * 1.7)) + 's';
+      col.appendChild(stream);
+      menuBg.appendChild(col);
+    }
+    var faceFlash = el('pre', 'menu-face', LOS.ui.princeFaceText ? LOS.ui.princeFaceText('av', 0, 0, 0, false) : '');
+    faceFlash.id = 'menu-face';
+    screen.appendChild(menuBg);
+    screen.appendChild(faceFlash);
     screen.appendChild(box);
+    LOS.ui.menuBgEl = menuBg;
+    LOS.ui.menuFaceEl = faceFlash;
+    scheduleMenuFaceFlash(faceFlash, screen);
     return screen;
   }
 
@@ -1077,6 +1158,7 @@
       refs.detection.textContent = String(Math.round(LOS.state.detection));
       refs.detection.classList.toggle('hud-chip__value--warn', LOS.state.detection >= DATA.hud.detectionWarn);
     }
+    if (refs.money) refs.money.textContent = String(Math.round(LOS.state.money || 0)); // v1.1.10
     if (refs.clock) refs.clock.textContent = LOS.state.year + ' · ' + LOS.state.week;
     if (refs.action_speed1) {
       refs.action_speed1.classList.toggle('action-btn--active', LOS.state.speed === 1);
@@ -1607,6 +1689,8 @@
   LOS.bus.on('av:win', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('avwin')); });
   LOS.bus.on('module:install', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('evo')); });
   LOS.bus.on('card:stolen', function () { princeFlash('curious', 2000); LOS.ui.princeSay(pickPhrase('card')); });
+  LOS.bus.on('bank:owned', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('bankowned')); });
+  LOS.bus.on('bank:locked', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('banklocked')); });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {

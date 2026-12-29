@@ -79,10 +79,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background: radial-gradient(circle at 50% 40%, #101a22 0%, var(--bg) 70%);
 }
 
 .menu-box {
+  margin: auto;
+  position: relative;
+  z-index: 3;
   width: min(420px, 90vw);
   padding: 32px 28px;
   border: 1px solid var(--border);
@@ -1492,3 +1496,26 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   color: #00ff9c; font-size: 11px; white-space: pre-wrap;
   background: #04120c; border: 1px solid #14532d; padding: 6px; margin-top: 6px;
 }
+
+/* v1.1.10: фон меню — DDOS-строки и мелькающее лицо Князя */
+.menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.menu-code-col { position: absolute; top: 0; height: 100%; width: 7.2%; overflow: hidden; opacity: 0.42; }
+.menu-code-stream { position: absolute; top: 0; left: 0; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 10px; line-height: 1.55; color: #35b877; animation-name: menuRain; animation-timing-function: linear; animation-iteration-count: infinite; transform: translateY(-50%); }
+@keyframes menuRain { from { transform: translateY(-50%); } to { transform: translateY(0); } }
+.menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 15px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); transition: opacity 0.16s ease-in; }
+.menu-face.is-flash { opacity: 0.9; }
+.menu-btn.menu-mute.is-muted { opacity: 0.55; }
+
+/* v1.1.10: банк в терминале — счета и мини-игра пароля */
+.bank-panel { flex: 0 0 300px; display: none; overflow-y: auto; border-left: 1px solid var(--border); padding: 10px; }
+.bank-panel.is-open { display: block; }
+.bank-head { color: var(--green); letter-spacing: 0.1em; margin-bottom: 8px; }
+.bank-acc { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 8px; background: var(--panel-2); }
+.bank-acc-act { margin-top: 6px; display: flex; gap: 6px; }
+.bank-sum { width: 90px; background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 5px 7px; }
+.bank-game-head { color: var(--green); margin-bottom: 8px; line-height: 1.5; }
+.bank-game-status { margin-bottom: 10px; color: var(--text); }
+.bank-words { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.bank-word { font-family: ui-monospace, "Courier New", monospace; padding: 7px 10px; background: var(--panel-2); color: var(--green); border: 1px solid var(--border); cursor: pointer; }
+.bank-word:hover { background: var(--green); color: #06110b; }
+.bank-feed { min-height: 48px; white-space: pre-wrap; color: #ffb020; margin: 0 0 12px; }

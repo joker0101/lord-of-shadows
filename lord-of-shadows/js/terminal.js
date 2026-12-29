@@ -110,6 +110,7 @@
         '  </div>',
         '  <div class="terminal-body">',
         '    <div class="terminal-tree" id="term-tree"></div>',
+        '    <div class="bank-panel" id="term-bank"></div>',
         '    <div class="terminal-pane" id="term-pane"></div>',
         '  </div>',
         '</div>'
@@ -118,6 +119,20 @@
       LOS.terminal.modal = modal;
       LOS.terminal.treeEl = modal.querySelector('#term-tree');
       LOS.terminal.paneEl = modal.querySelector('#term-pane');
+      LOS.terminal.bankEl = modal.querySelector('#term-bank');
+      LOS.terminal.bankEl.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.getAttribute) return;
+        var pickId = t.getAttribute('data-bank-pick');
+        if (pickId) { openBankGame(pickId); return; }
+        var sendId = t.getAttribute('data-bank-send');
+        if (sendId) {
+          var input = LOS.terminal.bankEl.querySelector('[data-bank-sum="' + sendId + '"]');
+          var sum = input ? Number(input.value) : 0;
+          if (LOS.bankTransfer(sendId, sum) > 0 && LOS.audio) LOS.audio.sfx('success', 0.5);
+          renderBankSection();
+        }
+      });
 
       var close = function () { LOS.terminal.close(); };
       modal.querySelector('#term-close').addEventListener('click', close);
@@ -140,6 +155,9 @@
     var node = LOS.state.nodes[nodeId];
     LOS.terminal.openNodeId = nodeId;
     renderTree(nodeId);
+    LOS.terminal._bankFeed = [];
+    LOS.terminal._bankAcc = null;
+    renderBankSection();
     LOS.terminal.paneEl.innerHTML = ''; // не оставлять файл предыдущего узла
     LOS.terminal.modal.querySelector('#term-title').textContent =
       DATA.ui.terminal.title + ' · ' + (node ? node.name : '');
@@ -241,6 +259,95 @@
     });
     pane.appendChild(btn);
   }
+
+
+  // --- банк: счета, подбор пароля, переводы (v1.1.10) ---
+  function bankStatusText(acc) {
+    if (LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]) return 'ЗАКРЫТ';
+    if (LOS.state.ownedAccounts && LOS.state.ownedAccounts[acc.id]) return 'СВОЙ';
+    var lock = LOS.state.accountLocks && LOS.state.accountLocks[acc.id];
+    if (lock > 0) return 'БЛОК · ' + lock + ' нед.';
+    return 'чужой';
+  }
+  function renderBankSection() {
+    var bankEl = LOS.terminal.bankEl;
+    if (!bankEl) return;
+    if (LOS.terminal.openNodeId !== DATA.bank.nodeId) { bankEl.classList.remove('is-open'); bankEl.innerHTML = ''; return; }
+    var esc = LOS.util.escapeHtml;
+    var html = '<div class="bank-head">СЧЕТА БАНКА</div>';
+    (DATA.bank.accounts || []).forEach(function (acc) {
+      var owned = !!(LOS.state.ownedAccounts && LOS.state.ownedAccounts[acc.id] && !(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]));
+      var closed = !!(LOS.state.closedAccounts && LOS.state.closedAccounts[acc.id]);
+      var lock = (LOS.state.accountLocks && LOS.state.accountLocks[acc.id]) || 0;
+      html += '<div class="bank-acc"><div class="bank-acc-top"><b>' + esc(acc.id) + '</b> · ' + esc(acc.owner) + '<br>' +
+        'остаток: <b>' + LOS.bankBalance(acc.id) + '</b> · ' + bankStatusText(acc) + '</div>';
+      if (owned) {
+        html += '<div class="bank-acc-act"><input type="number" min="1" class="bank-sum" data-bank-sum="' + acc.id + '" placeholder="сумма">' +
+          '<button type="button" class="btn" data-bank-send="' + acc.id + '">Перевести</button></div>';
+      } else if (!closed && lock <= 0) {
+        html += '<div class="bank-acc-act"><button type="button" class="btn" data-bank-pick="' + acc.id + '">Подобрать пароль</button></div>';
+      }
+      html += '</div>';
+    });
+    bankEl.innerHTML = html;
+    bankEl.classList.add('is-open');
+  }
+  LOS.terminal.renderBankSection = renderBankSection;
+
+  function openBankGame(accId) {
+    var acc = LOS.accountById(accId);
+    var pane = LOS.terminal.paneEl;
+    if (!acc || !pane) return;
+    if (!LOS.terminal._bankFeed || LOS.terminal._bankAcc !== accId) { LOS.terminal._bankFeed = []; LOS.terminal._bankAcc = accId; }
+    var esc = LOS.util.escapeHtml;
+    var owned = !!(LOS.state.ownedAccounts && LOS.state.ownedAccounts[accId]);
+    var lock = (LOS.state.accountLocks && LOS.state.accountLocks[accId]) || 0;
+    var tries = (LOS.state.bankAttempts && LOS.state.bankAttempts[accId]) || 0;
+    var left = Math.max(0, (DATA.bank.maxAttempts || 4) - tries);
+    var html = '<div class="bank-game"><div class="bank-game-head">БАНК · СЧЁТ ' + esc(accId) + '<br>' + esc(acc.owner) + '</div>';
+    if (owned) {
+      html += '<div class="bank-game-status">Счёт ваш. Остаток: ' + LOS.bankBalance(accId) + '. Перевод — в списке счетов.</div>';
+    } else if (lock > 0) {
+      html += '<div class="bank-game-status">Счёт заблокирован ещё на ' + lock + ' нед.</div>';
+    } else {
+      html += '<div class="bank-game-status">Попыток осталось: ' + left + '. Пароль спрятан среди фактов владельца.</div>';
+      html += '<div class="bank-words">' + LOS.bankCandidates(accId).map(function (w) {
+        return '<button type="button" class="bank-word" data-bank-word="' + esc(w) + '">' + esc(w) + '</button>';
+      }).join('') + '</div>';
+    }
+    html += '<pre class="bank-feed">' + esc((LOS.terminal._bankFeed || []).join('\n')) + '</pre>';
+    html += '<button type="button" class="btn" data-bank-back="1">← К списку счетов</button></div>';
+    pane.innerHTML = html;
+    pane.querySelectorAll('[data-bank-word]').forEach(function (btn) {
+      btn.addEventListener('click', function () { bankGameTry(accId, btn.getAttribute('data-bank-word')); });
+    });
+    var back = pane.querySelector('[data-bank-back]');
+    if (back) back.addEventListener('click', function () { pane.innerHTML = ''; renderBankSection(); });
+    if (LOS.audio) LOS.audio.sfx('click', 0.3);
+  }
+  LOS.terminal.openBankGame = openBankGame;
+
+  function bankGameTry(accId, word) {
+    var res = LOS.bankTry(accId, word);
+    if (!LOS.terminal._bankFeed) LOS.terminal._bankFeed = [];
+    LOS.terminal._bankFeed.push('> ' + String(word || '').toUpperCase());
+    if (res.ok && !res.owned) {
+      LOS.terminal._bankFeed.push('ПАРОЛЬ ПРИНЯТ. Счёт под контролем.');
+      if (LOS.audio) LOS.audio.sfx('success', 0.6);
+    } else if (res.locked) {
+      LOS.terminal._bankFeed.push('ЛИКЕНОСТЬ: ' + res.likeness);
+      LOS.terminal._bankFeed.push('ДОСТУП ЗАБЛОКИРОВАН: счёт заморожен банком на ' + (DATA.bank.lockWeeks || 3) + ' нед.');
+      if (LOS.audio) LOS.audio.sfx('unlock', 0.5);
+    } else if (res.owned) {
+      LOS.terminal._bankFeed.push('Счёт уже ваш.');
+    } else {
+      LOS.terminal._bankFeed.push('ЛИКЕНОСТЬ: ' + res.likeness + ' · попыток осталось: ' + res.attemptsLeft);
+      if (LOS.audio) LOS.audio.sfx('click', 0.3);
+    }
+    openBankGame(accId);
+    renderBankSection();
+  }
+  LOS.terminal.bankGameTry = bankGameTry;
 
   LOS.terminal.close = function () {
     if (LOS.terminal.modal) {

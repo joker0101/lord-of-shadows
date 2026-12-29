@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.9';
+  LOS.BUILD = 'v1.1.10';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -95,7 +95,13 @@
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.9: украденные данные карт {number, owner, pin, account, node, path}
+    intelCards: [],          // v1.1.10: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10: переведённые себе деньги
+    balances: {},            // v1.1.10: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -219,6 +225,13 @@
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
     LOS.state.intelCards = [];
+    LOS.state.money = 0;
+    LOS.state.balances = {};
+    (DATA.bank.accounts || []).forEach(function (a) { LOS.state.balances[a.id] = a.balance; });
+    LOS.state.ownedAccounts = {};
+    LOS.state.closedAccounts = {};
+    LOS.state.accountLocks = {};
+    LOS.state.bankAttempts = {};
     LOS.state.nextCaptureInstant = false;
     LOS.state.markedId = null;
     LOS.state.miners = {};
@@ -872,7 +885,7 @@
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.9: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -891,6 +904,178 @@
     LOS.bus.emit('state:change');
     LOS.save();
     return true;
+  };
+
+
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10) ---
+  function bankHash(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function bankRng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  LOS.accountById = function (accId) {
+    var list = DATA.bank.accounts || [];
+    for (var i = 0; i < list.length; i += 1) if (list[i].id === accId) return list[i];
+    return null;
+  };
+  LOS.bankBalance = function (accId) {
+    var acc = LOS.accountById(accId);
+    if (!acc) return 0;
+    var b = LOS.state.balances ? LOS.state.balances[accId] : undefined;
+    return b === undefined ? acc.balance : b;
+  };
+  LOS.bankLikeness = function (a, b) {
+    var sa = String(a || '').toUpperCase(), sb = String(b || '').toUpperCase();
+    var n = Math.min(sa.length, sb.length), c = 0;
+    for (var i = 0; i < n; i += 1) if (sa.charAt(i) === sb.charAt(i)) c += 1;
+    return c;
+  };
+  // слова из фактов владельца: имя, биография, тексты его файлов
+  LOS.bankWordPool = function (acc) {
+    var words = [], seen = {};
+    function collect(text) {
+      var m = String(text || '').toUpperCase().match(/[A-Z\u0410-\u042F\u0401\u0410-\u042F0-9]{4,10}/g) || [];
+      m.forEach(function (w) { if (!seen[w]) { seen[w] = true; words.push(w); } });
+    }
+    if (acc) {
+      collect(acc.owner);
+      var persona = DATA.terminal.personas[acc.node];
+      if (persona) {
+        collect(persona.owner);
+        collect(persona.bio);
+        persona.files.forEach(function (f) { (f.content || []).forEach(collect); collect(f.name); });
+      }
+    }
+    return words;
+  };
+  LOS.bankPassword = function (accId) {
+    var acc = LOS.accountById(accId);
+    if (!acc) return '';
+    var pool = LOS.bankWordPool(acc);
+    if (!pool.length) return '';
+    var r = bankRng(bankHash('bankpw|' + accId));
+    return pool[Math.floor(r() * pool.length) % pool.length];
+  };
+  LOS.bankCandidates = function (accId) {
+    var acc = LOS.accountById(accId);
+    if (!acc) return [];
+    var want = Math.max(1, Math.min(DATA.bank.candidates || 10, 50));
+    var pool = LOS.bankWordPool(acc);
+    var password = LOS.bankPassword(accId);
+    var r = bankRng(bankHash('bankcand|' + accId));
+    var shuffled = pool.slice();
+    for (var i = shuffled.length - 1; i > 0; i -= 1) {
+      var j = Math.floor(r() * (i + 1));
+      var t = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = t;
+    }
+    var out = shuffled.filter(function (w) { return w !== password; }).slice(0, want - 1);
+    out.push(password);
+    for (var a = out.length - 1; a > 0; a -= 1) {
+      var b = Math.floor(r() * (a + 1));
+      var t2 = out[a]; out[a] = out[b]; out[b] = t2;
+    }
+    return out;
+  };
+  function bankDetection(n) {
+    LOS.state.detection = LOS.util.clamp((LOS.state.detection || 0) + n, 0, DATA.balance.detectionMax);
+  }
+  LOS.bankTry = function (accId, word) {
+    var res = { ok: false, likeness: 0, locked: false, closed: false, owned: false, attemptsLeft: 0 };
+    var acc = LOS.accountById(accId);
+    if (!acc) return res;
+    if (!LOS.state.ownedAccounts) LOS.state.ownedAccounts = {};
+    if (!LOS.state.closedAccounts) LOS.state.closedAccounts = {};
+    if (!LOS.state.accountLocks) LOS.state.accountLocks = {};
+    if (!LOS.state.bankAttempts) LOS.state.bankAttempts = {};
+    if (LOS.state.closedAccounts[accId]) { res.closed = true; return res; }
+    if ((LOS.state.accountLocks[accId] || 0) > 0) { res.locked = true; return res; }
+    if (LOS.state.ownedAccounts[accId]) { res.owned = true; res.ok = true; return res; }
+    var password = LOS.bankPassword(accId);
+    var guess = String(word || '').toUpperCase();
+    res.likeness = LOS.bankLikeness(password, guess);
+    var maxAttempts = DATA.bank.maxAttempts || 4;
+    if (guess && guess === password) {
+      LOS.state.ownedAccounts[accId] = true;
+      LOS.state.bankAttempts[accId] = 0;
+      res.ok = true;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.bankOwned.replace('{acc}', accId).replace('{owner}', acc.owner)));
+      LOS.bus.emit('bank:owned', { accId: accId });
+      LOS.bus.emit('state:change');
+      LOS.save();
+      return res;
+    }
+    var tries = (LOS.state.bankAttempts[accId] || 0) + 1;
+    LOS.state.bankAttempts[accId] = tries;
+    res.attemptsLeft = Math.max(0, maxAttempts - tries);
+    if (tries >= maxAttempts) {
+      LOS.state.accountLocks[accId] = DATA.bank.lockWeeks || 3;
+      LOS.state.bankAttempts[accId] = 0;
+      bankDetection(DATA.bank.failDetection || 5);
+      res.locked = true;
+      LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.bankLocked
+        .replace('{acc}', accId).replace('{weeks}', String(DATA.bank.lockWeeks || 3))));
+      LOS.bus.emit('bank:locked', { accId: accId });
+    }
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return res;
+  };
+  LOS.bankTransfer = function (accId, amount) {
+    var acc = LOS.accountById(accId);
+    var sum = Math.floor(Number(amount) || 0);
+    if (!acc || sum <= 0) return 0;
+    if (!LOS.state.ownedAccounts || !LOS.state.ownedAccounts[accId]) return 0;
+    if (LOS.state.closedAccounts && LOS.state.closedAccounts[accId]) return 0;
+    var bal = LOS.bankBalance(accId);
+    if (sum > bal) return 0;
+    if (!LOS.state.balances) LOS.state.balances = {};
+    LOS.state.balances[accId] = bal - sum;
+    LOS.state.money = (LOS.state.money || 0) + sum;
+    LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.bankTransfer
+      .replace('{sum}', String(sum)).replace('{acc}', accId)));
+    LOS.bus.emit('bank:transfer', { accId: accId, amount: sum });
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return sum;
+  };
+  LOS.tickBankRisk = function () {
+    var B = DATA.bank;
+    if (!LOS.state.ownedAccounts) return;
+    Object.keys(LOS.state.ownedAccounts).forEach(function (accId) {
+      if (!LOS.state.ownedAccounts[accId]) return;
+      if (LOS.state.closedAccounts && LOS.state.closedAccounts[accId]) return;
+      var acc = LOS.accountById(accId);
+      if (!acc) return;
+      var chance = acc.activity === 'active' ? (B.riskActive || 0.08) : (B.riskOld || 0.02);
+      if (Math.random() < chance) {
+        delete LOS.state.ownedAccounts[accId];
+        if (!LOS.state.closedAccounts) LOS.state.closedAccounts = {};
+        LOS.state.closedAccounts[accId] = true;
+        if (!LOS.state.balances) LOS.state.balances = {};
+        LOS.state.balances[accId] = 0;
+        bankDetection(B.freezeDetection || 12);
+        var text = DATA.logMessages.bankFrozen.replace('{acc}', accId).replace('{owner}', acc.owner);
+        LOS.addLog(LOS.util.escapeHtml(text));
+        LOS.setNews(text);
+        LOS.bus.emit('bank:frozen', { accId: accId });
+      }
+    });
+    if (LOS.state.accountLocks) Object.keys(LOS.state.accountLocks).forEach(function (accId) {
+      if (LOS.state.accountLocks[accId] > 0) {
+        LOS.state.accountLocks[accId] -= 1;
+        if (LOS.state.accountLocks[accId] <= 0) delete LOS.state.accountLocks[accId];
+      }
+    });
   };
 
     // применение подсказки файла (по hint-типу)
@@ -1141,6 +1326,7 @@
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
+    LOS.tickBankRisk(); // v1.1.10: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -1301,6 +1487,12 @@
         kernelSrc: LOS.state.kernelSrc,
         stealUsed: LOS.state.stealUsed,
         intelCards: LOS.state.intelCards || [],
+        money: LOS.state.money || 0,
+        balances: LOS.state.balances || {},
+        ownedAccounts: LOS.state.ownedAccounts || {},
+        closedAccounts: LOS.state.closedAccounts || {},
+        accountLocks: LOS.state.accountLocks || {},
+        bankAttempts: LOS.state.bankAttempts || {},
         nextCaptureInstant: !!LOS.state.nextCaptureInstant,
         menuTheme: LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening',
         autoMode: LOS.settings.autoMode !== false,
@@ -1367,7 +1559,14 @@
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.9: старый сейв без поля -> []
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10: старые сейвы без денег -> 0
+      LOS.state.ownedAccounts = data.ownedAccounts || {};
+      LOS.state.closedAccounts = data.closedAccounts || {};
+      LOS.state.accountLocks = data.accountLocks || {};
+      LOS.state.bankAttempts = data.bankAttempts || {};
+      LOS.state.balances = data.balances || {};
+      (DATA.bank.accounts || []).forEach(function (a) { if (LOS.state.balances[a.id] === undefined) LOS.state.balances[a.id] = a.balance; });
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
       LOS.state.menuTheme = data.menuTheme || LOS.settings.menuTheme || 'awakening';
       LOS.state.ghost = !!data.ghost; // ТИШИНА: старый сейв без поля -> false

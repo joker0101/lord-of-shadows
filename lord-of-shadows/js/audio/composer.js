@@ -220,21 +220,21 @@
     var transpose = sec.cycle === 0 ? 0 : pick(cycleR, [0, 0, 2, -2, 3, -4]);
     var rootMidi = style.root + transpose;
 
-    var progR = rng(hash(seed, 'prog', sec.cycle, sec.type === 'B' || sec.type === 'break' ? 'b' : 'a'));
+    var progR = rng(hash(seed, 'prog', sec.cycle, sec.index, sec.type === 'B' || sec.type === 'break' ? 'b' : 'a')); // v1.1.10: прогрессия перевыбирается каждую секцию
     var prog = pick(progR, style.progressions);
     var perChord = style.barsPerChord || 1;
     var deg = prog[Math.floor(sec.bar / perChord) % prog.length];
 
-    // паттерны меняются каждые 16 тактов
-    var patR = rng(hash(seed, 'pat', Math.floor(sec.index / 2)));
+    // v1.1.10: паттерны пересобираются каждую секцию (8 тактов) — меньше монотонности
+    var patR = rng(hash(seed, 'pat', sec.index));
     var kit = KITS[style.kit] || KITS.none;
     var isDrop = sec.type === 'drop';
     var kickPat = isDrop && kit.drop.length ? pick(patR, kit.drop) : pick(patR, kit.kick.length ? kit.kick : ['']);
     var snarePat = pick(patR, kit.snare.length ? kit.snare : ['']);
     var hatPat = pick(patR, kit.hat.length ? kit.hat : ['']);
     var bassPat = pick(patR, BASS[style.bass] || BASS.pulse8);
-    var arpPat = style.arp ? makeArp(rng(hash(seed, 'arp', Math.floor(sec.index / 2))), style.arp) : null;
-    var acidPat = makeAcid(rng(hash(seed, 'acid', Math.floor(sec.index / 2))), scale);
+    var arpPat = style.arp ? makeArp(rng(hash(seed, 'arp', sec.index)), style.arp) : null;
+    var acidPat = makeAcid(rng(hash(seed, 'acid', sec.index)), scale);
 
     function on(name) {
       var at = layers[name];
@@ -334,7 +334,7 @@
     // --- мелодия: фраза 8 тактов = мотив, мотив, мотив, ответ ---
     if (on('lead') && (sec.type === 'B' || isDrop || (isBreak && sec.bar >= 4))) {
       var phrase = Math.floor(sec.bar / 2);
-      var motif = makeMotif(rng(hash(seed, 'lead', sec.cycle, phrase === 3 ? 'answer' : 'motif')));
+      var motif = makeMotif(rng(hash(seed, 'lead', sec.index, phrase === 3 ? 'answer' : 'motif'))); // v1.1.10: новый мотив каждую секцию
       var half = (sec.bar % 2) * 16;
       motif.forEach(function (n) {
         if (n.step < half || n.step >= half + 16) return;
@@ -359,7 +359,7 @@
 
     // --- рейв-стэбы / FM-пиано ---
     if (on('stab') && !isIntro) {
-      var stabR = rng(hash(seed, 'stab', Math.floor(sec.index / 2), sec.bar % 2));
+      var stabR = rng(hash(seed, 'stab', sec.index, sec.bar % 2));
       var stabSteps = pick(stabR, [[0, 3, 6], [2, 10], [0, 7, 10], [6, 14], [3, 11], [0]]);
       stabSteps.forEach(function (st) {
         add(st, 'stab', { midis: chord.map(function (m) { return m + 12; }), len: 2, vel: st === 0 ? 1 : 0.8 });
