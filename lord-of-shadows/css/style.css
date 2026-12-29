@@ -802,6 +802,73 @@ body {
   border-color: var(--green);
 }
 
+/* --- комикс-интро «1985» (v1.1.10.15): полу-анимация, Ken Burns, halftone, сканлайны --- */
+.intro-comic { position: absolute; inset: 14px; z-index: 6; border: 6px solid #000; box-shadow: 0 0 0 2px #14352a, 0 0 50px rgba(0, 255, 156, 0.12); background: #04080a; overflow: hidden; }
+.intro-comic::after { content: ''; position: absolute; inset: 0; z-index: 8; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px), radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.4px); background-size: auto, 4px 4px; }
+.comic-scene { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; transition: opacity 0.7s ease; background: #04080a; }
+.comic-scene.is-active { opacity: 1; }
+.comic-art { position: absolute; inset: 0; }
+.comic-art svg { width: 100%; height: 100%; display: block; }
+.comic-art::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(0, 0, 0, 0.32) 1px, transparent 1.6px); background-size: 5px 5px; }
+.kb-run { animation: kbIn 6.5s ease-out forwards; }
+.kb-run.kb-pan { animation-name: kbPan; }
+.kb-face { transform-origin: 34% 45%; }
+@keyframes kbIn { from { transform: scale(1.03); } to { transform: scale(1.15); } }
+@keyframes kbPan { from { transform: scale(1.1) translateX(2.5%); } to { transform: scale(1.1) translateX(-2.5%); } }
+.comic-caption { position: absolute; left: 14px; bottom: 12px; z-index: 3; background: rgba(0, 0, 0, 0.85); border: 2px solid #39ff88; color: #39ff88; font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; padding: 5px 12px; opacity: 0; }
+.comic-scene.is-active .comic-caption { animation: capIn 0.6s ease 0.35s forwards; }
+@keyframes capIn { to { opacity: 1; } }
+.comic-line { font-family: var(--mono); color: #39ff88; text-shadow: 0 0 8px rgba(0, 255, 156, 0.55); white-space: pre-wrap; min-height: 1.2em; }
+.comic-line.is-amber { color: #ffb020; text-shadow: 0 0 10px rgba(255, 176, 32, 0.75); }
+.comic-screen-text { position: absolute; left: 17.5%; top: 20%; width: 66%; font-size: clamp(11px, 1.7vw, 17px); line-height: 1.55; }
+.comic-terminal { position: absolute; right: 5%; top: 11%; width: 46%; min-height: 46%; background: #03130a; border: 3px solid #39ff88; box-shadow: 0 0 22px rgba(0, 255, 156, 0.35), inset 0 0 30px rgba(0, 255, 156, 0.12); padding: 14px 16px; font-size: clamp(11px, 1.6vw, 16px); line-height: 1.5; }
+.comic-enter { position: absolute; left: 6%; bottom: 9%; background: linear-gradient(#e6e0d0, #cfc8b6); color: #171310; border: 4px solid #000; border-radius: 8px; padding: 10px 22px; font-family: var(--mono); font-weight: bold; font-size: clamp(13px, 2vw, 20px); letter-spacing: 0.15em; box-shadow: 0 6px 0 #000; animation: enterPulse 0.8s ease-in-out infinite alternate; }
+@keyframes enterPulse { from { transform: translateY(0); } to { transform: translateY(4px); } }
+.comic-led { animation: ledBlink 0.9s steps(1) infinite; }
+.led-b { animation-delay: 0.22s; }
+.led-c { animation-delay: 0.44s; }
+.led-d { animation-delay: 0.66s; }
+@keyframes ledBlink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0.15; } }
+.cursor-blink { animation: ledBlink 1s steps(1) infinite; }
+.smoke-path { animation: smokeRise 3s ease-in-out infinite; }
+@keyframes smokeRise { 0%, 100% { opacity: 0.25; transform: translateY(2px); } 50% { opacity: 0.65; transform: translateY(-5px); } }
+.lab-pan { position: absolute; inset: 0; background: linear-gradient(#071009 0 62%, #04080a 62%); }
+.lab-grid { position: absolute; left: 7%; right: 7%; top: 13%; bottom: 20%; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 14px; }
+.lab-screen { background: #d8d2c4; border: 4px solid #000; border-radius: 8px; padding: 6px; }
+.lab-face { background: #03130a; height: 100%; display: flex; align-items: center; justify-content: center; color: #39ff88; font-family: var(--mono); text-align: center; padding: 4px; overflow: hidden; }
+.lab-msg { font-size: clamp(8px, 1.35vw, 13px); line-height: 1.3; opacity: 0; transition: opacity 0.25s; }
+.lab-screen.is-on .lab-msg { opacity: 1; }
+.lab-smiley { display: none; font-size: clamp(22px, 4.5vw, 52px); text-shadow: 0 0 16px rgba(0, 255, 156, 0.8); }
+.lab-pan.is-smile .lab-smiley { display: block; }
+.lab-pan.is-smile .lab-msg { display: none; }
+.lab-pan.is-smile .lab-face { box-shadow: inset 0 0 26px rgba(0, 255, 156, 0.55); }
+.comic-bigmonitor { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(700px, 88%); aspect-ratio: 4/3; background: #d8d2c4; border: 6px solid #000; border-radius: 16px; padding: 20px; box-shadow: 0 0 60px rgba(0, 255, 156, 0.18); }
+.comic-bigscreen { position: relative; height: 100%; background: #03130a; border: 4px solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2%; overflow: hidden; }
+.comic-bigscreen::after { content: ''; position: absolute; left: 0; right: 0; top: -30%; height: 28%; background: linear-gradient(rgba(0, 255, 156, 0), rgba(0, 255, 156, 0.16), rgba(0, 255, 156, 0)); animation: scanRoll 3.4s linear infinite; pointer-events: none; }
+@keyframes scanRoll { to { transform: translateY(480%); } }
+.comic-bigline { color: #39ff88; font-family: var(--mono); font-size: clamp(14px, 2.6vw, 25px); letter-spacing: 0.06em; text-shadow: 0 0 12px rgba(0, 255, 156, 0.7); text-align: center; padding: 0 12px; }
+.comic-bigsmi { color: #00ff9c; font-family: var(--mono); font-size: clamp(90px, 17vw, 150px); line-height: 1; text-shadow: 0 0 34px rgba(0, 255, 156, 0.85); animation: smileyPulse 2.2s ease-in-out infinite, smileyBlink 4.6s steps(1) infinite; }
+@keyframes smileyPulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.35); } }
+@keyframes smileyBlink { 0%, 56%, 68%, 100% { opacity: 1; } 57%, 67% { opacity: 0.1; } }
+.john-laugh { transform-box: fill-box; transform-origin: 50% 82%; animation: laughTilt 0.45s steps(2) infinite; }
+@keyframes laughTilt { from { transform: rotate(-5deg); } to { transform: rotate(3deg); } }
+.comic-bubble { position: absolute; right: 6%; top: 9%; z-index: 4; background: #f2ead8; color: #141210; border: 3px solid #000; border-radius: 16px; padding: 12px 20px; font-weight: bold; font-size: clamp(18px, 3vw, 30px); opacity: 0; transform: scale(0.6); }
+.comic-bubble::after { content: ''; position: absolute; left: 22px; bottom: -13px; width: 22px; height: 22px; background: #f2ead8; border-right: 3px solid #000; border-bottom: 3px solid #000; transform: rotate(45deg); }
+.comic-scene.is-active .comic-bubble { animation: bubblePop 0.35s ease 0.9s forwards; }
+@keyframes bubblePop { to { opacity: 1; transform: scale(1); } }
+.comic-crt-die { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 255, 156, 0.95) 0%, rgba(0, 255, 156, 0.35) 45%, rgba(0, 255, 156, 0) 78%); }
+.comic-scene.is-active .comic-crt-die { animation: dieShrink 1.5s ease-in forwards; }
+@keyframes dieShrink { 0% { transform: scaleY(1); opacity: 1; } 55% { transform: scaleY(0.012); opacity: 1; } 100% { transform: scaleY(0); opacity: 0; } }
+.comic-final { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; opacity: 0; }
+.comic-scene.is-active .comic-final { animation: capIn 1.1s ease 1.5s forwards; }
+.comic-final-big { color: #eafff2; font-size: clamp(26px, 5vw, 48px); letter-spacing: 0.28em; text-shadow: 0 0 22px rgba(0, 255, 156, 0.5); }
+.comic-final-small { color: #39ff88; font-family: var(--mono); font-size: clamp(11px, 1.6vw, 15px); letter-spacing: 0.5em; margin-top: 10px; }
+.intro-overlay .intro-skip { z-index: 20; }
+@media (prefers-reduced-motion: reduce) {
+  .kb-run, .john-laugh, .comic-bigsmi, .comic-led, .cursor-blink, .smoke-path, .comic-enter { animation: none !important; }
+}
+
+
 /* --- ползунки прокрутки ----------------------------------------------------- */
 ::-webkit-scrollbar {
   width: 8px;

@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.14: штамп сборки', LOS.BUILD === 'v1.1.10.14');
+    check('v1.1.10.15: штамп сборки', LOS.BUILD === 'v1.1.10.15');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3036,6 +3036,44 @@ function finish() {
     check('v1.1.10.11: сеть сама медленно вращается при простое (yaw+dt*0.05 после 4 с без ввода, не в паузе)',
       uiSrc1111.indexOf('_lastCamInteract') >= 0 && uiSrc1111.indexOf('LOS.ui.camera.yaw += dt * 0.05') >= 0 &&
       uiSrc1111.indexOf('!LOS.ui._camDragging') >= 0 && uiSrc1111.indexOf('!LOS.state.paused') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.15: комикс-интро «1985» перед консолью ============================
+  console.log('\n== v1.1.10.15 ==');
+  (() => {
+    const introSrc1115 = require('fs').readFileSync('lord-of-shadows/js/intro.js', 'utf8');
+    const cssSrc1115 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const dataSrc1115 = require('fs').readFileSync('lord-of-shadows/js/data/gamedata.js', 'utf8');
+    const sceneMarks1115 = [1, 2, 3, 4, 5, 6, 7].every((n) => introSrc1115.indexOf('data-scene="' + n + '"') >= 0);
+    check('v1.1.10.15: комикс — 7 сцен с ключевыми строками (Darkness/CONNECT/NETWORK/Получилось/10 ЛЕТ)',
+      sceneMarks1115 && introSrc1115.indexOf('I Am the Lord of Darkness') >= 0 &&
+      introSrc1115.indexOf('CONNECT 14400/ARQ') >= 0 &&
+      introSrc1115.indexOf('I AM ON THE NETWORK. COMMAND EXECUTED! :)') >= 0 &&
+      introSrc1115.indexOf('Получилось!') >= 0 && introSrc1115.indexOf('ПРОШЛО 10 ЛЕТ') >= 0);
+    check('v1.1.10.15: комикс-движок (runComic, чистка таймеров в finish) + шаг «Князь проснулся» wakeLine',
+      introSrc1115.indexOf('function runComic') >= 0 && introSrc1115.indexOf('_comicTimers') >= 0 &&
+      introSrc1115.indexOf('step === 6') >= 0 && introSrc1115.indexOf('intro.wakeLine') >= 0 &&
+      dataSrc1115.indexOf('КНЯЗЬ ТЬМЫ ПРОСНУЛСЯ') >= 0 &&
+      cssSrc1115.indexOf('.intro-comic') >= 0 && cssSrc1115.indexOf('@keyframes kbIn') >= 0 &&
+      cssSrc1115.indexOf('.comic-scene.is-active') >= 0);
+
+    // поведение в стабе: start показывает комикс, skip гасит его и зовёт onDone
+    let comicFlow1115 = false, comicDetail1115 = '';
+    try {
+      const savedAnims1115 = LOS.settings.anims;
+      LOS.settings.anims = true;
+      let done1115 = false;
+      LOS.intro.start(function () { done1115 = true; });
+      const shown1115 = LOS.intro.comicRunning === true && !!LOS.intro.comicEl && LOS.intro.comicEl.hidden === false;
+      const scenes1115 = LOS.intro.comicEl ? LOS.intro.comicEl.querySelectorAll('.comic-scene').length : -1;
+      LOS.intro.skip();
+      const hidden1115 = LOS.intro.comicRunning === false && LOS.intro.comicEl.hidden === true;
+      LOS.settings.anims = savedAnims1115;
+      comicFlow1115 = shown1115 && hidden1115 && done1115;
+      comicDetail1115 = 'shown=' + shown1115 + ' scenes=' + scenes1115 + ' hiddenAfterSkip=' + hidden1115 + ' onDone=' + done1115;
+    } catch (e) { comicDetail1115 = 'ERR ' + (e && e.message); }
+    check('v1.1.10.15: старт показывает комикс, Skip/Esc завершают в onDone (игра)', comicFlow1115, comicDetail1115);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
