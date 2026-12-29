@@ -45,7 +45,7 @@
       avUpdate: {
         minTicks: 40, maxTicks: 120, minSpan: 12,
         defStep: 6, detStep: 10, detEvery: 25, yearStep: 8,
-        countdownBase: 24, countdownPerDef: 2, countdownMin: 10,
+        countdownBase: 72, countdownPerDef: 6, countdownMin: 30, // v1.1.13: ×3 — заметное предупреждение
         quietTicks: 20, winDetection: 2, sigPenalty: 0.06,
         processes: ['explorer.exe', 'systray.exe', 'mprexe.exe', 'spool32.exe', 'msgsrv32.exe', 'rnapp.exe', 'avguard.exe', 'avsvc.exe', 'avwatch.exe'],
         fields: ['имя процесса', 'память', 'CPU', 'родитель', 'тип файла']
@@ -437,13 +437,21 @@
           lockedHint: 'Откроется после чтения /sys/av.log' }
       ],
       waves: 3,
+      // v1.1.13: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
+      filter: {
+        lanes: 4, waveBaseSec: 16, waveSecPerWave: 3,
+        spawnBaseMs: 900, spawnWaveStepMs: 130,
+        fallBaseMs: 3400, fallWaveStepMs: 350,
+        dmgAv: 20, dmgWorm: 12, counterHead: 15,
+        pWorm: 0.38, pAv: 0.38
+      },
       // Окно ответа = подлёт маркера AV (не короче minWindowMs). Все подсказки — в данных.
       duel: {
         markerSeconds: 6,
         minWindowMs: 1500,
-        noviceHint: 'Тебя атакует антивирус. Жми по очереди A и D (или ← и →), чтобы заполнить самопатч до 100%, пока красный маркер AV-GUARD не дошёл до червя. Патч стоит {cpu} CPU в секунду и нагружает твои ПК.',
-        patchLeft: 'Патч слева (A / ←) — чередуй с правой',
-        patchRight: 'Патч справа (D / →) — чередуй с левой',
+        noviceHint: 'AV атакует трафиком по 4 линиям. Кликай по гейту линии (или клавиши 1–4): пакеты ЧЕРВЯ (зелёные) должны пройти сквозь ОТКРЫТЫЙ гейт, пакеты AV (красные) — упереться в ЗАКРЫТЫЙ. Серый мусор пропускай как хочешь. Доживи до конца волны с целостностью выше нуля.',
+        patchLeft: 'Фильтр: гейт линии (1–4)',
+        patchRight: 'ЧЕРВЬ — сквозь открытый, AV — в закрытый',
         start: 'Начать дуэль: {waves} атаки AV подряд, в конце — бросок по шансу векторов',
         retreat: 'Выйти из дуэли: +{d} заметности, сервер закрыт {cd} недель',
         vectorCounter: 'против «{action}» патч начнётся с {head}%',
@@ -847,6 +855,9 @@
       hideFail: 'КОПИЯ УДАЛЕНА: узел {node} потерян. Защита повышена.',
       avUpdated: 'Обновлены базы AV-GUARD (v{v}): {node}. Обнаружена копия червя.',
       avDeleted: 'Копия на {node} удалена антивирусом.',
+      avAttack: '⚠ AV атакует {node}: обратный отчёт {t} нед. — откройте диспетчер!',
+      providerLost: 'Провайдер потерян! Кликните ISP-1 — снова дуэль с AV-GUARD (нужен взлом ур. 3); защита узла со временем ослабнет. Майнеры на других ПК продолжают работать.',
+      defenseWeakened: 'Защита узла {node} ослабла до ур. {d}.',
       dispatchWin: '{node}: копия ушла от обновлённого AV (v{v}), маска пересобрана.',
       moduleInject: 'Модуль {mod} вплетён в код ядра.',
       moduleLocked: 'Модуль {mod} требует {req}.'

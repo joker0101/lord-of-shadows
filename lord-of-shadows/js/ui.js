@@ -1946,6 +1946,10 @@
   LOS.bus.on('ransom:hang', function () { princeFlash('triumph', 2400); LOS.ui.princeSay(pickPhrase('ransom')); });
   LOS.bus.on('av:updated', function () { princeFlash('av', 2200); LOS.ui.princeSay(pickPhrase('avupdate')); });
   LOS.bus.on('av:dispatchwin', function () { princeFlash('triumph', 2600); LOS.ui.princeSay(pickPhrase('dispatchwin')); });
+  LOS.bus.on('node:lost', function (nodeId) {
+    if (nodeId === 'ISP-1') { LOS.addLog(DATA.logMessages.providerLost); if (LOS.setNews) LOS.setNews(DATA.logMessages.providerLost); }
+    refreshAvAlert();
+  });
 
   // Легенда: клик пульсирует подписи совпадающих узлов и выбирает первый (v1.1.6)
   function legendPulse(kind, id) {
@@ -2042,7 +2046,47 @@
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  LOS.bus.on('tick', function () { refreshMachineStatus(false); });
+  // v1.1.13: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  function refreshAvAlert() {
+    var doc = global.document;
+    var el = LOS.ui.avAlertEl;
+    if (!el) {
+      el = doc.createElement('div');
+      el.className = 'av-alert';
+      el.id = 'av-alert';
+      el.style.display = 'none';
+      doc.body.appendChild(el);
+      LOS.ui.avAlertEl = el;
+      el.addEventListener('click', function () {
+        var t = LOS.ui.avAlertTarget;
+        if (t && LOS.ui.openDispatcher) LOS.ui.openDispatcher(t);
+      });
+    }
+    var worst = null, worstId = null;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.owned && !n.lost && n.countdown > 0 && (worst === null || n.countdown < worst)) { worst = n.countdown; worstId = id; }
+    });
+    if (worstId) {
+      LOS.ui.avAlertTarget = worstId;
+      el.textContent = '⚠ AV-АТАКА: ' + worstId + ' — отчёт ' + worst + ' нед. [ДИСПЕТЧЕР]';
+      el.style.display = 'block';
+    } else el.style.display = 'none';
+  }
+  LOS.ui.refreshAvAlert = refreshAvAlert;
+  LOS.bus.on('tick', function () {
+    refreshMachineStatus(false);
+    refreshAvAlert();
+    var minCd = 0;
+    Object.keys(LOS.state.nodes).forEach(function (id) {
+      var n = LOS.state.nodes[id];
+      if (n.owned && !n.lost && n.countdown > 0) {
+        if (!minCd || n.countdown < minCd) minCd = n.countdown;
+        if (LOS.ui.scene && LOS.settings.anims !== false) LOS.ui.scene.spawnNoticePulse(n.x, n.y, n.z, 26); // красная пульсация узла под атакой
+      }
+    });
+    if (minCd > 0 && minCd <= 5 && LOS.audio) LOS.audio.sfx('notice', 0.35); // эскалация за 5 недель
+  });
   LOS.bus.on('node:offline', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
   LOS.bus.on('node:online', function (p) { if (p.nodeId === LOS.ui.machineNodeId) refreshMachineStatus(true); });
 
@@ -2647,11 +2691,18 @@
     toolsHtml += '</div>';
     body.innerHTML =
       '<div class="disp-hud"><span>Подозрение <b id="disp-susp">0</b>/100</span><span>Целостность маски <b id="disp-int">100</b>%</span><span>Проход <b id="disp-pass">0</b>/3</span></div>' +
+      '<div class="disp-goal">ЦЕЛЬ: пережить <b>3 прохода</b> скана. Полоса дойдёт до вашей строки (svchost.exe) — начнётся проверка полей. Провал поля: подозрение +' + (25 + 5 * (node.defense || 1)) + '. Подозрение доберётся до 100 — копия будет удалена.</div>' +
+      '<div class="disp-maskline" id="disp-maskline"></div>' +
       '<div class="disp-wrap"><div class="disp-list">' + rowsHtml() + '</div><div class="disp-scanbar" id="disp-scanbar"></div></div>' +
       toolsHtml +
+      '<div class="disp-princehint" id="disp-hint"></div>' +
       '<div class="disp-inspect" id="disp-inspect">Скан идёт… полоса дойдёт до строки червя — начнётся инспекция полей.</div>' +
       '<div class="disp-log" id="disp-log"></div>';
 
+    function setHint(txt) {
+      var h = body.querySelector('#disp-hint');
+      if (h) h.textContent = 'Князь: ' + txt;
+    }
     function logLine(txt) {
       var el = body.querySelector('#disp-log');
       if (el) el.textContent = txt + '\n' + (el.textContent || '');
@@ -2660,6 +2711,13 @@
       var su = body.querySelector('#disp-susp'); if (su) su.textContent = String(Math.max(0, Math.min(100, Math.round(st.suspicion))));
       var it = body.querySelector('#disp-int'); if (it) it.textContent = String(Math.max(0, Math.round(st.integrity)));
       var pa = body.querySelector('#disp-pass'); if (pa) pa.textContent = String(st.passes);
+      var ml = body.querySelector('#disp-maskline');
+      if (ml) {
+        var maskNames = { raw: 'Сырая (без маски)', ghost: 'Призрачный процесс', driver: 'Драйвер .vxd', stego: 'BMP-полиглот (строка скрыта)' };
+        var ch = LOS.dispatchMaskChance ? LOS.dispatchMaskChance(nodeId, st) : 55;
+        ml.textContent = 'Текущая маска: ' + (maskNames[st.mask] || st.mask) + ' · шанс поля ' + ch + '%' +
+          (st.checksum ? ' · checksum подделана' : '') + (st.sabotaged ? ' · AV остановлен саботажем' : '');
+      }
       var toolsEl = body.querySelector('#disp-tools');
       if (toolsEl) Array.prototype.forEach.call(toolsEl.querySelectorAll('[data-tool]'), function (b) {
         var t = b.getAttribute('data-tool');
@@ -2699,6 +2757,7 @@
       var res = LOS.dispatchResolve(nodeId, st);
       var insp = body.querySelector('#disp-inspect');
       if (insp) insp.textContent = 'ИНСПЕКЦИЯ: проверяю поля строки…';
+      setHint('Идёт инспекция! Смена маски подействует уже со следующего прохода — готовьте инструмент сейчас.');
       if (LOS.audio) LOS.audio.sfx('avAlarm', 0.5);
       var idx = 0;
       st._fieldTimer = global.setInterval(function () {
@@ -2722,6 +2781,10 @@
         st.inspecting = false;
         scanPos = 0;
         updateHud();
+        if (st.passes < 3) {
+          if (st.suspicion >= 50) setHint('Подозрение ' + Math.round(st.suspicion) + '! Срочно усильте маску: «Драйвер .vxd» или «Призрачный процесс» (кнопки ниже).');
+          else setHint('Проход ' + st.passes + '/3 позади. Полоса идёт заново — до следующего ещё ' + (3 - st.passes) + '.');
+        }
         logLine('Проход ' + st.passes + '/3 пережи́л. Полоса идёт заново…');
         if (st.passes >= 3) finishWin();
       }, 300);
@@ -2792,6 +2855,7 @@
       updateHud();
     });
     updateHud();
+    setHint('Выберите маску кнопками ниже ДО первого прохода: «Призрачный процесс» или «Драйвер .vxd» заметно повышают шанс. Без маски шанс поля — всего ' + (LOS.dispatchMaskChance ? LOS.dispatchMaskChance(nodeId, st) : 55) + '%.');
     if (LOS.audio) LOS.audio.sfx('click', 0.3);
   }
 

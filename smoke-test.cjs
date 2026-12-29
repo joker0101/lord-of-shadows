@@ -1457,7 +1457,7 @@ function finish() {
       LOS.av.bodyEl.querySelector('#av-start').dispatchEvent({ type: 'click' });
     } catch (e) { avOk = false; }
     check('v1.1.1: открытие и первая волна AV не падают на mock DOM', avOk && LOS.av.wave === 1);
-    check('v1.1.1: AV-волна имеет визуальный stage', !!LOS.av.bodyEl.querySelector('#av-stage'));
+    check('v1.1.1: AV-волна имеет визуальный stage', !!LOS.av.bodyEl.querySelector('#av-filter')); // v1.1.13: вместо маркеров — фильтр трафика
     LOS.state.avHintShown = false;
     check('v1.1.2: окно ответа дуэли = подлёт маркера и не короче 1.5 с', LOS.avPatchWindow() >= DATA.av.duel.minWindowMs && LOS.avPatchWindow() >= 1500);
     sandbox.setTimeout = realST; LOS.av.close(false);
@@ -1613,69 +1613,54 @@ function finish() {
     pickVector('sig').dispatchEvent({ type: 'click' });
     LOS.av.bodyEl.querySelector('#av-start').dispatchEvent({ type: 'click' });
     const waveHtml = LOS.av.bodyEl.innerHTML;
-    check('v1.1.2: маркеры дуэли подписаны «ЧЕРВЬ» и «AV-GUARD»',
-      waveHtml.indexOf('>ЧЕРВЬ<') >= 0 && waveHtml.indexOf('>AV-GUARD<') >= 0);
-    check('v1.1.2: подсказка новичка перед первой атакой', waveHtml.indexOf(DATA.av.duel.noviceHint.replace('{cpu}', String(DATA.av.patch.cpuPerSec))) >= 0);
-    check('v1.1.2: кнопки патча с пояснениями',
-      waveHtml.indexOf(DATA.av.duel.patchLeft) >= 0 && waveHtml.indexOf(DATA.av.duel.patchRight) >= 0 &&
-      waveHtml.indexOf(DATA.av.duel.retreat.replace('{d}', String(DATA.av.retreat.detection)).replace('{cd}', String(DATA.av.retreat.cooldown))) >= 0);
+    check('v1.1.13: волна дуэли — фильтр трафика (4 гейта, пакеты, целостность), подсказка новичка',
+      waveHtml.indexOf('av-lane') >= 0 && waveHtml.indexOf('ГЕЙТ 1') >= 0 && waveHtml.indexOf('ЦЕЛОСТНОСТЬ ФИЛЬТРА') >= 0 &&
+      waveHtml.indexOf(DATA.av.duel.noviceHint) >= 0);
+    check('v1.1.13: у волны пояснены правила (ЧЕРВЬ — в открытый, AV — в закрытый) и откат',
+      waveHtml.indexOf(DATA.av.duel.patchRight) >= 0 &&
+      waveHtml.indexOf(DATA.av.retreat.label.replace('{d}', '')) >= 0 || waveHtml.indexOf(DATA.av.duel.retreat.replace('{d}', String(DATA.av.retreat.detection)).replace('{cd}', String(DATA.av.retreat.cooldown))) >= 0);
 
-    // --- Блок 6: самопатч -------------------------------------------------------
-    const P = LOS.av.patch;
-    check('v1.1.2: атака AV открывает фазу самопатча', P.active === true && P.endAt - P.startedAt === LOS.avPatchWindow());
-    check('v1.1.2: глитч-слой присутствует во время патча', LOS.ui.glitchCount('patch') > 0);
-    const step = 100 / DATA.av.patch.presses;
-    const p0 = P.progress;
-    const firstOk = LOS.avPatchPress('left');
-    const repeatOk = LOS.avPatchPress('left');
-    check('v1.1.2: повтор одной кнопки не даёт прогресса', firstOk === true && repeatOk === false && Math.abs(P.progress - (p0 + step)) < 1e-9);
-    LOS.avPatchPress('right');
-    check('v1.1.2: чередование A/D двигает полосу самопатча', Math.abs(P.progress - (p0 + 2 * step)) < 1e-9);
-    const keyHandlers = (listeners.keydown || []).slice();
-    let prevented = 0;
-    keyHandlers.forEach((fn) => fn({ key: 'ArrowLeft', preventDefault() { prevented += 1; } }));
-    check('v1.1.2: клавиши ←/→ управляют патчем', Math.abs(P.progress - (p0 + 3 * step)) < 1e-9 && prevented >= 1);
-    const nowT = sandbox.performance.now();
-    P.paidAt = nowT - 2000; P.accrued = 0;
-    const cpu0 = LOS.state.cpu;
-    LOS.avPatchUpdate(nowT);
-    check('v1.1.2: CPU списывается по секундам во время патча', cpu0 - LOS.state.cpu === 2 * DATA.av.patch.cpuPerSec, String(cpu0 - LOS.state.cpu));
-    const pcNode = LOS.state.nodes['PC-01']; pcNode.drain = 10;
-    const riskActive = LOS.nodeNoticeChance(pcNode);
-    P.active = false; LOS.state.patchLoad = 0; const riskBase = LOS.nodeNoticeChance(pcNode); P.active = true; LOS.state.patchLoad = 1;
-    check('v1.1.2: риск захваченных ПК выше, пока патч активен', riskActive > riskBase && riskActive / riskBase > 1);
-    check('v1.1.2: строки консоли патча появляются по ступеням',
-      P.lines.length >= 2 && P.lines.indexOf(DATA.av.patch.lines[0].text) >= 0 && P.lines.indexOf(DATA.av.patch.lines[1].text) >= 0 &&
-      DATA.av.patch.lines.length >= 5, JSON.stringify(P.lines));
-    let fails = 0; LOS.bus.on('av:fail', () => { fails += 1; });
-    while (P.active && P.progress < 75 && LOS.av.wave === 1) LOS.avPatchPress(P.last === 'left' ? 'right' : 'left');
-    check('v1.1.2: консоль патча получила ступени 0/25/50/75%',
-      [0, 1, 2, 3].every((i) => P.lines.indexOf(DATA.av.patch.lines[i].text) >= 0), JSON.stringify(P.lines));
-    while (P.active && P.progress < 100 && LOS.av.wave === 1) LOS.avPatchPress(P.last === 'left' ? 'right' : 'left');
-    check('v1.1.2: 100% до конца окна отражает атаку без штрафа волны',
-      LOS.av.wave === 2 && LOS.av.penalty === false && fails === 0 &&
-      LOS.log.some((e) => e.text.indexOf('Самопатч готов') >= 0 && e.text.indexOf('отражена') >= 0),
-      JSON.stringify({ wave: LOS.av.wave, penalty: LOS.av.penalty, fails, log: LOS.log.slice(0, 3).map((e) => e.text) }));
-    check('v1.1.2: нагрузка держится 1 тик после патча', LOS.state.patchLoad >= 1 && LOS.patchLoadActive() === true);
-    // провал по таймеру: штраф волны не отменён, усиленный глитч
-    LOS.av.action = 'rewrite'; // эффект penalty — deterministic
-    LOS.avPatchUpdate(P.endAt + 1);
-    check('v1.1.2: истёкшее окно — штраф волны не отменён', LOS.av.penalty === true && LOS.log.some((e) => e.text === DATA.av.patch.failTimeout),
-      JSON.stringify({ penalty: LOS.av.penalty, log: LOS.log.slice(0, 3).map((e) => e.text) }));
-    check('v1.1.2: при провале — усиленный глитч', LOS.ui.glitchCount('burst') > 0, String(LOS.ui.glitchCount('burst')));
+    // --- Блок 6: фильтрация трафика (v1.1.13, вместо A/D-самопатча) ---
+    check('v1.1.13: A/D-самопатч удалён, гейты работают',
+      typeof LOS.avGateToggle === 'function' && LOS.av.avPatchPress === undefined && LOS.av.filter.active === true,
+      'gate=' + typeof LOS.avGateToggle + ' active=' + LOS.av.filter.active + ' wave=' + LOS.av.wave);
+    check('v1.1.13: исход пакета у гейта (AV сквозь открытый −20; свой в закрытый −12; мусор 0)',
+      LOS.avPacketOutcome('av', true).dmg === 20 && LOS.avPacketOutcome('av', false).dmg === 0 &&
+      LOS.avPacketOutcome('worm', true).dmg === 0 && LOS.avPacketOutcome('worm', false).dmg === 12 &&
+      LOS.avPacketOutcome('junk', false).dmg === 0);
+    const gateBefore113 = LOS.av.filter.gates[0];
+    check('v1.1.13: гейт линии переключается кликом/клавишей',
+      LOS.avGateToggle(0) === true && LOS.av.filter.gates[0] === !gateBefore113 && LOS.avGateToggle(0) === true);
+    const intBefore113 = LOS.av.filter.integrity;
+    LOS.av.filter.packets.length = 0;
+    LOS.av.filter.packets.push({ lane: 1, type: 'av', bornAt: 0, el: null });
+    LOS.avFilterUpdate(3401); // pos>=100 при fallMs волны 1
+    check('v1.1.13: пакет AV сквозь открытый гейт снимает целостность волны',
+      LOS.av.filter.integrity === intBefore113 - 20, 'int=' + LOS.av.filter.integrity);
+    check('v1.1.13: нагрузка после волны держится (patchLoad), после тика спадает',
+      LOS.state.patchLoad === 1);
+    LOS.av.action = 'rewrite'; // эффект penalty при провале волны
+    LOS.av.filter.integrity = 10;
+    LOS.av.filter.packets.length = 0;
+    LOS.av.filter.packets.push({ lane: 2, type: 'av', bornAt: 0, el: null });
+    LOS.avFilterUpdate(3401);
+    check('v1.1.13: пробитый фильтр волны rewrite → penalty и следующая волна',
+      LOS.av.penalty === true && LOS.av.wave === 2 && LOS.av.filter.active === true,
+      'pen=' + LOS.av.penalty + ' wave=' + LOS.av.wave);
+    const realRandom113 = Math.random;
+    Math.random = () => 0.01; // финальный бросок — успех
+    let guard113 = 0;
+    while (LOS.av.filter.active && guard113++ < 8) {
+      LOS.av.filter.packets.length = 0;
+      LOS.av.filter.endsAt = 1;
+      LOS.avFilterUpdate(Math.max(10, sandbox.performance.now()));
+    }
+    Math.random = realRandom113;
+    check('v1.1.13: выдержав все волны, дуэль заканчивается успехом (финальный бросок векторов)',
+      LOS.av.bodyEl.innerHTML.indexOf('повержен') >= 0, LOS.av.bodyEl.innerHTML.slice(0, 80));
     LOS.av.close(false);
-    check('v1.1.2: глитч-фон снят после завершения дуэли', LOS.ui.glitchCount('patch') === 0);
     LOS.state.detection = 0; LOS.tickWeek();
-    check('v1.1.2: после одного тика нагрузка спадает', LOS.state.patchLoad === 0 && LOS.patchLoadActive() === false);
-    // провал по CPU
-    fresh(); LOS.state.cpu = 1; LOS.av.openModal('ISP-1'); LOS.av.chosen = ['poly', 'sig']; LOS.av.phase = 1;
-    LOS.av.wave = 1; LOS.av.action = 'quarantine';
-    const P2 = LOS.av.patch; const t2 = sandbox.performance.now();
-    LOS.avPatchStart(0);
-    P2.paidAt = t2 - 1000; P2.accrued = 0;
-    LOS.avPatchUpdate(t2);
-    check('v1.1.2: нехватка CPU прерывает патч провалом', P2.active === false && LOS.log.some((e) => e.text === DATA.av.patch.failCpu));
-    LOS.av.close(false);
+    check('v1.1.13: после одного тика нагрузка спадает', LOS.state.patchLoad === 0 && LOS.patchLoadActive() === false);
 
     // --- Блок 3: потерянный ПК возвращается ------------------------------------
     fresh(); LOS.hidingFail('PC-01');
@@ -1969,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.12: штамп сборки', LOS.BUILD === 'v1.1.12');
+    check('v1.1.13: штамп сборки', LOS.BUILD === 'v1.1.13');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3271,7 +3256,7 @@ function finish() {
     const n1 = LOS.state.nodes['PC-01'];
     n1.owned = true; n1.lost = false;
     LOS.ensureAvNode(n1);
-    const tExpect = Math.max(10, 24 - 2 * (n1.defense - 1));
+    const tExpect = Math.max(DATA.balance.avUpdate.countdownMin, DATA.balance.avUpdate.countdownBase - DATA.balance.avUpdate.countdownPerDef * (n1.defense - 1)); // v1.1.13: T×3
     n1.nextUpdate = 1;
     LOS.tickWeek();
     const logHit = LOS.log.some((e) => e.text.indexOf('Обновлены базы AV-GUARD (v2)') >= 0 && e.text.indexOf('PC-01') >= 0);
@@ -3368,6 +3353,61 @@ function finish() {
     check('v1.1.12: диспетчер открывается (строка червя, пауза мира), закрытие чистит таймеры',
       dispErr === '' && typeof dispBodyHtml === 'string' && dispBodyHtml.indexOf('disp-worm') >= 0 &&
       wasPausedInside === true && LOS.state.paused === false && LOS.ui._dispTimers.length === 0, dispErr);
+  })();
+
+  // ============================ v1.1.13: анти-тупик провайдера, предупреждение об атаке, понятный диспетчер ============================
+  console.log('\n== v1.1.13 ==');
+  (() => {
+    check('v1.1.13: обратный отчёт увеличен ×3 (72/6/30) — время на реакцию при x4',
+      DATA.balance.avUpdate.countdownBase === 72 && DATA.balance.avUpdate.countdownPerDef === 6 && DATA.balance.avUpdate.countdownMin === 30);
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    const baseDef1 = LOS.baseDefenseOf('PC-01');
+    const nd1 = LOS.state.nodes['PC-01'];
+    nd1.lost = true; LOS.ensureAvNode(nd1); nd1.defense = baseDef1 + 2;
+    for (let i = 0; i < 4; i++) LOS.tickDefenseDecay();
+    const afterDecay1 = nd1.defense;
+    for (let i = 0; i < 4; i++) LOS.tickDefenseDecay();
+    check('v1.1.13: защита LOST-узла ослабевает −1 за 4 недели к базовой (перезахват всегда возможен)',
+      afterDecay1 === baseDef1 + 1 && nd1.defense === baseDef1,
+      'base=' + baseDef1 + ' mid=' + afterDecay1 + ' end=' + nd1.defense);
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    Object.keys(LOS.state.nodes).forEach((id) => { LOS.state.nodes[id].owned = false; });
+    LOS.state.cpu = 0;
+    LOS.tickWeek();
+    check('v1.1.13: аварийный резерв — без owned-узлов CPU не умирает в ноль (+25/нед)',
+      LOS.state.cpu === 25, 'cpu=' + LOS.state.cpu);
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    const nm1 = LOS.state.nodes['PC-01'];
+    nm1.owned = true; nm1.lost = false; nm1.drain = 30;
+    LOS.state.miners['PC-01'] = true;
+    LOS.state.nodes['ISP-1'].lost = true; LOS.state.nodes['ISP-1'].owned = false;
+    check('v1.1.13: майнер на обычном ПК продолжает давать доход после потери провайдера',
+      LOS.weekMinerYield('PC-01') > 0, 'yield=' + LOS.weekMinerYield('PC-01'));
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    const na4 = LOS.state.nodes['PC-04'];
+    na4.owned = true; na4.lost = false; LOS.ensureAvNode(na4); na4.countdown = 9;
+    LOS.ui.refreshAvAlert();
+    const alertEl = LOS.ui.avAlertEl;
+    const alertShown = alertEl && alertEl.style.display === 'block' && alertEl.textContent.indexOf('PC-04') >= 0 && alertEl.textContent.indexOf('9 нед') >= 0;
+    na4.countdown = null; LOS.ui.refreshAvAlert();
+    check('v1.1.13: HUD-алерт атаки — заметный чип с узлом и отсчётом, гаснет при снятии отчёта',
+      !!alertShown && alertEl.style.display === 'none');
+
+    const nch = LOS.state.nodes['PC-04'];
+    nch.maskSignatures = {};
+    const chRaw = LOS.dispatchMaskChance('PC-04', {});
+    const chGhost = LOS.dispatchMaskChance('PC-04', { mask: 'ghost', recon: true });
+    nch.maskSignatures = { ghost: 3 };
+    const chGhostSig = LOS.dispatchMaskChance('PC-04', { mask: 'ghost', recon: false });
+    check('v1.1.13: шанс поля для диспетчера (raw 55, ghost+разведка 95, сигнатуры −18)',
+      chRaw === 55 && chGhost === 95 && chGhostSig === 67, chRaw + '/' + chGhost + '/' + chGhostSig);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

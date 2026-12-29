@@ -29,7 +29,8 @@
     pausedBefore: false,
     _cleanups: [],
     patch: { active: false, progress: 0, hits: 0, head: 0, last: null, startedAt: 0, endAt: 0,
-      paidAt: 0, accrued: 0, stage: -1, lines: [], flash: '' }
+      paidAt: 0, accrued: 0, stage: -1, lines: [], flash: '' },
+    filter: { active: false, packets: [], gates: [], integrity: 100, maxIntegrity: 100, lines: [], flash: '', endsAt: 0, nextSpawnAt: 0, durationMs: 0 } // v1.1.13
   };
 
   var patchTimer = null;
@@ -134,7 +135,7 @@
       var isLocked = v.id === 'exploit' && !unlocked;
       var isChosen = LOS.av.chosen.indexOf(v.id) >= 0;
       var counters = v.counters.length
-        ? H.vectorCounter.replace('{action}', actionLabel(v.counters[0])).replace('{head}', String(DATA.av.patch.autoStart))
+        ? H.vectorCounter.replace('{action}', actionLabel(v.counters[0])).replace('{head}', String(DATA.av.filter.counterHead))
         : H.vectorNoCounter;
       html += '<button type="button" class="av-vector' + (isChosen ? ' is-chosen' : '') +
         (isLocked ? ' is-locked' : '') + '" data-vector="' + v.id + '"' + (isLocked ? ' disabled' : '') + '>' +
@@ -214,33 +215,41 @@
     LOS.av.action = actions[Math.floor(Math.random() * actions.length)];
     renderWave();
     if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('avAlarm', 0.5);
-    LOS.avPatchStart(headStartFor(LOS.av.action));
+    startFilterWave(); // v1.1.13: вместо A/D-самопатча — фильтрация трафика
+  }
+
+  // --- v1.1.13: дуэль = фильтрация трафика (гейты 4 линий) --------------------
+  function laneTrackEl(i) {
+    return LOS.av.bodyEl && LOS.av.bodyEl.querySelector('#av-lane-track-' + i);
+  }
+  function logFilter(text) {
+    var F = LOS.av.filter;
+    F.lines.push(text);
+    if (F.lines.length > 14) F.lines.shift();
+    var con = LOS.av.bodyEl && LOS.av.bodyEl.querySelector('#av-filter-log');
+    if (con) con.textContent = F.lines.join('\n') + '\n';
   }
 
   function renderWave() {
     var H = DATA.av.duel;
     var act = DATA.av.actions[LOS.av.action];
-    var seconds = (LOS.avPatchWindow() / 1000).toFixed(1);
+    var cfg = DATA.av.filter;
     var html = '<div class="av-wave">ВОЛНА ' + LOS.av.wave + ' / ' + DATA.av.waves + '</div>';
     html += '<div class="av-telegraph">AV-GUARD атакует: <span class="av-action">' + act.label + '</span></div>';
-    html += '<div class="av-timer" id="av-clock">Окно ответа: ' + seconds + ' с</div>';
-    html += '<div class="av-stage" id="av-stage">' +
-      '<span class="av-marker av-marker--av" id="av-marker-av"><i></i><b>AV-GUARD</b></span>' +
-      '<span class="av-marker av-marker--worm" id="av-marker-worm"><i></i><b>ЧЕРВЬ</b></span>' +
-      '</div>';
-    html += '<div class="av-patch">' +
-      '<div class="av-patch-head"><span>САМОПАТЧ</span><b id="av-patch-pct">0%</b></div>' +
-      '<div class="av-patch-track"><span id="av-patch-fill"></span></div>' +
-      '<div class="av-patch-buttons">' +
-      '<button type="button" class="btn av-patch-btn" data-patch="left" title="' + H.patchLeft + '">A</button>' +
-      '<button type="button" class="btn av-patch-btn" data-patch="right" title="' + H.patchRight + '">D</button>' +
-      '</div>' +
-      '<div class="av-hint av-hint--small">' + H.patchLeft + ' · ' + H.patchRight + '</div>' +
-      '<div class="av-hint av-hint--small av-patch-flash" id="av-patch-flash"></div>' +
-      '</div>';
-    html += '<pre class="av-patch-console" id="av-patch-console"></pre>';
+    html += '<div class="av-timer" id="av-clock">Фильтр: собираю трафик…</div>';
+    html += '<div class="av-int-head"><span>ЦЕЛОСТНОСТЬ ФИЛЬТРА</span><b id="av-int-pct">—</b></div>';
+    html += '<div class="av-int-track"><span id="av-int-fill"></span></div>';
+    html += '<div class="av-filter" id="av-filter">';
+    for (var i = 0; i < cfg.lanes; i++) {
+      html += '<div class="av-lane"><div class="av-lane-track" id="av-lane-track-' + i + '"></div>' +
+        '<button type="button" class="btn av-gate is-open" data-gate="' + i + '">ГЕЙТ ' + (i + 1) + ' · ОТКРЫТ</button></div>';
+    }
+    html += '</div>';
+    html += '<div class="av-hint av-hint--small">Пакеты <b class="av-tag-worm">ЧЕРВЬ</b> — сквозь ОТКРЫТЫЙ гейт · пакеты <b class="av-tag-av">AV</b> — в ЗАКРЫТЫЙ · серый мусор — всё равно. Гейт: клик или клавиши 1–4.</div>';
+    html += '<div class="av-hint av-hint--small av-filter-flash" id="av-filter-flash"></div>';
+    html += '<pre class="av-patch-console" id="av-filter-log"></pre>';
     if (!LOS.state.avHintShown) {
-      html += '<div class="av-novice" id="av-novice">' + H.noviceHint.replace('{cpu}', String(DATA.av.patch.cpuPerSec)) + '</div>';
+      html += '<div class="av-novice" id="av-novice">' + H.noviceHint + '</div>';
     }
     html += '<div class="av-actions">' +
       '<button type="button" class="btn btn-ghost" id="av-retreat">' + DATA.av.retreat.label + '</button>' +
@@ -249,8 +258,8 @@
       '</div>';
     LOS.av.bodyEl.innerHTML = html;
 
-    LOS.av.bodyEl.querySelectorAll('[data-patch]').forEach(function (btn) {
-      btn.addEventListener('click', function () { LOS.avPatchPress(btn.getAttribute('data-patch')); });
+    LOS.av.bodyEl.querySelectorAll('[data-gate]').forEach(function (btn) {
+      btn.addEventListener('click', function () { LOS.avGateToggle(Number(btn.getAttribute('data-gate'))); });
     });
     var retreat = LOS.av.bodyEl.querySelector('#av-retreat');
     if (retreat) {
@@ -265,152 +274,164 @@
     }
   }
 
-  function pushLine(text) {
-    var P = LOS.av.patch;
-    P.lines.push(text);
-    var con = LOS.av.bodyEl && LOS.av.bodyEl.querySelector('#av-patch-console');
-    if (con) con.textContent = P.lines.join('\n') + '\n';
-  }
-
-  function advanceStages() {
-    var P = LOS.av.patch;
-    var lines = DATA.av.patch.lines;
-    for (var i = P.stage + 1; i < lines.length; i += 1) {
-      if (lines[i].at > P.progress) break;
-      pushLine(lines[i].text);
-      P.stage = i;
-    }
-  }
-
-  function drawPatch() {
+  function drawFilter() {
     if (!LOS.av.bodyEl) return;
-    var P = LOS.av.patch;
-    var t = P.active ? Math.min(1, (now() - P.startedAt) / Math.max(1, P.endAt - P.startedAt)) : (P.progress >= 100 ? 0 : 1);
-    var marker = LOS.av.bodyEl.querySelector('#av-marker-av');
-    if (marker) marker.style.left = 'calc(8px + (100% - 46px) * ' + t.toFixed(3) + ')';
-    var fill = LOS.av.bodyEl.querySelector('#av-patch-fill');
-    if (fill) fill.style.width = P.progress.toFixed(1) + '%';
-    var pct = LOS.av.bodyEl.querySelector('#av-patch-pct');
-    if (pct) pct.textContent = Math.round(P.progress) + '%';
+    var F = LOS.av.filter;
+    var fill = LOS.av.bodyEl.querySelector('#av-int-fill');
+    if (fill) fill.style.width = Math.max(0, Math.min(100, F.integrity / Math.max(1, F.maxIntegrity) * 100)) + '%';
+    var pct = LOS.av.bodyEl.querySelector('#av-int-pct');
+    if (pct) pct.textContent = Math.max(0, Math.round(F.integrity)) + '/' + F.maxIntegrity;
     var clock = LOS.av.bodyEl.querySelector('#av-clock');
     if (clock) {
-      var left = P.active ? Math.max(0, (P.endAt - now()) / 1000) : 0;
-      clock.textContent = P.active ? ('Окно ответа: ' + left.toFixed(1) + ' с') : (P.progress >= 100 ? 'Атака отражена' : 'Окно закрыто');
+      var left = F.active ? Math.max(0, (F.endsAt - now()) / 1000) : 0;
+      clock.textContent = F.active ? ('Волна: ' + left.toFixed(1) + ' с — держите фильтр!') : (F.integrity > 0 ? 'Волна выдержана' : 'Фильтр пробит');
     }
-    var flash = LOS.av.bodyEl.querySelector('#av-patch-flash');
-    if (flash && flash.textContent !== P.flash) flash.textContent = P.flash;
+    var flash = LOS.av.bodyEl.querySelector('#av-filter-flash');
+    if (flash && flash.textContent !== F.flash) flash.textContent = F.flash;
+    var btns = LOS.av.bodyEl.querySelectorAll('.av-gate');
+    for (var i = 0; i < F.gates.length; i++) {
+      var btn = btns[i];
+      if (!btn) continue;
+      btn.textContent = 'ГЕЙТ ' + (i + 1) + ' · ' + (F.gates[i] ? 'ОТКРЫТ' : 'ЗАКРЫТ');
+      btn.classList.toggle('is-open', !!F.gates[i]);
+      btn.classList.toggle('is-closed', !F.gates[i]);
+    }
   }
 
-  // Открывает фазу самопатча (head — стартовый процент от авто-помощи вектора).
-  LOS.avPatchStart = function (head) {
-    var P = LOS.av.patch;
-    var t = now();
-    P.active = true;
-    P.progress = head;
-    P.hits = 0;
-    P.head = head;
-    P.last = null;
-    P.startedAt = t;
-    P.endAt = t + LOS.avPatchWindow();
-    P.paidAt = t;
-    P.accrued = 0;
-    P.stage = -1;
-    P.lines = [];
-    P.flash = '';
+  function startFilterWave() {
+    var F = LOS.av.filter;
+    var cfg = DATA.av.filter;
+    var head = headStartFor(LOS.av.action);
+    F.active = true;
+    F.integrity = 100 + (head > 0 ? cfg.counterHead : 0);
+    F.maxIntegrity = F.integrity;
+    F.gates = [];
+    for (var i = 0; i < cfg.lanes; i++) F.gates.push(true);
+    F.packets = [];
+    F.lines = [];
+    F.flash = '';
+    F.durationMs = (cfg.waveBaseSec + (LOS.av.wave - 1) * cfg.waveSecPerWave) * 1000 +
+      Math.max(0, LOS.avPatchWindow() - DATA.av.duel.minWindowMs);
+    F.endsAt = now() + F.durationMs;
+    F.nextSpawnAt = now() + 450;
     LOS.state.patchLoad = 1;
-    if (head > 0) {
-      var helper = '';
-      LOS.av.chosen.forEach(function (id) {
-        var v = vectorById(id);
-        if (v && v.counters.indexOf(LOS.av.action) >= 0) helper = v.name;
-      });
-      pushLine('Вектор «' + helper + '» уже отбил часть атаки: патч начат с ' + head + '%.');
-    }
-    advanceStages();
-    LOS.bus.emit('patch:start');
-    drawPatch();
+    LOS.av.patch.active = true; // совместимость: patchLoadActive() в ядре
+    logFilter('Фильтр поднят. Гейты открыты: пропускайте ЧЕРВЯ, режьте AV закрытием гейта линии.');
+    if (head > 0) logFilter('Вектор-контрдействие сработало: +15 к стартовой целостности волны.');
     stopTimer();
-    patchTimer = global.setInterval(function () { LOS.avPatchUpdate(now()); }, TICK_MS);
+    patchTimer = global.setInterval(function () { LOS.avFilterUpdate(now()); }, 50);
+    drawFilter();
   }
 
-  // Одно нажатие: засчитывается только чередование (A, D, A, D…).
-  LOS.avPatchPress = function (side) {
-    var P = LOS.av.patch;
-    if (!P.active || (side !== 'left' && side !== 'right')) return false;
-    if (P.last === side) {
-      P.flash = 'Чередуй! Повтор «' + (side === 'left' ? 'A' : 'D') + '» не считается.';
-      drawPatch();
-      return false;
+  function spawnPacket(t) {
+    var F = LOS.av.filter;
+    var cfg = DATA.av.filter;
+    var roll = Math.random();
+    var type = roll < cfg.pWorm ? 'worm' : (roll < cfg.pWorm + cfg.pAv ? 'av' : 'junk');
+    var lane = Math.floor(Math.random() * cfg.lanes);
+    var el = null;
+    var host = laneTrackEl(lane);
+    if (host) {
+      el = global.document.createElement('div');
+      el.className = 'av-pkt av-pkt--' + type;
+      el.textContent = type === 'worm' ? 'WORM' : type === 'av' ? 'AV' : '···';
+      el.style.top = '0%';
+      host.appendChild(el);
     }
-    P.last = side;
-    P.flash = '';
-    P.hits += 1;
-    P.progress = Math.min(100, P.head + 100 * P.hits / DATA.av.patch.presses);
-    advanceStages();
-    if (P.progress >= 100) {
-      finishPatch(true);
-      return true;
+    F.packets.push({ lane: lane, type: type, bornAt: t, el: el });
+  }
+
+  // Исход пакета у гейта: чистая функция (тестируется без DOM).
+  LOS.avPacketOutcome = function (type, gateOpen) {
+    var cfg = DATA.av.filter;
+    if (type === 'av') return gateOpen
+      ? { dmg: cfg.dmgAv, ok: false, text: 'Пакет AV прошёл сквозь открытый гейт! Целостность −' + cfg.dmgAv + '.' }
+      : { dmg: 0, ok: true, text: 'Пакет AV упёрся в закрытый гейт.' };
+    if (type === 'worm') return gateOpen
+      ? { dmg: 0, ok: true, text: 'Пакет ЧЕРВЯ прошёл.' }
+      : { dmg: cfg.dmgWorm, ok: false, text: 'Свой пакет ЧЕРВЯ упёрся в закрытый гейт! Целостность −' + cfg.dmgWorm + '.' };
+    return { dmg: 0, ok: true, text: '' };
+  };
+
+  function packetArrive(p) {
+    var F = LOS.av.filter;
+    var out = LOS.avPacketOutcome(p.type, F.gates[p.lane]);
+    if (out.dmg > 0) {
+      F.integrity -= out.dmg;
+      F.flash = out.text;
+      logFilter(out.text);
+      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('fail', 0.45);
+      spawnAvVfx('hit');
+    } else if (out.text && p.type === 'av') {
+      F.flash = out.text;
+      if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.25);
     }
-    drawPatch();
+    drawFilter();
+  }
+
+  LOS.avGateToggle = function (lane) {
+    var F = LOS.av.filter;
+    if (!F.active || lane < 0 || lane >= F.gates.length) return false;
+    F.gates[lane] = !F.gates[lane];
+    F.flash = '';
+    if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
+    drawFilter();
     return true;
   };
 
-  // Списывает CPU за прошедшее время и следит за окном.
-  LOS.avPatchUpdate = function (t) {
-    var P = LOS.av.patch;
-    if (!P.active) return;
-    var elapsed = Math.max(0, (t - P.paidAt) / 1000);
-    P.paidAt = t;
-    P.accrued += elapsed * DATA.av.patch.cpuPerSec;
-    var paid = false;
-    while (P.accrued >= 1) {
-      if (LOS.state.cpu < 1) {
-        finishPatch(false, 'cpu');
-        return;
+  LOS.avFilterUpdate = function (t) {
+    var F = LOS.av.filter;
+    if (!F.active) return;
+    var cfg = DATA.av.filter;
+    if (t >= F.nextSpawnAt) {
+      spawnPacket(t);
+      var interval = Math.max(300, cfg.spawnBaseMs - (LOS.av.wave - 1) * cfg.spawnWaveStepMs);
+      F.nextSpawnAt = t + interval * (0.7 + Math.random() * 0.6);
+    }
+    var fallMs = Math.max(1500, cfg.fallBaseMs - (LOS.av.wave - 1) * cfg.fallWaveStepMs);
+    for (var i = F.packets.length - 1; i >= 0; i--) {
+      var p = F.packets[i];
+      var pos = ((t - p.bornAt) / fallMs) * 100;
+      if (pos >= 100) {
+        F.packets.splice(i, 1);
+        if (p.el && p.el.parentNode) p.el.parentNode.removeChild(p.el);
+        packetArrive(p);
+        if (F.integrity <= 0) { finishWave(false); return; }
+      } else if (p.el) {
+        p.el.style.top = pos + '%';
       }
-      LOS.state.cpu -= 1;
-      P.accrued -= 1;
-      paid = true;
     }
-    if (paid) LOS.bus.emit('state:change');
-    if (t >= P.endAt) {
-      finishPatch(false, 'timeout');
-      return;
-    }
-    drawPatch();
+    if (t >= F.endsAt) { finishWave(true); return; }
+    drawFilter();
   };
 
-  function finishPatch(ok, reason) {
-    var P = LOS.av.patch;
-    if (!P.active) return;
-    P.active = false;
+  function finishWave(ok) {
+    var F = LOS.av.filter;
+    if (!F.active) return;
+    F.active = false;
+    LOS.av.patch.active = false;
     stopTimer();
-    LOS.state.patchLoad = 1; // повышенная нагрузка держится ещё 1 тик
+    LOS.state.patchLoad = 1; // нагрузка фильтра держится ещё 1 тик
     LOS.state.avHintShown = true;
-    var act = DATA.av.actions[LOS.av.action];
     if (ok) {
-      P.progress = 100;
-      var finalLine = DATA.av.patch.lines[DATA.av.patch.lines.length - 1].text;
-      if (P.lines.indexOf(finalLine) < 0) pushLine(finalLine);
-      LOS.addLog('Самопатч готов: атака «' + act.label + '» отражена.');
+      logFilter('Волна выдержана. Целостность: ' + Math.max(0, Math.round(F.integrity)) + '.');
+      LOS.addLog('Фильтр удержал волну: атака «' + DATA.av.actions[LOS.av.action].label + '» отражена.');
       if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('success', 0.3);
       spawnAvVfx('counter');
       LOS.bus.emit('patch:end', { ok: true });
-      drawPatch();
+      drawFilter();
       applyAction(true);
       return;
     }
-    var text = reason === 'cpu' ? DATA.av.patch.failCpu : DATA.av.patch.failTimeout;
-    pushLine(text);
-    LOS.addLog(text);
+    logFilter('Фильтр пробит: целостность исчерпана.');
+    LOS.addLog('Фильтр пробит: AV прошёл сквозь трафик.');
     if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('fail', 0.6);
     spawnAvVfx('hit');
     LOS.bus.emit('patch:end', { ok: false });
-    drawPatch();
+    drawFilter();
     applyAction(false);
   }
-
-  LOS.avPatchFinish = finishPatch;
+  LOS.avFilterFinish = finishWave;
 
   function applyAction(countered) {
     var act = DATA.av.actions[LOS.av.action];
@@ -478,7 +499,8 @@
   LOS.av.close = function (retreat) {
     // ✕ во время показа результата — не отступление
     var inDuel = LOS.av.open;
-    if (LOS.av.patch.active) {
+    if (LOS.av.filter.active || LOS.av.patch.active) {
+      LOS.av.filter.active = false;
       LOS.av.patch.active = false;
       stopTimer();
       LOS.state.patchLoad = 1;
@@ -493,16 +515,14 @@
     if (retreat && inDuel) LOS.avRetreat();
   };
 
-  // Клавиши A/D и ←/→ — только во время самопатча.
+  // v1.1.13: клавиши 1–4 — переключение гейтов линий во время волны.
   function onKey(e) {
-    if (!LOS.av.patch.active) return;
+    if (!LOS.av.filter.active) return;
     var k = e.key;
-    var side = null;
-    if (k === 'a' || k === 'A' || k === 'ф' || k === 'Ф' || k === 'ArrowLeft') side = 'left';
-    else if (k === 'd' || k === 'D' || k === 'в' || k === 'В' || k === 'ArrowRight') side = 'right';
-    if (!side) return;
-    if (e.preventDefault) e.preventDefault();
-    LOS.avPatchPress(side);
+    if (k >= '1' && k <= '4') {
+      if (e.preventDefault) e.preventDefault();
+      LOS.avGateToggle(Number(k) - 1);
+    }
   }
   global.addEventListener('keydown', onKey);
 
