@@ -199,10 +199,10 @@
     function corruptText(txt) {
       if (txt.length < 8) return txt;
       var chars = txt.split('');
-      var spans = 1 + Math.floor(Math.random() * 2);
+      var spans = 2 + Math.floor(Math.random() * 3); // v1.1.10.4: глитч сильнее — 2–4 участка
       for (var sI = 0; sI < spans; sI += 1) {
         var start = Math.floor(Math.random() * (chars.length - 6));
-        var spanLen = 3 + Math.floor(Math.random() * 8);
+        var spanLen = 4 + Math.floor(Math.random() * 11);
         for (var cI = start; cI < Math.min(chars.length, start + spanLen); cI += 1) {
           if (chars[cI] !== '\n') chars[cI] = GIBBERISH[Math.floor(Math.random() * GIBBERISH.length)];
         }
@@ -217,10 +217,13 @@
     function scheduleGlitch() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          glitchUntil = Date.now() + 300 + Math.random() * 500;
+          var glitchDur = 500 + Math.random() * 900; // v1.1.10.4: дольше и визуально заметнее
+          glitchUntil = Date.now() + glitchDur;
+          pre.classList.add('is-glitching');
+          global.setTimeout(function () { pre.classList.remove('is-glitching'); }, glitchDur);
         }
         scheduleGlitch();
-      }, 3500 + Math.random() * 6500);
+      }, 2500 + Math.random() * 4500);
     }
     scheduleGlitch();
     function nextLine() {

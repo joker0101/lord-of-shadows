@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.3: штамп сборки', LOS.BUILD === 'v1.1.10.3');
+    check('v1.1.10.4: штамп сборки', LOS.BUILD === 'v1.1.10.4');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2947,6 +2947,37 @@ function finish() {
     check('v1.1.10.3: случайный глитч фона — кракозябры на 0,3–0,8 с каждые 3,5–10 с, с автовосстановлением',
       uiSrc1103.indexOf('glitchUntil') >= 0 && uiSrc1103.indexOf('corruptText') >= 0 &&
       uiSrc1103.indexOf('scheduleGlitch') >= 0 && uiSrc1103.indexOf('GIBBERISH') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.4: экран меню скрывается в игре; сильный глитч фона ============================
+  console.log('\n== v1.1.10.4 ==');
+  (() => {
+    const cssSrc1104 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const menuScreenRule1104 = (cssSrc1104.match(/\.screen-menu\s*\{[^}]*\}/) || [''])[0];
+    check('v1.1.10.4: .screen-menu без is-active не display:flex (экран меню скрывается в игре)',
+      menuScreenRule1104.indexOf('display: flex') < 0 && cssSrc1104.indexOf('.screen-menu.is-active') >= 0);
+
+    let menuHidden1104 = false, menuHiddenDetail1104 = '';
+    try {
+      const menuScr1104 = LOS.ui.screens.menu, gameScr1104 = LOS.ui.screens.game;
+      menuScr1104.classList.add('is-active');
+      gameScr1104.classList.remove('is-active');
+      const newBtn1104 = menuScr1104.querySelectorAll('.menu-btn')
+        .find((b) => b.getAttribute && b.getAttribute('data-menu') === 'new');
+      if (newBtn1104) newBtn1104.dispatchEvent({ type: 'click' });
+      const menuAfter1104 = LOS.ui.screens.menu, gameAfter1104 = LOS.ui.screens.game; // newGame пересобирает экраны
+      menuHidden1104 = !menuAfter1104.classList.contains('is-active') && gameAfter1104.classList.contains('is-active');
+      menuHiddenDetail1104 = 'menuActive=' + menuAfter1104.classList.contains('is-active') +
+        ' gameActive=' + gameAfter1104.classList.contains('is-active');
+    } catch (e) { menuHiddenDetail1104 = 'ERR ' + (e && e.message); }
+    check('v1.1.10.4: «Новая игра» уводит экран меню (is-active снят, активен игровой экран)',
+      menuHidden1104, menuHiddenDetail1104);
+
+    const uiSrc1104 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    check('v1.1.10.4: глитч фона усилен (класс is-glitching, 2–4 участка кракозябр, 0,5–1,4 с)',
+      uiSrc1104.indexOf('is-glitching') >= 0 && uiSrc1104.indexOf('2 + Math.floor(Math.random() * 3)') >= 0 &&
+      cssSrc1104.indexOf('@keyframes menuCodeGlitch') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

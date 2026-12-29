@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.3 -->
+<!-- build: v1.1.10.4 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -84,11 +84,15 @@ body {
 
 /* --- меню ------------------------------------------------------------------ */
 .screen-menu {
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   background: radial-gradient(circle at 50% 40%, #101a22 0%, var(--bg) 70%);
+}
+
+.screen-menu.is-active {
+  display: flex;
 }
 
 .menu-box {
@@ -1511,6 +1515,12 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .menu-code { position: absolute; inset: 0; margin: 0; padding: 16px 20px; overflow: hidden; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 13px; line-height: 1.65; color: #42d98b; text-shadow: 0 0 6px rgba(66,217,139,0.28); transition: opacity 1.2s ease; }
 .menu-code.is-fading { opacity: 0; }
+.menu-code.is-glitching { animation: menuCodeGlitch 0.13s steps(2, end) infinite; }
+@keyframes menuCodeGlitch {
+  0% { transform: translate(2px, -1px) skewX(-3deg); text-shadow: 2px 0 rgba(255, 45, 120, 0.6), -3px 0 rgba(60, 255, 220, 0.6), 0 0 6px rgba(66, 217, 139, 0.28); filter: hue-rotate(18deg) contrast(1.25); }
+  50% { transform: translate(-3px, 1px) skewX(2deg); text-shadow: -3px 0 rgba(255, 45, 120, 0.5), 3px 0 rgba(60, 255, 220, 0.5); filter: hue-rotate(-12deg) contrast(1.15); }
+  100% { transform: translate(1px, 0) skewX(-1deg); text-shadow: 2px 0 rgba(255, 45, 120, 0.4), -2px 0 rgba(60, 255, 220, 0.4); }
+}
 .menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 16px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); }
 .menu-face.is-glitch { animation: menuGlitch 0.74s steps(1) both; }
 @keyframes menuGlitch {
@@ -4265,7 +4275,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.3';
+  LOS.BUILD = 'v1.1.10.4';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4344,13 +4354,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.3: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.3: переведённые себе деньги
-    balances: {},            // v1.1.10.3: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.3: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.3: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.3: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.3: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.4: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.4: переведённые себе деньги
+    balances: {},            // v1.1.10.4: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.4: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.4: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.4: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.4: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5134,7 +5144,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.3: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.4: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5156,7 +5166,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.3) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.4) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5575,7 +5585,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.3: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.4: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5808,8 +5818,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.3: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.3: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.4: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.4: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
@@ -9605,10 +9615,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     function corruptText(txt) {
       if (txt.length < 8) return txt;
       var chars = txt.split('');
-      var spans = 1 + Math.floor(Math.random() * 2);
+      var spans = 2 + Math.floor(Math.random() * 3); // v1.1.10.4: глитч сильнее — 2–4 участка
       for (var sI = 0; sI < spans; sI += 1) {
         var start = Math.floor(Math.random() * (chars.length - 6));
-        var spanLen = 3 + Math.floor(Math.random() * 8);
+        var spanLen = 4 + Math.floor(Math.random() * 11);
         for (var cI = start; cI < Math.min(chars.length, start + spanLen); cI += 1) {
           if (chars[cI] !== '\n') chars[cI] = GIBBERISH[Math.floor(Math.random() * GIBBERISH.length)];
         }
@@ -9623,10 +9633,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     function scheduleGlitch() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          glitchUntil = Date.now() + 300 + Math.random() * 500;
+          var glitchDur = 500 + Math.random() * 900; // v1.1.10.4: дольше и визуально заметнее
+          glitchUntil = Date.now() + glitchDur;
+          pre.classList.add('is-glitching');
+          global.setTimeout(function () { pre.classList.remove('is-glitching'); }, glitchDur);
         }
         scheduleGlitch();
-      }, 3500 + Math.random() * 6500);
+      }, 2500 + Math.random() * 4500);
     }
     scheduleGlitch();
     function nextLine() {

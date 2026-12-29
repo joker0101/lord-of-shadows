@@ -76,11 +76,15 @@ body {
 
 /* --- меню ------------------------------------------------------------------ */
 .screen-menu {
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   background: radial-gradient(circle at 50% 40%, #101a22 0%, var(--bg) 70%);
+}
+
+.screen-menu.is-active {
+  display: flex;
 }
 
 .menu-box {
@@ -1503,6 +1507,12 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .menu-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .menu-code { position: absolute; inset: 0; margin: 0; padding: 16px 20px; overflow: hidden; white-space: pre; font-family: ui-monospace, "Courier New", monospace; font-size: 13px; line-height: 1.65; color: #42d98b; text-shadow: 0 0 6px rgba(66,217,139,0.28); transition: opacity 1.2s ease; }
 .menu-code.is-fading { opacity: 0; }
+.menu-code.is-glitching { animation: menuCodeGlitch 0.13s steps(2, end) infinite; }
+@keyframes menuCodeGlitch {
+  0% { transform: translate(2px, -1px) skewX(-3deg); text-shadow: 2px 0 rgba(255, 45, 120, 0.6), -3px 0 rgba(60, 255, 220, 0.6), 0 0 6px rgba(66, 217, 139, 0.28); filter: hue-rotate(18deg) contrast(1.25); }
+  50% { transform: translate(-3px, 1px) skewX(2deg); text-shadow: -3px 0 rgba(255, 45, 120, 0.5), 3px 0 rgba(60, 255, 220, 0.5); filter: hue-rotate(-12deg) contrast(1.15); }
+  100% { transform: translate(1px, 0) skewX(-1deg); text-shadow: 2px 0 rgba(255, 45, 120, 0.4), -2px 0 rgba(60, 255, 220, 0.4); }
+}
 .menu-face { position: absolute; z-index: 2; margin: 0; font-family: ui-monospace, "Courier New", monospace; font-size: 16px; line-height: 1.15; color: #ff4d5e; opacity: 0; pointer-events: none; text-shadow: 0 0 12px rgba(255,77,94,0.75); }
 .menu-face.is-glitch { animation: menuGlitch 0.74s steps(1) both; }
 @keyframes menuGlitch {
