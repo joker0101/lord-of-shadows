@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.1: штамп сборки', LOS.BUILD === 'v1.1.10.1');
+    check('v1.1.10.2: штамп сборки', LOS.BUILD === 'v1.1.10.2');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2825,7 +2825,7 @@ function finish() {
     const css10 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
     const menuBoxRule10 = css10.slice(css10.indexOf('.menu-box'), css10.indexOf('.menu-box') + 220);
     check('v1.1.10: окно меню по центру, в CSS есть DDOS-фон/лицо/анимация дождя',
-      menuBoxRule10.indexOf('margin: auto') >= 0 && css10.indexOf('.menu-bg') >= 0 &&
+      menuBoxRule10.indexOf('translate(-50%, -50%)') >= 0 && css10.indexOf('.menu-bg') >= 0 &&
       css10.indexOf('.menu-face') >= 0 && css10.indexOf('@keyframes menuGlitch') >= 0);
   })();
 
@@ -2868,6 +2868,69 @@ function finish() {
       css1101.indexOf('@keyframes menuGlitch') >= 0 && css1101.indexOf('.menu-face.is-glitch') >= 0 &&
       uiSrc1101.indexOf('MENU_FACE_MOODS') >= 0 && uiSrc1101.indexOf('paranoia') >= 0 &&
       uiSrc1101.indexOf('menuCodeLine') >= 0);
+  })();
+
+
+  // ============================ v1.1.10.2: центр меню, имя в коде, живучая тема меню, пауза/Esc ============================
+  console.log('\n== v1.1.10.2 ==');
+  (() => {
+    const uiSrc1102 = require('fs').readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    check('v1.1.10.2: в DDOS-строках мелькает имя владельца PETR DUBROVIN (каждая 7-я строка)',
+      uiSrc1102.indexOf('PETR DUBROVIN') >= 0 && uiSrc1102.indexOf('lineNo % 7') >= 0 && !!LOS.ui.menuCodeEl);
+
+    // тема меню не слетает при выходе из панели музыки (stopPreview на стартовом экране -> menuTheme)
+    const savedEnsure1102 = LOS.audio.ensure;
+    LOS.audio.ensure = () => (LOS.audio.ctx || {});
+    const savedScreen1102 = LOS.state.screen;
+    LOS.state.screen = 'menu';
+    LOS.state.menuTheme = 'paranoia';
+    LOS.audio.playTrack('paranoia');
+    LOS.audio.preview('hack_run');
+    LOS.audio.stopPreview();
+    const themeKept1102 = LOS.audio.track === 'paranoia' && !LOS.audio._previewTimer;
+    LOS.audio.ensure = savedEnsure1102;
+    LOS.state.screen = savedScreen1102;
+    check('v1.1.10.2: выбранная тема меню переживает закрытие панели музыки', themeKept1102);
+
+    // пауза: setPaused открывает окно паузы, Esc в игре ставит паузу, повторно Esc — снимает
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.ui.setPaused(true);
+    const pauseOpened1102 = LOS.state.paused === true && !!LOS.ui.pausePanel &&
+      LOS.ui.pausePanel.classList.contains('is-open');
+    LOS.ui.setPaused(false);
+    const pauseClosed1102 = LOS.state.paused === false && !LOS.ui.pausePanel.classList.contains('is-open');
+    let escPauseOk1102 = false;
+    var escSteps1102 = '', escErr1102 = '';
+    if (LOS.intro) LOS.intro.running = false;
+    if (LOS.ui.machinePanel) LOS.ui.machinePanel.classList.remove('is-open');
+    ['.modal.settings-modal', '.modal.about-modal'].forEach((sel) => {
+      const m = sandbox.document.querySelector(sel);
+      if (m) m.classList.remove('is-open');
+    });
+    try {
+      const keyHandlers1102 = listeners['keydown'] || [];
+      escSteps1102 = 'handlers=' + keyHandlers1102.length;
+      keyHandlers1102.forEach((fn) => fn({ key: 'Escape', target: {} }));
+      const afterEsc1 = LOS.state.paused === true && LOS.ui.pausePanel.classList.contains('is-open');
+      escSteps1102 += ' A1=' + afterEsc1 + '(paused=' + LOS.state.paused + ')';
+      keyHandlers1102.forEach((fn) => fn({ key: 'Escape', target: {} }));
+      const afterEsc2 = LOS.state.paused === false && !LOS.ui.pausePanel.classList.contains('is-open');
+      escSteps1102 += ' A2=' + afterEsc2 + '(paused=' + LOS.state.paused + ')';
+      escPauseOk1102 = afterEsc1 && afterEsc2;
+    } catch (e) { escErr1102 = 'ERR ' + (e && e.message); }
+    check('v1.1.10.2: пауза — окно паузы по setPaused и по Esc (второй Esc снимает)',
+      pauseOpened1102 && pauseClosed1102 && escPauseOk1102,
+      'opened=' + pauseOpened1102 + ' closed=' + pauseClosed1102 + ' esc=' + escPauseOk1102 +
+      ' ' + escSteps1102 + ' ' + escErr1102 + ' pausedNow=' + LOS.state.paused);
+
+    // выход в главное меню из паузы
+    LOS.ui.setPaused(true);
+    LOS.ui.backToMainMenu();
+    check('v1.1.10.2: «В главное меню» возвращает на стартовый экран без паузы',
+      LOS.state.screen === 'menu' && LOS.state.paused === false &&
+      !LOS.ui.pausePanel.classList.contains('is-open'),
+      'screen=' + LOS.state.screen + ' paused=' + LOS.state.paused);
+    LOS.state.screen = 'game';
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

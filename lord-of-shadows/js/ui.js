@@ -91,11 +91,16 @@
           !/(INPUT|TEXTAREA)/.test((e.target && e.target.tagName) || '')) {
         if (LOS.state.screen === 'game') toggleGhost();
       } else if (e.key === 'Escape') {
-        if (LOS.ui.selectedNodeId) {
-          LOS.ui.selectedNodeId = null;
-          clearSelection();
+        if (LOS.ui.pausePanel && LOS.ui.pausePanel.classList.contains('is-open')) {
+          setPaused(false);
+        } else if (LOS.state.screen === 'game') {
+          if (LOS.ui.machinePanel && LOS.ui.machinePanel.classList.contains('is-open')) {
+            if (LOS.ui.selectedNodeId) { LOS.ui.selectedNodeId = null; clearSelection(); }
+            closeMachinePanel();
+          } else if (!anyGameModalOpen() && !(LOS.intro && LOS.intro.running)) {
+            setPaused(true);
+          }
         }
-        closeMachinePanel();
       }
     };
     global.addEventListener('keydown', onKey);
@@ -168,22 +173,34 @@
     tickFlash();
   }
   // v1.1.10.1: DDOS-строки ПЕЧАТАЮТСЯ слева направо, заполняя экран; заполнился — плавно гаснет и по новой
-  function menuCodeLine() {
-    var base = MENU_CODE_LINES[Math.floor(Math.random() * MENU_CODE_LINES.length)];
-    var ip = (1 + Math.floor(Math.random() * 223)) + '.' + Math.floor(Math.random() * 256) + '.' +
-      Math.floor(Math.random() * 256) + '.' + (1 + Math.floor(Math.random() * 254));
-    return base.replace('203.0.113.44:80', ip + ':80') + ' · ' + ip + ' · ' +
-      (1200 + Math.floor(Math.random() * 88000)) + ' pps';
+  var MENU_CODE_OPS = ['SYN FLOOD', 'UDP AMPLIFICATION', 'ACK STORM', 'ICMP REDIRECT', 'BOTNET C2', 'VOLUME ATTACK', 'DNS QUERY BOMB', 'SLOWLORIS', 'PACKET LOSS 97%', 'SMURF AMPLIFY', 'HTTP FLOOD', 'RST FLOOD', 'FRAGMENTED PING', 'CARPET BOMBING', 'MEMCACHED REFLECTOR', '0xDEADBEEF', 'SQL INJECTION', 'SSH BRUTEFORCE', 'ZERO-DAY DEPLOY', 'ROOTKIT INJECT', 'DATA EXFIL', 'PROXY CHAIN ×7', 'TOR EXIT NODE', 'DARKNET SYNC', 'C2 BEACON', 'PORT SCAN', 'ARP SPOOF', 'MITM RELAY'];
+  var MENU_NAME_LINES = ['▸▸▸ PETR DUBROVIN ▸▸▸', 'TARGET LOCK: PETR DUBROVIN', '>>> PETR DUBROVIN <<<', 'OWNER: PETR DUBROVIN', 'PACKET FROM: PETR DUBROVIN'];
+  var MENU_CODE_PORTS = [80, 443, 22, 53, 8080, 25, 3389, 21];
+  function menuCodeLine(nameLine, nameIdx) {
+    if (nameLine) return MENU_NAME_LINES[nameIdx % MENU_NAME_LINES.length];
+    function rndIp() {
+      return (1 + Math.floor(Math.random() * 223)) + '.' + Math.floor(Math.random() * 256) + '.' +
+        Math.floor(Math.random() * 256) + '.' + (1 + Math.floor(Math.random() * 254));
+    }
+    var hex = Math.floor(Math.random() * 0xFFFFFF).toString(16).toUpperCase();
+    while (hex.length < 6) hex = '0' + hex;
+    var tStamp = ('00000' + (Math.floor(Date.now() / 1000) % 100000)).slice(-5);
+    return '[T+' + tStamp + '] ' + MENU_CODE_OPS[Math.floor(Math.random() * MENU_CODE_OPS.length)] +
+      ' → ' + rndIp() + ':' + MENU_CODE_PORTS[Math.floor(Math.random() * MENU_CODE_PORTS.length)] +
+      ' · ' + (1200 + Math.floor(Math.random() * 88000)) + ' pps · payload 0x' + hex + ' · via ' + rndIp();
   }
   function startMenuCodeRain(pre, screen) {
-    var full = '', current = '', target = '';
+    var full = '', current = '', target = '', lineNo = 0, nameIdx = 0;
     function nextLine() {
       global.setTimeout(function () {
         if (screen.classList.contains('is-active')) {
-          target = menuCodeLine();
+          lineNo += 1;
+          var isName = lineNo % 7 === 0; // v1.1.10.2: каждая седьмая строка — имя владельца
+          target = menuCodeLine(isName, nameIdx);
+          if (isName) nameIdx += 1;
           current = '';
           var charTimer = global.setInterval(function () {
-            current = target.slice(0, current.length + 1);
+            current = target.slice(0, current.length + 2);
             pre.textContent = full + current;
             if (current.length >= target.length) {
               global.clearInterval(charTimer);
@@ -198,11 +215,11 @@
               }
               nextLine();
             }
-          }, 7 + Math.random() * 8);
+          }, 2 + Math.random() * 3);
         } else {
           nextLine();
         }
-      }, 60 + Math.random() * 180);
+      }, 15 + Math.random() * 55);
     }
     nextLine();
   }
@@ -507,6 +524,7 @@
     else if (id === 'pause') {
       var paused = LOS.togglePause();
       LOS.ui.hudRefs.action_pause.textContent = paused ? '▶' : '⏸';
+      if (paused && !(LOS.intro && LOS.intro.running)) openPauseMenu(); else closePauseMenu();
       if (LOS.audio) LOS.audio.sfx('click', 0.2);
     } else if (id === 'speed1' || id === 'speed2' || id === 'speed4') {
       LOS.setSpeed(Number(id.replace('speed', '')));
@@ -521,6 +539,73 @@
       toggleFullscreen();
     }
   }
+
+
+  // --- пауза и выход в главное меню (v1.1.10.2) ---
+  function anyGameModalOpen() {
+    var panels = [LOS.ui.machinePanel, LOS.ui.evolutionPanel, LOS.ui.musicPanel, LOS.ui.settingsPanel, LOS.ui.aboutPanel, LOS.ui.hidingModal];
+    if (LOS.terminal && LOS.terminal.modal) panels.push(LOS.terminal.modal);
+    for (var i = 0; i < panels.length; i += 1) {
+      var p = panels[i];
+      if (p && p.classList && p.classList.contains('is-open')) return true;
+    }
+    try {
+      if (doc.querySelector('.modal.settings-modal.is-open') || doc.querySelector('.modal.about-modal.is-open')) return true;
+    } catch (e) { /* stub DOM */ }
+    return !!(LOS.state && (LOS.state.avModalOpen || LOS.state.hidingOpen));
+  }
+  function openPauseMenu() {
+    if (!LOS.ui.pausePanel) {
+      var modal = doc.createElement('div');
+      modal.className = 'modal pause-modal';
+      modal.innerHTML = [
+        '<div class="modal__box pause-box">',
+        '  <div class="pause-title">ПАУЗА</div>',
+        '  <button type="button" class="btn pause-btn" id="pause-resume">Продолжить</button>',
+        '  <button type="button" class="btn pause-btn" id="pause-music">Музыка</button>',
+        '  <button type="button" class="btn pause-btn" id="pause-settings">Настройки</button>',
+        '  <button type="button" class="btn pause-btn" id="pause-tomenu">В главное меню</button>',
+        '</div>'
+      ].join('');
+      doc.body.appendChild(modal);
+      LOS.ui.pausePanel = modal;
+      modal.querySelector('#pause-resume').addEventListener('click', function () { setPaused(false); });
+      modal.querySelector('#pause-music').addEventListener('click', function () { openMusicPanel(); });
+      modal.querySelector('#pause-settings').addEventListener('click', function () { openSettings(); });
+      modal.querySelector('#pause-tomenu').addEventListener('click', function () { backToMainMenu(); });
+    }
+    LOS.ui.pausePanel.classList.add('is-open');
+  }
+  LOS.ui.openPauseMenu = openPauseMenu;
+  function closePauseMenu() {
+    if (LOS.ui.pausePanel) LOS.ui.pausePanel.classList.remove('is-open');
+    LOS.ui.pausePanelOpen = false;
+  }
+  LOS.ui.closePauseMenu = closePauseMenu;
+  function setPaused(on) {
+    if (!LOS.state || LOS.state.screen !== 'game') return;
+    if (LOS.state.paused !== on) { if (LOS.togglePause) LOS.togglePause(); else LOS.state.paused = !!on; }
+    if (LOS.ui.hudRefs.action_pause) LOS.ui.hudRefs.action_pause.textContent = LOS.state.paused ? '▶' : '⏸';
+    if (LOS.state.paused) { openPauseMenu(); LOS.ui.pausePanelOpen = true; }
+    else closePauseMenu();
+    if (LOS.audio) LOS.audio.sfx('click', 0.2);
+  }
+  LOS.ui.setPaused = setPaused;
+  function backToMainMenu() {
+    closePauseMenu();
+    closeMachinePanel();
+    if (LOS.terminal && LOS.terminal.close) LOS.terminal.close();
+    LOS.state.paused = false;
+    LOS.state.screen = 'menu';
+    if (LOS.ui.hudRefs.action_pause) LOS.ui.hudRefs.action_pause.textContent = '⏸';
+    showScreen('menu');
+    if (LOS.audio) {
+      LOS.audio.resume();
+      LOS.audio.setTrack(LOS.state.menuTheme || LOS.settings.menuTheme || 'awakening');
+      LOS.audio.startMusic();
+    }
+  }
+  LOS.ui.backToMainMenu = backToMainMenu;
 
   // --- движок ----------------------------------------------------------------
   function startEngineIfNeeded() {
@@ -2394,7 +2479,11 @@
         LOS.state.menuTheme = id;
         LOS.setSetting('menuTheme', id);
         LOS.addLog(DATA.ui.music.themeSet);
-        if (LOS.audio) { LOS.audio.setTrack(id, true); LOS.audio.startMusic(); }
+        if (LOS.audio) {
+          LOS.audio._previewTimer = null; LOS.audio._previewFrom = null; // v1.1.10.2
+          LOS.audio.playTrack(id);
+          LOS.audio.startMusic();
+        }
         renderMusicBody();
       });
     });

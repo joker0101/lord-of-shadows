@@ -620,8 +620,11 @@
     if (!A._previewTimer) return;
     A._previewTimer = null;
     A._previewActiveId = null;
-    if (A._previewFrom) A.playTrack(A._previewFrom);
+    var previewFrom = A._previewFrom;
     A._previewFrom = null;
+    var stNow = LOS.state || {};
+    if (stNow.screen === 'menu') A.playTrack(stNow.menuTheme || (LOS.settings && LOS.settings.menuTheme) || 'awakening'); // v1.1.10.2: тема меню не слетает
+    else if (previewFrom) A.playTrack(previewFrom);
     refresh();
   };
 
