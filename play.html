@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.5 -->
+<!-- build: v1.1.10.6 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -109,8 +109,11 @@ body {
 }
 
 .menu-title {
-  font-size: 26px;
-  letter-spacing: 0.12em;
+  font-family: "Arial Black", "Segoe UI Black", Arial, sans-serif;
+  font-weight: 900;
+  font-size: clamp(18px, 5vw, 28px);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
   color: var(--green);
   text-shadow: 0 0 18px rgba(0, 255, 156, 0.35);
 }
@@ -4273,7 +4276,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.5';
+  LOS.BUILD = 'v1.1.10.6';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4352,13 +4355,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.5: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.5: переведённые себе деньги
-    balances: {},            // v1.1.10.5: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.5: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.5: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.5: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.5: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.6: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.6: переведённые себе деньги
+    balances: {},            // v1.1.10.6: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.6: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.6: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.6: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.6: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5142,7 +5145,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.5: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.6: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5164,7 +5167,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.5) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.6) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5583,7 +5586,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.5: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.6: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5816,8 +5819,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.5: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.5: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.6: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.6: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};

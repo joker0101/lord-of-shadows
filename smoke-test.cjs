@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.5: штамп сборки', LOS.BUILD === 'v1.1.10.5');
+    check('v1.1.10.6: штамп сборки', LOS.BUILD === 'v1.1.10.6');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3006,6 +3006,17 @@ function finish() {
       uiSrc1105.indexOf('menuGlitchSaved') >= 0 &&
       cssSrc1105.indexOf('.screen-menu.is-glitching') >= 0 && cssSrc1105.indexOf('@keyframes menuTwitch') >= 0 &&
       cssSrc1105.indexOf('@keyframes menuCodeGlitch') < 0);
+  })();
+
+
+  // ============================ v1.1.10.6: заголовок крупнее, шрифт солиднее ============================
+  console.log('\n== v1.1.10.6 ==');
+  (() => {
+    const cssSrc1106 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const titleRule1106 = (cssSrc1106.match(/\.menu-title\s*\{[^}]*\}/) || [''])[0];
+    check('v1.1.10.6: LORD OF SHADOWS.EXE — тяжёлый шрифт (Arial Black, 900) и увеличенный кегль clamp(…,28px)',
+      titleRule1106.indexOf('Arial Black') >= 0 && titleRule1106.indexOf('font-weight: 900') >= 0 &&
+      titleRule1106.indexOf('clamp(18px, 5vw, 28px)') >= 0 && titleRule1106.indexOf('white-space: nowrap') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
