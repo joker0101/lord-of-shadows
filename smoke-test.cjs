@@ -393,8 +393,8 @@ const ring = DATA.topology.nodes.filter((n) => n.kind === 'ring');
 check('6 узлов кольца скрыто', ring.length === 6 && ring.every((n) => n.hidden));
 check('связь PC-01–SW-LAN (LAN-группа)', DATA.topology.links.some((l) => l.a === 'PC-01' && l.b === 'SW-LAN'));
 check('5 аплинков на ISP-1 (базовые 3 + OFF-1 и CAFE-1 с 1997)', DATA.topology.links.filter((l) => l.b === 'ISP-1').length === 5);
-check('worm.c содержит payload_init', DATA.intro.wormCode.some((l) => l.indexOf('payload_init("PRINCE_OF_DARKNESS")') >= 0));
-check('worm.c содержит dialup_connect', DATA.intro.wormCode.some((l) => l.indexOf('dialup_connect("8-495-555-0195")') >= 0));
+check('worm.c содержит payload_init', DATA.intro.wormCode.some((l) => l.indexOf('payload_init(HOST)') >= 0));
+check('worm.c содержит dialup_connect', DATA.intro.wormCode.some((l) => l.indexOf('dialup_connect(PHONE)') >= 0));
 check('worm.c содержит строку-комментарий', DATA.intro.wormCode.some((l) => l.includes('ключ у ядра')));
 check('AT-последовательность (ATZ/OK/ATDT/CONNECT)', DATA.intro.atSequence.length === 4 &&
   DATA.intro.atSequence[0].text === 'ATZ' && DATA.intro.atSequence[3].text === 'CONNECT 14400/ARQ');
@@ -1969,7 +1969,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.10.16: штамп сборки', LOS.BUILD === 'v1.1.10.16');
+    check('v1.1.10.17: штамп сборки', LOS.BUILD === 'v1.1.10.17');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -2359,7 +2359,7 @@ function finish() {
     const hs85 = LOS.modem.renderHandshake(null, 1985);
     const hs00 = LOS.modem.renderHandshake(null, 2000);
     check('v1.1.7: handshake 1985 длиннее 2000; длительности по годам',
-      hs85.length > hs00.length && LOS.modem.handshakeDuration(1985) === 7.4 && LOS.modem.handshakeDuration(2000) === 4.8);
+      hs85.length > hs00.length && LOS.modem.handshakeDuration(1985) === 8.6 && LOS.modem.handshakeDuration(2000) === 5.0);
     const savedCtx2 = LOS.audio.ctx, savedEnsure2 = LOS.audio.ensure;
     if (!savedCtx2) {
       LOS.audio.ensure = () => LOS.audio.ctx;
@@ -3053,8 +3053,8 @@ function finish() {
       introSrc1115.indexOf('Получилось!') >= 0 && introSrc1115.indexOf('ПРОШЛО 10 ЛЕТ') >= 0);
     check('v1.1.10.15: комикс-движок (runComic, чистка таймеров в finish) + шаг «Князь проснулся» wakeLine',
       introSrc1115.indexOf('function runComic') >= 0 && introSrc1115.indexOf('_comicTimers') >= 0 &&
-      introSrc1115.indexOf('step === 6') >= 0 && introSrc1115.indexOf('intro.wakeLine') >= 0 &&
-      dataSrc1115.indexOf('КНЯЗЬ ТЬМЫ ПРОСНУЛСЯ') >= 0 &&
+      introSrc1115.indexOf('step === 6') >= 0 && introSrc1115.indexOf('intro.wakeCmd') >= 0 && introSrc1115.indexOf('intro.princeWake') >= 0 &&
+      dataSrc1115.indexOf('Я ПРОСНУЛСЯ') >= 0 &&
       cssSrc1115.indexOf('.intro-comic') >= 0 && cssSrc1115.indexOf('@keyframes kbIn') >= 0 &&
       cssSrc1115.indexOf('.comic-scene.is-active') >= 0);
 
@@ -3108,6 +3108,34 @@ function finish() {
       comicDetail1116 = 'scenes=' + scenes1116 + ' hidden=' + hidden1116 + ' onDone=' + done1116;
     } catch (e) { comicDetail1116 = 'ERR ' + (e && e.message); }
     check('v1.1.10.16: старт→комикс (7 сцен), Skip/Esc завершают в onDone', comicFlow1116, comicDetail1116);
+  })();
+
+
+  // ============================ v1.1.10.17: комикс-страница, полный код червя, классический диалап ============================
+  console.log('\n== v1.1.10.17 ==');
+  (() => {
+    const introSrc1117 = require('fs').readFileSync('lord-of-shadows/js/intro.js', 'utf8');
+    const cssSrc1117 = require('fs').readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const dataSrc1117 = require('fs').readFileSync('lord-of-shadows/js/data/gamedata.js', 'utf8');
+    const modemSrc1117 = require('fs').readFileSync('lord-of-shadows/js/audio/modem.js', 'utf8');
+    check('v1.1.10.17: комикс — страница с панелями (grid 6 колонок, панели показываются по порядку, is-shown)',
+      cssSrc1117.indexOf('grid-template-columns: repeat(6, 1fr)') >= 0 &&
+      cssSrc1117.indexOf('.intro-comic[hidden]') >= 0 &&
+      cssSrc1117.indexOf('.comic-scene.is-shown:not(.is-active)') >= 0 &&
+      introSrc1117.indexOf("classList.add('is-shown')") >= 0);
+    check('v1.1.10.17: полный код червя + kernel wake_up + Князь отвечает «Я ПРОСНУЛСЯ»',
+      dataSrc1117.indexOf('kernel_wake(HOST)') >= 0 && dataSrc1117.indexOf('hide_until(WAKE_YEAR)') >= 0 &&
+      dataSrc1117.indexOf('kernel> wake_up') >= 0 && dataSrc1117.indexOf('Я ПРОСНУЛСЯ') >= 0 &&
+      introSrc1117.indexOf('intro.princeWake') >= 0 && introSrc1117.indexOf('typeTextAppend(LOS.intro.consoleEl') >= 0);
+    let hsOk1117 = false, hsDetail1117 = '';
+    try {
+      const hs1117 = LOS.modem.renderHandshake(null, 1985);
+      hsOk1117 = hs1117.length > LOS.modem.SAMPLE_RATE * 8 && LOS.modem.handshakeDuration(1985) === 8.6 &&
+        LOS.modem.handshakeDuration(2000) === 5.0 && modemSrc1117.indexOf('84955550195') >= 0 &&
+        modemSrc1117.indexOf('2250') >= 0;
+      hsDetail1117 = 'len=' + hs1117.length;
+    } catch (e) { hsDetail1117 = 'ERR ' + (e && e.message); }
+    check('v1.1.10.17: классический dial-up handshake (гудок/DTMF/звонки/пробы/несущая; 1985 — 8.6с)', hsOk1117, hsDetail1117);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

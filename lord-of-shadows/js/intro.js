@@ -138,7 +138,7 @@
     var scene = null;
     for (var k = 0; k < scenes.length; k += 1) {
       scenes[k].classList.toggle('is-active', k === i);
-      if (k === i) scene = scenes[k];
+      if (k === i) { scene = scenes[k]; scenes[k].classList.add('is-shown'); }
     }
     if (!scene) return null;
     var art = scene.querySelector('.comic-art') || scene.querySelector('.lab-pan');
@@ -165,7 +165,7 @@
         });
       })();
     } else if (i === 2) {
-      if (LOS.audio && LOS.audio.modemHandshake) { try { LOS.audio.modemHandshake(1985); } catch (e) { /* stub audio */ } }
+      if (LOS.audio && LOS.audio.modemHandshake) { try { LOS.audio.modemHandshake(1985, 5.4); } catch (e) { /* stub audio */ } }
       var m1 = scene.querySelector('.comic-mline1');
       var m2 = scene.querySelector('.comic-mline2');
       if (m1) comicAfter(700, function () { typeText(m1, 'CONNECT 14400/ARQ', null); });
@@ -197,7 +197,7 @@
     if (LOS.intro.comicEl) {
       LOS.intro.comicEl.hidden = true;
       var scenes = LOS.intro.comicEl.querySelectorAll('.comic-scene');
-      for (var k = 0; k < scenes.length; k += 1) scenes[k].classList.remove('is-active');
+      for (var k = 0; k < scenes.length; k += 1) { scenes[k].classList.remove('is-active'); scenes[k].classList.remove('is-shown'); }
     }
     var done = LOS.intro._comicDone;
     LOS.intro._comicDone = null;
@@ -241,16 +241,17 @@
   };
 
   // typewriter: при anims=false — сразу, onDone сразу
-  function typeText(el, text, onDone) {
+  function typeText(el, text, onDone, chunk) {
     if (LOS.settings.anims === false) {
       el.textContent = text;
       if (onDone) onDone();
       return;
     }
+    var stepN = chunk || 1;
     var i = 0;
     clearInterval(LOS.intro.typeTimer);
     LOS.intro.typeTimer = global.setInterval(function () {
-      i += 1;
+      i += stepN;
       el.textContent = text.substring(0, i);
       if (i % 3 === 0 && LOS.audio && LOS.audio.sfx) {
         LOS.audio.sfx('typing', 0.15);
@@ -314,7 +315,7 @@
         machine.stepTimer = global.setTimeout(function () {
           machine.completeStep();
         }, LOS.settings.anims === false ? 300 : 1200);
-      });
+      }, 4);
     } else if (step === 2) {
       // шаг3: run worm.exe + AT-последовательность. Тот же слой, ДОБАВЛЯЕТ строки.
       LOS.intro.titleEl.hidden = true;
@@ -410,15 +411,20 @@
         }
       }, 180);
     } else if (step === 6) {
-      // шаг7: код Князя уже напечатан выше — теперь он просыпается, дальше сразу игра
+      // шаг7: ядро (kernel) отдаёт команду пробуждения — Князь отвечает сам, дальше сразу игра
       LOS.intro.titleEl.hidden = true;
       LOS.intro.counterEl.hidden = true;
       LOS.intro.consoleEl.textContent = '';
-      typeText(LOS.intro.consoleEl, intro.wakeLine, function () {
-        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
+      typeText(LOS.intro.consoleEl, intro.wakeCmd, function () {
+        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
         machine.stepTimer = global.setTimeout(function () {
-          machine.completeStep();
-        }, LOS.settings.anims === false ? 300 : 1800);
+          typeTextAppend(LOS.intro.consoleEl, '\n' + intro.princeWake, function () {
+            if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
+            machine.stepTimer = global.setTimeout(function () {
+              machine.completeStep();
+            }, LOS.settings.anims === false ? 300 : 1800);
+          });
+        }, LOS.settings.anims === false ? 200 : 1100);
       });
     } else {
       // все шаги завершены
@@ -464,7 +470,7 @@
     if (LOS.intro.comicEl) {
       LOS.intro.comicEl.hidden = true;
       var cScenes = LOS.intro.comicEl.querySelectorAll('.comic-scene');
-      for (var ci = 0; ci < cScenes.length; ci += 1) cScenes[ci].classList.remove('is-active');
+      for (var ci = 0; ci < cScenes.length; ci += 1) { cScenes[ci].classList.remove('is-active'); cScenes[ci].classList.remove('is-shown'); }
     }
     if (LOS.audio && LOS.audio.stopHandshake) { try { LOS.audio.stopHandshake(); } catch (e) { /* игнор */ } }
     if (LOS.intro.typeTimer) {

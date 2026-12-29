@@ -203,60 +203,60 @@
   }
 
   // --- профили модема по эпохам --------------------------------------------
-  // 1985: Bell-103/300 baud — гудок 350+440, DTMF, ответ 2100Гц, FSK 1070/1270 8Гц ~2.5с
-  // 1995: V.34 — ответ 2100Гц + screech-свип 300→3000Гц ~2.8с + тренировочные тики
-  // 2000+: V.90 — короткий цифровой chirp 1200→2400 + мягкий whoosh + connect-чайм
+  // Классический канон везде (v1.1.10.17): гудок 350+440 -> DTMF -> звонок 440 ->
+  // ответ 2100 -> «скрип» фазовыми пробами 1100->2100 -> warble -> шум/свист 2250 ->
+  // финальная несущая CONNECT. 1985 — медленно и с двумя звонками, 2000+ — быстро.
   function renderModem1985(ctx, duration) {
     var out = new Float32Array(Math.ceil(duration * SAMPLE_RATE));
-    // гудок 350+440
+    var random = createRandom(0x1985);
     addVoice(out, 0, 0.4, { freq: 350, gain: 0.3, attack: 0.01, release: 0.02 });
     addVoice(out, 0, 0.4, { freq: 440, gain: 0.2, attack: 0.01, release: 0.02 });
-    // DTMF набор номера
     var num = '5551234';
     for (var i = 0; i < num.length; i += 1) {
-      addKey(out, 0.5 + i * 0.1, 0.06, num[i], 0.8);
+      addKey(out, 0.5 + i * 0.09, 0.06, num[i], 0.8);
     }
-    // ответ 2100Гц
-    addVoice(out, 1.4, 0.45, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 });
-    // FSK-варбл 1070/1270, 8 Гц, ~2.5с
-    var bits = [];
-    for (var b = 0; b < 20; b += 1) bits.push((b * 7) % 2 === 0 ? 1 : 0);
-    addFsk(out, 2.0, bits, { baud: 8, mark: 1270, space: 1070 }, 0.4);
+    addVoice(out, 1.2, 0.35, { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 }); // звонок
+    addVoice(out, 1.65, 0.4, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 }); // ответ
+    for (var p = 0; p < 5; p += 1) { // «скрип»: пробы вверх
+      addVoice(out, 2.1 + p * 0.09, 0.08, { freq: 1100 + 250 * p, gain: 0.28, attack: 0.004, release: 0.004 });
+    }
+    addFsk(out, 2.55, [1, 0, 1, 0, 1, 0], { baud: 12, mark: 1800, space: 1200 }, 0.28); // warble
+    addNoise(out, 2.9, 0.3, { gain: 0.12, lowpass: 3000, highpass: 800, attack: 0.02, release: 0.05 }, random);
+    addVoice(out, 3.0, 0.2, { freq: 1650, gain: 0.3, attack: 0.005, release: 0.005 }); // несущая
+    addVoice(out, 3.0, 0.2, { freq: 2250, gain: 0.3, attack: 0.005, release: 0.005 });
     normalize(out, 0.7);
     return out;
   }
   function renderModem1995(ctx, duration) {
     var out = new Float32Array(Math.ceil(duration * SAMPLE_RATE));
     var random = createRandom(0x1995);
-    // ответ 2100Гц
-    addVoice(out, 0, 0.4, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 });
-    // screech-свип 300→3000Гц ~2.8с
-    addVoice(out, 0.4, 2.8, {
-      freq: function (p) { return 300 + (3000 - 300) * p; },
-      gain: 0.25, attack: 0.02, release: 0.1
-    });
-    // тренировочные тики
-    for (var i = 0; i < 8; i += 1) {
-      addVoice(out, 0.5 + i * 0.3, 0.03, { freq: 2100 + i * 100, gain: 0.15, attack: 0.002, release: 0.002 });
+    addVoice(out, 0, 0.4, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 }); // ответ
+    for (var p = 0; p < 7; p += 1) { // «скрип»: пробы 1100->2100
+      addVoice(out, 0.5 + p * 0.1, 0.09, { freq: 1100 + Math.round(1000 * p / 6), gain: 0.3, attack: 0.004, release: 0.004 });
     }
-    // шум согласования
-    addNoise(out, 1.0, 1.5, { gain: 0.25, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
+    addFsk(out, 1.3, [1, 0, 1, 0, 1, 0, 1, 0, 1, 0], { baud: 16, mark: 1800, space: 1200 }, 0.28); // warble
+    addNoise(out, 2.0, 0.6, { gain: 0.25, lowpass: 3200, highpass: 700, attack: 0.03, release: 0.08 }, random);
+    addVoice(out, 2.0, 0.5, { freq: 2250, gain: 0.15, attack: 0.01, release: 0.05 }); // свист
+    addVoice(out, 2.7, 0.4, { freq: 1800, gain: 0.3, attack: 0.005, release: 0.01 }); // несущая
+    addVoice(out, 2.7, 0.4, { freq: 2400, gain: 0.3, attack: 0.005, release: 0.01 });
     normalize(out, 0.7);
     return out;
   }
   function renderModem2000(ctx, duration) {
     var out = new Float32Array(Math.ceil(duration * SAMPLE_RATE));
     var random = createRandom(0x2000);
-    // короткий цифровой chirp 1200→2400
     addVoice(out, 0, 0.5, {
       freq: function (p) { return 1200 + (2400 - 1200) * p; },
       gain: 0.3, attack: 0.01, release: 0.05
-    });
-    // мягкий whoosh
-    addNoise(out, 0.5, 0.8, { gain: 0.2, lowpass: 4000, highpass: 400, attack: 0.1, release: 0.2 }, random);
-    // connect-чайм
-    addVoice(out, 1.3, 0.6, { freq: 2100, gain: 0.3, attack: 0.01, release: 0.1 });
-    addVoice(out, 1.3, 0.6, { freq: 2200, gain: 0.15, attack: 0.01, release: 0.1 });
+    }); // короткий chirp
+    for (var p = 0; p < 5; p += 1) { // быстрые пробы 1100->2100
+      addVoice(out, 0.55 + p * 0.08, 0.07, { freq: 1100 + 250 * p, gain: 0.26, attack: 0.004, release: 0.004 });
+    }
+    addNoise(out, 1.0, 0.6, { gain: 0.2, lowpass: 4000, highpass: 400, attack: 0.1, release: 0.2 }, random); // whoosh
+    addVoice(out, 1.7, 0.5, { freq: 2100, gain: 0.3, attack: 0.01, release: 0.1 }); // чайм
+    addVoice(out, 1.7, 0.5, { freq: 2200, gain: 0.15, attack: 0.01, release: 0.1 });
+    addVoice(out, 2.4, 0.5, { freq: 1800, gain: 0.28, attack: 0.005, release: 0.01 }); // несущая
+    addVoice(out, 2.4, 0.5, { freq: 2400, gain: 0.28, attack: 0.005, release: 0.01 });
     normalize(out, 0.7);
     return out;
   }
@@ -295,61 +295,74 @@
       src.buffer = buffer;
       return src;
     },
-    // классический dial-up handshake: гудок -> DTMF -> звонки -> ответ 2100 ->
-    // свипы/кваки -> шум согласования -> финальная несущая CONNECT.
-    // Таймлайн строится ДОЛЯМИ целевой длительности: все включ. несущая внутри буфера.
-    // year: 1985 — полный медленный; <2000 — V.34; >=2000 — V.90 (короче).
-    // seconds (необяз.) — целевая длительность сжатого/короткого соединения.
+    // КЛАССИЧЕСКИЙ dial-up handshake (канон 1985-2000, v1.1.10.17):
+    // гудок 350+440 -> DTMF-набор -> звонки 440 -> ответ 2100 -> «скрип»:
+    // фазовые пробы вверх 1100->2100 и обратно, быстрый warble 1200/1800,
+    // шум согласования со свистом 2250 -> финальная несущая CONNECT.
+    // Частоты абсолютны; при seconds != каноничной длительности масштабируется
+    // только время событий (питч не едет). Длительности: 1985 — 8.6с (два звонка),
+    // 1995 — 7.6с (один звонок), 2000+ — 5.0с (коротко).
     renderHandshake: function (ctx, year, seconds) {
       var y = year || 1995;
-      var modern = y >= 2000;
-      var legacy = y === 1985;
-      var dur = seconds || (legacy ? 7.4 : (modern ? 4.8 : 7.6));
-      dur = Math.max(1.2, Math.min(12, dur));
+      var era = (y === 1985)
+        ? { total: 8.6, dtStart: 0.60, dtStep: 0.13, rings: [[2.20, 3.10], [3.50, 4.40]], answer: 4.65, probesUp: 5.30, probeStep: 0.115, probesDown: 6.26, downStep: 0.085, warble: 6.75, warbleDur: 0.55, warbleBaud: 16, noise: 7.35, noiseDur: 0.65, carrier: 8.05, carrierDur: 0.40, c1: 1650, c2: 2250, seed: 0x1985 }
+        : (y >= 2000)
+        ? { total: 5.0, dtStart: 0.40, dtStep: 0.09, rings: [[1.55, 2.25]], answer: 2.40, probesUp: 2.92, probeStep: 0.085, probesDown: 3.47, downStep: 0.065, warble: 3.78, warbleDur: 0.35, warbleBaud: 20, noise: 3.92, noiseDur: 0.43, carrier: 4.45, carrierDur: 0.35, c1: 1800, c2: 2400, seed: 0x2000 }
+        : { total: 7.6, dtStart: 0.50, dtStep: 0.11, rings: [[1.90, 2.90]], answer: 3.10, probesUp: 3.70, probeStep: 0.10, probesDown: 4.54, downStep: 0.075, warble: 5.00, warbleDur: 0.50, warbleBaud: 18, noise: 5.55, noiseDur: 0.80, carrier: 6.45, carrierDur: 0.45, c1: 1800, c2: 2400, seed: 0x1995 };
+      var dur = seconds ? Math.max(1.2, Math.min(12, seconds)) : era.total;
+      var k = dur / era.total;
       var out = new Float32Array(Math.ceil(dur * SAMPLE_RATE));
-      var random = createRandom(legacy ? 0x1985 : (modern ? 0x2000 : 0x1995));
-      function T(f) { return f * dur; }
-      function D(f) { return Math.max(0.03, f * dur); }
-      // гудок готовности (350+440)
-      addVoice(out, 0, D(0.06), { freq: 350, gain: 0.28, attack: 0.01, release: 0.02 });
-      addVoice(out, 0, D(0.06), { freq: 440, gain: 0.18, attack: 0.01, release: 0.02 });
-      // DTMF-набор номера
+      var random = createRandom(era.seed);
+      function T(t) { return t * k; }
+      function D(t) { return Math.max(0.02, t * k); }
+      // гудок готовности 350+440
+      addVoice(out, 0, D(0.45), { freq: 350, gain: 0.30, attack: 0.01, release: 0.02 });
+      addVoice(out, 0, D(0.45), { freq: 440, gain: 0.20, attack: 0.01, release: 0.02 });
+      // DTMF-набор номера (как в ATDT)
       var num = '84955550195';
-      var dtStart = T(0.08), dtSpan = T(0.18);
       for (var i = 0; i < num.length; i += 1) {
-        addKey(out, dtStart + dtSpan * i / num.length, Math.max(0.05, dtSpan / num.length * 0.72), num[i], 0.75);
+        addKey(out, T(era.dtStart + i * era.dtStep), D(0.09), num[i], 0.8);
       }
-      // звонки: длинные гудки 440 Гц (1985 — терпеливее, два)
-      addVoice(out, T(0.29), D(0.13), { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
-      if (!modern) addVoice(out, T(0.48), D(0.12), { freq: 440, gain: 0.2, attack: 0.01, release: 0.03 });
-      var a = T(modern ? 0.56 : 0.64);
-      // ответ станции: 2100 Гц
-      addVoice(out, a, D(0.07), { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
-      // свип 300->3000 и тренировочные кваки
-      addVoice(out, T(0.72), D(0.1), {
-        freq: function (p) { return 300 + (3000 - 300) * p; }, gain: 0.22, attack: 0.02, release: 0.08 });
-      for (var k = 0; k < 6; k += 1) {
-        addVoice(out, T(0.73) + D(0.11) * k / 6, 0.03, { freq: 2100 + k * 120, gain: 0.13, attack: 0.002, release: 0.002 });
+      // звонки: ringback 440 Гц
+      for (var r = 0; r < era.rings.length; r += 1) {
+        addVoice(out, T(era.rings[r][0]), D(era.rings[r][1] - era.rings[r][0]), { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
       }
-      // шум согласования + FSK-варбл (1985 — медленнее/грубее)
-      var nStart = T(0.83);
-      addNoise(out, nStart, D(0.09), { gain: 0.24, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
+      // ответ вызываемой стороны: 2100 Гц
+      addVoice(out, T(era.answer), D(0.55), { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
+      // «скрип»: фазовые пробы вверх 1100->2100
+      var nUp = 8;
+      for (var p1 = 0; p1 < nUp; p1 += 1) {
+        addVoice(out, T(era.probesUp + p1 * era.probeStep), D(era.probeStep * 0.9), { freq: 1100 + Math.round((2100 - 1100) * p1 / (nUp - 1)), gain: 0.30, attack: 0.004, release: 0.004 });
+      }
+      // пробы обратно 2100->1300
+      var nDown = 5;
+      for (var p2 = 0; p2 < nDown; p2 += 1) {
+        addVoice(out, T(era.probesDown + p2 * era.downStep), D(era.downStep * 0.9), { freq: 2100 - Math.round((2100 - 1300) * p2 / (nDown - 1)), gain: 0.26, attack: 0.004, release: 0.004 });
+      }
+      // быстрый warble 1200/1800
       var bits = [];
-      var nBits = legacy ? 10 : 16;
+      var nBits = Math.max(4, Math.round(era.warbleDur * era.warbleBaud));
       for (var b = 0; b < nBits; b += 1) bits.push(b % 2 === 0 ? 1 : 0);
-      addFsk(out, T(0.84), bits, { baud: legacy ? 5 : 9, mark: 1270, space: 1070 }, 0.3);
-      // финальная несущая: CONNECT (обязательно внутри буфера)
-      var c = T(0.93);
-      addVoice(out, c, D(0.06), { freq: legacy ? 1650 : 1800, gain: 0.3, attack: 0.005, release: 0.005 });
-      addVoice(out, c, D(0.06), { freq: legacy ? 2250 : 2400, gain: 0.3, attack: 0.005, release: 0.005 });
-      normalize(out, 0.75);
+      addFsk(out, T(era.warble), bits, { baud: era.warbleBaud, mark: 1800, space: 1200 }, 0.28);
+      // шум согласования + свист 2250 Гц
+      addNoise(out, T(era.noise), D(era.noiseDur), { gain: 0.26, lowpass: 3200, highpass: 700, attack: 0.03, release: 0.08 }, random);
+      addVoice(out, T(era.noise), D(era.noiseDur * 0.9), { freq: 2250, gain: 0.16, attack: 0.01, release: 0.05 });
+      // финальная несущая CONNECT (обязательно внутри буфера)
+      addVoice(out, T(era.carrier), D(era.carrierDur), { freq: era.c1, gain: 0.30, attack: 0.005, release: 0.01 });
+      addVoice(out, T(era.carrier), D(era.carrierDur), { freq: era.c2, gain: 0.30, attack: 0.005, release: 0.01 });
+      // хвост: тихий hiss несущей до самого конца
+      var tailAt = T(era.carrier + era.carrierDur * 0.6);
+      if (dur - tailAt > 0.02) {
+        addNoise(out, tailAt, dur - tailAt, { gain: 0.05, lowpass: 1600, highpass: 900, attack: 0.02, release: 0.05 }, random);
+      }
+      normalize(out, 0.78);
       return out;
     },
     // длительность handshake по году (для UI/таймеров дозвона)
     handshakeDuration: function (year, seconds) {
       var y = year || 1995;
       if (seconds) return Math.max(1.2, Math.min(12, seconds));
-      return y === 1985 ? 7.4 : (y >= 2000 ? 4.8 : 7.6);
+      return y === 1985 ? 8.6 : (y >= 2000 ? 5.0 : 7.6);
     },
     playHandshake: function (ctx, year, seconds) {
       var samples = modem.renderHandshake(ctx, year, seconds);

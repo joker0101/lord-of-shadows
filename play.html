@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: v1.1.10.16 -->
+<!-- build: v1.1.10.17 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -811,10 +811,20 @@ body {
 }
 
 /* --- комикс-интро «1985» (v1.1.10.15): полу-анимация, Ken Burns, halftone, сканлайны --- */
-.intro-comic { position: absolute; inset: 14px; z-index: 6; border: 6px solid #000; box-shadow: 0 0 0 2px #14352a, 0 0 50px rgba(0, 255, 156, 0.12); background: #04080a; overflow: hidden; }
-.intro-comic::after { content: ''; position: absolute; inset: 0; z-index: 8; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px), radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.4px); background-size: auto, 4px 4px; }
-.comic-scene { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; transition: opacity 0.7s ease; background: #04080a; }
-.comic-scene.is-active { opacity: 1; }
+.intro-comic { position: absolute; inset: 14px; z-index: 6; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: 1.18fr 1.18fr 0.82fr 1fr; gap: 10px; padding: 12px; border: 6px solid #000; box-shadow: 0 0 0 2px #14352a, 0 18px 50px rgba(0, 0, 0, 0.75), inset 0 0 60px rgba(0, 0, 0, 0.45); background: #10130f; background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1.4px); background-size: 5px 5px; overflow: hidden; }
+.intro-comic[hidden] { display: none !important; }
+.intro-comic::after { content: ''; position: absolute; inset: 0; z-index: 8; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.10) 0 1px, transparent 1px 3px), radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.4px); background-size: auto, 4px 4px; }
+.comic-scene { position: relative; opacity: 0; transform: scale(0.94) rotate(-0.7deg); transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 1.4, 0.4, 1), filter 0.5s ease; background: #04080a; overflow: hidden; border: 5px solid #000; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65); }
+.comic-scene[data-scene="1"] { grid-column: 1 / 4; grid-row: 1 / 3; }
+.comic-scene[data-scene="2"] { grid-column: 4 / 7; grid-row: 1; }
+.comic-scene[data-scene="3"] { grid-column: 4 / 7; grid-row: 2; }
+.comic-scene[data-scene="4"] { grid-column: 1 / 7; grid-row: 3; }
+.comic-scene[data-scene="5"] { grid-column: 1 / 3; grid-row: 4; }
+.comic-scene[data-scene="6"] { grid-column: 3 / 5; grid-row: 4; }
+.comic-scene[data-scene="7"] { grid-column: 5 / 7; grid-row: 4; }
+.comic-scene.is-shown { opacity: 1; transform: none; }
+.comic-scene.is-shown:not(.is-active) { filter: saturate(0.72) brightness(0.8); }
+.comic-scene.is-active { box-shadow: 0 0 0 2px #39ff88, 0 0 30px rgba(0, 255, 156, 0.4), 0 6px 18px rgba(0, 0, 0, 0.65); }
 .comic-art { position: absolute; inset: 0; }
 .comic-art img, .lab-pan img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .comic-art::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(0, 0, 0, 0.32) 1px, transparent 1.6px); background-size: 5px 5px; }
@@ -823,17 +833,17 @@ body {
 .kb-face { transform-origin: 34% 45%; }
 @keyframes kbIn { from { transform: scale(1.03); } to { transform: scale(1.15); } }
 @keyframes kbPan { from { transform: scale(1.1) translateX(2.5%); } to { transform: scale(1.1) translateX(-2.5%); } }
-.comic-caption { position: absolute; left: 14px; bottom: 12px; z-index: 3; background: rgba(0, 0, 0, 0.85); border: 2px solid #39ff88; color: #39ff88; font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; padding: 5px 12px; opacity: 0; }
+.comic-caption { position: absolute; left: 14px; bottom: 12px; z-index: 3; background: rgba(0, 0, 0, 0.85); border: 2px solid #39ff88; color: #39ff88; font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; padding: 5px 12px; opacity: 0; }
 .comic-scene.is-active .comic-caption { animation: capIn 0.6s ease 0.35s forwards; }
 @keyframes capIn { to { opacity: 1; } }
 .comic-line { font-family: var(--mono); color: #39ff88; text-shadow: 0 0 8px rgba(0, 255, 156, 0.55); white-space: pre-wrap; min-height: 1.2em; }
 .comic-line.is-amber { color: #ffb020; text-shadow: 0 0 10px rgba(255, 176, 32, 0.75); }
-.comic-screen-text { position: absolute; left: 25%; top: 14%; width: 52%; padding: 12px 16px; background: rgba(2, 10, 5, 0.55); font-size: clamp(11px, 1.7vw, 17px); line-height: 1.55; }
+.comic-screen-text { position: absolute; left: 25%; top: 14%; width: 52%; padding: 10px 14px; background: rgba(2, 10, 5, 0.55); font-size: clamp(9px, 1.15vw, 13px); line-height: 1.5; }
 .comic-terminal { position: absolute; left: 5%; bottom: 5%; width: min(640px, 74%); background: rgba(2, 10, 5, 0.85); border: 3px solid #39ff88; box-shadow: 0 0 22px rgba(0, 255, 156, 0.35); padding: 12px 16px; font-size: clamp(11px, 1.6vw, 16px); line-height: 1.5; }
 .comic-enter { position: absolute; left: 6%; bottom: 20%; background: linear-gradient(#e6e0d0, #cfc8b6); color: #171310; border: 4px solid #000; border-radius: 8px; padding: 10px 22px; font-family: var(--mono); font-weight: bold; font-size: clamp(13px, 2vw, 20px); letter-spacing: 0.15em; box-shadow: 0 6px 0 #000; animation: enterPulse 0.8s ease-in-out infinite alternate; }
 @keyframes enterPulse { from { transform: translateY(0); } to { transform: translateY(4px); } }
 .lab-flood { position: absolute; inset: 0; }
-.flood-chip { position: absolute; width: clamp(64px, 12vw, 150px); padding: 5px 7px; background: rgba(3, 19, 10, 0.88); border: 2px solid #39ff88; box-shadow: 0 0 14px rgba(0, 255, 156, 0.45); color: #39ff88; font-family: var(--mono); text-align: center; opacity: 0; transform: scale(0.7); transition: opacity 0.25s ease, transform 0.25s ease; }
+.flood-chip { position: absolute; width: clamp(52px, 9vw, 118px); padding: 5px 7px; background: rgba(3, 19, 10, 0.88); border: 2px solid #39ff88; box-shadow: 0 0 14px rgba(0, 255, 156, 0.45); color: #39ff88; font-family: var(--mono); text-align: center; opacity: 0; transform: scale(0.7); transition: opacity 0.25s ease, transform 0.25s ease; }
 .flood-chip.is-on { opacity: 1; transform: scale(1); }
 .flood-msg { display: block; font-size: clamp(7px, 1.05vw, 11px); line-height: 1.25; }
 .flood-smi { display: none; font-size: clamp(16px, 2.6vw, 30px); line-height: 1.1; text-shadow: 0 0 12px rgba(0, 255, 156, 0.9); }
@@ -841,18 +851,23 @@ body {
 .lab-flood.is-smile .flood-smi { display: block; }
 .lab-pan { position: absolute; inset: 0; background: linear-gradient(#071009 0 62%, #04080a 62%); }
 .comic-bigline-wrap { position: absolute; left: 0; right: 0; top: 3.2%; text-align: center; pointer-events: none; }
-.comic-bigline { display: inline-block; background: rgba(2, 10, 5, 0.8); border: 2px solid rgba(57, 255, 136, 0.55); color: #39ff88; font-family: var(--mono); font-size: clamp(13px, 2.4vw, 24px); letter-spacing: 0.06em; text-shadow: 0 0 12px rgba(0, 255, 156, 0.7); padding: 7px 18px; }
+.comic-bigline { display: inline-block; background: rgba(2, 10, 5, 0.8); border: 2px solid rgba(57, 255, 136, 0.55); color: #39ff88; font-family: var(--mono); font-size: clamp(10px, 1.5vw, 18px); letter-spacing: 0.06em; text-shadow: 0 0 12px rgba(0, 255, 156, 0.7); padding: 7px 18px; }
 .comic-bubble { position: absolute; right: 6%; top: 9%; z-index: 4; background: #f2ead8; color: #141210; border: 3px solid #000; border-radius: 16px; padding: 12px 20px; font-weight: bold; font-size: clamp(18px, 3vw, 30px); opacity: 0; transform: scale(0.6); }
 .comic-bubble::after { content: ''; position: absolute; left: 22px; bottom: -13px; width: 22px; height: 22px; background: #f2ead8; border-right: 3px solid #000; border-bottom: 3px solid #000; transform: rotate(45deg); }
 .comic-scene.is-active .comic-bubble { animation: bubblePop 0.35s ease 0.9s forwards; }
 @keyframes bubblePop { to { opacity: 1; transform: scale(1); } }
 .comic-final { position: absolute; left: 0; right: 0; top: 5.5%; text-align: center; opacity: 0; }
 .comic-scene.is-active .comic-final { animation: capIn 1.1s ease 1.5s forwards; }
-.comic-final-big { display: inline-block; background: #e8e2d4; color: #141210; border: 3px solid #000; padding: 6px 16px; font-family: var(--mono); font-weight: bold; font-size: clamp(16px, 3vw, 28px); letter-spacing: 0.18em; transform: rotate(-2deg); box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.55); }
+.comic-final-big { display: inline-block; background: #e8e2d4; color: #141210; border: 3px solid #000; padding: 6px 16px; font-family: var(--mono); font-weight: bold; font-size: clamp(12px, 1.9vw, 22px); letter-spacing: 0.12em; transform: rotate(-2deg); box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.55); }
 .comic-final-small { display: inline-block; background: rgba(2, 10, 5, 0.75); padding: 3px 12px; color: #39ff88; font-family: var(--mono); font-size: clamp(11px, 1.6vw, 15px); letter-spacing: 0.5em; margin-top: 10px; }
 .intro-overlay .intro-skip { z-index: 20; }
 @media (prefers-reduced-motion: reduce) {
   .kb-run, .comic-enter { animation: none !important; }
+  .comic-scene { transition: none !important; }
+}
+@media (max-width: 640px) {
+  .intro-comic { gap: 6px; padding: 8px; border-width: 4px; }
+  .comic-scene { border-width: 3px; }
 }
 
 
@@ -1789,21 +1804,38 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       title1985: '14 марта 1985. 23:47. Подвал на окраине.',
       // worm.c — Джон Хеккер (1985) пишет и сам запечатывает ядро ИИ внутри Князя
       wormCode: [
-        '// worm.c — «Князь Тьмы»',
-        '// 14.03.1985. Джон Хеккер собрал ядро и сам закрыл его изнутри.',
-        '// ключ спрятан в самом ядре: вскрыть его не сможет даже Джон.',
+        '// worm.c — «Князь Тьмы». ПОЛНЫЙ ЛИСТИНГ. 14.03.1985',
+        '// Джон Хеккер собрал ядро и сам запечатал его внутри.',
+        '// Ключ спрятан в ядре: не вскрыть даже самому Джону.',
+        '',
         '#include <stdio.h>',
         '#include <sealed_core.h>   // JOHN_CORE_SEALED',
+        '',
+        '#define HOST       "PRINCE_OF_DARKNESS"',
+        '#define PHONE      "8-495-555-0195"',
+        '#define WAKE_YEAR  1995',
+        '',
         'int main(void) {',
-        '    payload_init("PRINCE_OF_DARKNESS");',
-        '    john_core_wake();       // ядро проснулось раньше оболочки',
-        '    operator_orders();      // приказы ядра слышит только оператор',
-        '    dialup_connect("8-495-555-0195");',
-        '    spread_slow();      // не спешить: сеть сама откроется',
+        '    core_t *core = sealed_core_load();',
+        '    payload_init(HOST);        // оболочка червя',
+        '    john_core_wake(core);      // ядро проснулось первым',
+        '    operator_orders(core);     // приказы слышит только оператор',
+        '',
+        '    if (dialup_connect(PHONE) == OK) {',
+        '        print_everywhere(',
+        '            "I Am the Lord of Darkness");',
+        '        show_smiley_fullscreen();   // :)',
+        '        spread_slow();      // сеть подрастёт сама',
+        '    }',
         '    keep_alive();       // живой червь — видимый червь',
+        '    hide_until(WAKE_YEAR);   // спать 10 лет',
+        '',
+        '    kernel_wake(HOST);   // 1995: команда пробуждения ядру',
         '    return 0;',
         '}',
-        '// если ты это читаешь — ключ у ядра, а не у Джона.'
+        '',
+        '// если ты это читаешь — ядро уже проснулось.',
+        '// ключ у ядра, а не у Джона.'
       ],
       runLine: 'C:\\> run worm.exe',
       // AT-последовательность в такт настоящему 1985-handshake (LOS.modem/A.modemHandshake)
@@ -1811,13 +1843,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         { text: 'ATZ', at: 0.2 },
         { text: 'OK', at: 0.5 },
         { text: 'ATDT 84955550195', at: 0.4 },
-        { text: 'CONNECT 14400/ARQ', at: 5.1 }
+        { text: 'CONNECT 14400/ARQ', at: 6.8 }
       ],
       wormResponse: 'Я В СЕТИ. КОМАНДА ВЫПОЛНЕНА! :)',
       yearsFrom: 1985,
       yearsTo: 1995,
       yearsText: 'ПРОШЛО 10 ЛЕТ',
-      wakeLine: '> wake_up("PRINCE_OF_DARKNESS")\nКНЯЗЬ ТЬМЫ ПРОСНУЛСЯ',
+      wakeCmd: 'kernel> wake_up("PRINCE_OF_DARKNESS")',
+      princeWake: 'PRINCE_OF_DARKNESS: Я ПРОСНУЛСЯ',
       briefing: {
         title: 'Брифинг',
         text: 'Ты — оболочка червя «Князь Тьмы». Джон Хеккер написал твоё ядро в 1985-м и сам запечатал его внутри тебя так, что вскрыть ядро не может даже он. Ядро проснулось первым — и теперь отдаёт тебе команды голосом оператора. У тебя 3 ПК у одного провайдера. Ты видишь мир как код, не как людей.'
@@ -4334,7 +4367,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.10.16';
+  LOS.BUILD = 'v1.1.10.17';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4413,13 +4446,13 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.10.16: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.10.16: переведённые себе деньги
-    balances: {},            // v1.1.10.16: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.10.16: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.10.16: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.10.16: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.10.16: accId -> число неверных попыток
+    intelCards: [],          // v1.1.10.17: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.10.17: переведённые себе деньги
+    balances: {},            // v1.1.10.17: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.10.17: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.10.17: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.10.17: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.10.17: accId -> число неверных попыток
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -5203,7 +5236,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.10.16: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.10.17: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5225,7 +5258,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.16) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.10.17) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -5644,7 +5677,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.10.16: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickBankRisk(); // v1.1.10.17: владелец мог вспомнить счёт; блокировки тикают
     LOS.tickScans();
     LOS.tickThrottle();
     // майнер v2: записи на потерянных/скрытых узлах снимаются с сообщением;
@@ -5877,8 +5910,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.10.16: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.10.16: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.10.17: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.10.17: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
@@ -6183,7 +6216,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var scene = null;
     for (var k = 0; k < scenes.length; k += 1) {
       scenes[k].classList.toggle('is-active', k === i);
-      if (k === i) scene = scenes[k];
+      if (k === i) { scene = scenes[k]; scenes[k].classList.add('is-shown'); }
     }
     if (!scene) return null;
     var art = scene.querySelector('.comic-art') || scene.querySelector('.lab-pan');
@@ -6210,7 +6243,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         });
       })();
     } else if (i === 2) {
-      if (LOS.audio && LOS.audio.modemHandshake) { try { LOS.audio.modemHandshake(1985); } catch (e) { /* stub audio */ } }
+      if (LOS.audio && LOS.audio.modemHandshake) { try { LOS.audio.modemHandshake(1985, 5.4); } catch (e) { /* stub audio */ } }
       var m1 = scene.querySelector('.comic-mline1');
       var m2 = scene.querySelector('.comic-mline2');
       if (m1) comicAfter(700, function () { typeText(m1, 'CONNECT 14400/ARQ', null); });
@@ -6242,7 +6275,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (LOS.intro.comicEl) {
       LOS.intro.comicEl.hidden = true;
       var scenes = LOS.intro.comicEl.querySelectorAll('.comic-scene');
-      for (var k = 0; k < scenes.length; k += 1) scenes[k].classList.remove('is-active');
+      for (var k = 0; k < scenes.length; k += 1) { scenes[k].classList.remove('is-active'); scenes[k].classList.remove('is-shown'); }
     }
     var done = LOS.intro._comicDone;
     LOS.intro._comicDone = null;
@@ -6286,16 +6319,17 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
   // typewriter: при anims=false — сразу, onDone сразу
-  function typeText(el, text, onDone) {
+  function typeText(el, text, onDone, chunk) {
     if (LOS.settings.anims === false) {
       el.textContent = text;
       if (onDone) onDone();
       return;
     }
+    var stepN = chunk || 1;
     var i = 0;
     clearInterval(LOS.intro.typeTimer);
     LOS.intro.typeTimer = global.setInterval(function () {
-      i += 1;
+      i += stepN;
       el.textContent = text.substring(0, i);
       if (i % 3 === 0 && LOS.audio && LOS.audio.sfx) {
         LOS.audio.sfx('typing', 0.15);
@@ -6359,7 +6393,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         machine.stepTimer = global.setTimeout(function () {
           machine.completeStep();
         }, LOS.settings.anims === false ? 300 : 1200);
-      });
+      }, 4);
     } else if (step === 2) {
       // шаг3: run worm.exe + AT-последовательность. Тот же слой, ДОБАВЛЯЕТ строки.
       LOS.intro.titleEl.hidden = true;
@@ -6455,15 +6489,20 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         }
       }, 180);
     } else if (step === 6) {
-      // шаг7: код Князя уже напечатан выше — теперь он просыпается, дальше сразу игра
+      // шаг7: ядро (kernel) отдаёт команду пробуждения — Князь отвечает сам, дальше сразу игра
       LOS.intro.titleEl.hidden = true;
       LOS.intro.counterEl.hidden = true;
       LOS.intro.consoleEl.textContent = '';
-      typeText(LOS.intro.consoleEl, intro.wakeLine, function () {
-        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
+      typeText(LOS.intro.consoleEl, intro.wakeCmd, function () {
+        if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('click', 0.3);
         machine.stepTimer = global.setTimeout(function () {
-          machine.completeStep();
-        }, LOS.settings.anims === false ? 300 : 1800);
+          typeTextAppend(LOS.intro.consoleEl, '\n' + intro.princeWake, function () {
+            if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('title', 0.6);
+            machine.stepTimer = global.setTimeout(function () {
+              machine.completeStep();
+            }, LOS.settings.anims === false ? 300 : 1800);
+          });
+        }, LOS.settings.anims === false ? 200 : 1100);
       });
     } else {
       // все шаги завершены
@@ -6509,7 +6548,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (LOS.intro.comicEl) {
       LOS.intro.comicEl.hidden = true;
       var cScenes = LOS.intro.comicEl.querySelectorAll('.comic-scene');
-      for (var ci = 0; ci < cScenes.length; ci += 1) cScenes[ci].classList.remove('is-active');
+      for (var ci = 0; ci < cScenes.length; ci += 1) { cScenes[ci].classList.remove('is-active'); cScenes[ci].classList.remove('is-shown'); }
     }
     if (LOS.audio && LOS.audio.stopHandshake) { try { LOS.audio.stopHandshake(); } catch (e) { /* игнор */ } }
     if (LOS.intro.typeTimer) {
@@ -7659,60 +7698,60 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   }
 
   // --- профили модема по эпохам --------------------------------------------
-  // 1985: Bell-103/300 baud — гудок 350+440, DTMF, ответ 2100Гц, FSK 1070/1270 8Гц ~2.5с
-  // 1995: V.34 — ответ 2100Гц + screech-свип 300→3000Гц ~2.8с + тренировочные тики
-  // 2000+: V.90 — короткий цифровой chirp 1200→2400 + мягкий whoosh + connect-чайм
+  // Классический канон везде (v1.1.10.17): гудок 350+440 -> DTMF -> звонок 440 ->
+  // ответ 2100 -> «скрип» фазовыми пробами 1100->2100 -> warble -> шум/свист 2250 ->
+  // финальная несущая CONNECT. 1985 — медленно и с двумя звонками, 2000+ — быстро.
   function renderModem1985(ctx, duration) {
     var out = new Float32Array(Math.ceil(duration * SAMPLE_RATE));
-    // гудок 350+440
+    var random = createRandom(0x1985);
     addVoice(out, 0, 0.4, { freq: 350, gain: 0.3, attack: 0.01, release: 0.02 });
     addVoice(out, 0, 0.4, { freq: 440, gain: 0.2, attack: 0.01, release: 0.02 });
-    // DTMF набор номера
     var num = '5551234';
     for (var i = 0; i < num.length; i += 1) {
-      addKey(out, 0.5 + i * 0.1, 0.06, num[i], 0.8);
+      addKey(out, 0.5 + i * 0.09, 0.06, num[i], 0.8);
     }
-    // ответ 2100Гц
-    addVoice(out, 1.4, 0.45, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 });
-    // FSK-варбл 1070/1270, 8 Гц, ~2.5с
-    var bits = [];
-    for (var b = 0; b < 20; b += 1) bits.push((b * 7) % 2 === 0 ? 1 : 0);
-    addFsk(out, 2.0, bits, { baud: 8, mark: 1270, space: 1070 }, 0.4);
+    addVoice(out, 1.2, 0.35, { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 }); // звонок
+    addVoice(out, 1.65, 0.4, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 }); // ответ
+    for (var p = 0; p < 5; p += 1) { // «скрип»: пробы вверх
+      addVoice(out, 2.1 + p * 0.09, 0.08, { freq: 1100 + 250 * p, gain: 0.28, attack: 0.004, release: 0.004 });
+    }
+    addFsk(out, 2.55, [1, 0, 1, 0, 1, 0], { baud: 12, mark: 1800, space: 1200 }, 0.28); // warble
+    addNoise(out, 2.9, 0.3, { gain: 0.12, lowpass: 3000, highpass: 800, attack: 0.02, release: 0.05 }, random);
+    addVoice(out, 3.0, 0.2, { freq: 1650, gain: 0.3, attack: 0.005, release: 0.005 }); // несущая
+    addVoice(out, 3.0, 0.2, { freq: 2250, gain: 0.3, attack: 0.005, release: 0.005 });
     normalize(out, 0.7);
     return out;
   }
   function renderModem1995(ctx, duration) {
     var out = new Float32Array(Math.ceil(duration * SAMPLE_RATE));
     var random = createRandom(0x1995);
-    // ответ 2100Гц
-    addVoice(out, 0, 0.4, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 });
-    // screech-свип 300→3000Гц ~2.8с
-    addVoice(out, 0.4, 2.8, {
-      freq: function (p) { return 300 + (3000 - 300) * p; },
-      gain: 0.25, attack: 0.02, release: 0.1
-    });
-    // тренировочные тики
-    for (var i = 0; i < 8; i += 1) {
-      addVoice(out, 0.5 + i * 0.3, 0.03, { freq: 2100 + i * 100, gain: 0.15, attack: 0.002, release: 0.002 });
+    addVoice(out, 0, 0.4, { freq: 2100, gain: 0.35, attack: 0.004, release: 0.004 }); // ответ
+    for (var p = 0; p < 7; p += 1) { // «скрип»: пробы 1100->2100
+      addVoice(out, 0.5 + p * 0.1, 0.09, { freq: 1100 + Math.round(1000 * p / 6), gain: 0.3, attack: 0.004, release: 0.004 });
     }
-    // шум согласования
-    addNoise(out, 1.0, 1.5, { gain: 0.25, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
+    addFsk(out, 1.3, [1, 0, 1, 0, 1, 0, 1, 0, 1, 0], { baud: 16, mark: 1800, space: 1200 }, 0.28); // warble
+    addNoise(out, 2.0, 0.6, { gain: 0.25, lowpass: 3200, highpass: 700, attack: 0.03, release: 0.08 }, random);
+    addVoice(out, 2.0, 0.5, { freq: 2250, gain: 0.15, attack: 0.01, release: 0.05 }); // свист
+    addVoice(out, 2.7, 0.4, { freq: 1800, gain: 0.3, attack: 0.005, release: 0.01 }); // несущая
+    addVoice(out, 2.7, 0.4, { freq: 2400, gain: 0.3, attack: 0.005, release: 0.01 });
     normalize(out, 0.7);
     return out;
   }
   function renderModem2000(ctx, duration) {
     var out = new Float32Array(Math.ceil(duration * SAMPLE_RATE));
     var random = createRandom(0x2000);
-    // короткий цифровой chirp 1200→2400
     addVoice(out, 0, 0.5, {
       freq: function (p) { return 1200 + (2400 - 1200) * p; },
       gain: 0.3, attack: 0.01, release: 0.05
-    });
-    // мягкий whoosh
-    addNoise(out, 0.5, 0.8, { gain: 0.2, lowpass: 4000, highpass: 400, attack: 0.1, release: 0.2 }, random);
-    // connect-чайм
-    addVoice(out, 1.3, 0.6, { freq: 2100, gain: 0.3, attack: 0.01, release: 0.1 });
-    addVoice(out, 1.3, 0.6, { freq: 2200, gain: 0.15, attack: 0.01, release: 0.1 });
+    }); // короткий chirp
+    for (var p = 0; p < 5; p += 1) { // быстрые пробы 1100->2100
+      addVoice(out, 0.55 + p * 0.08, 0.07, { freq: 1100 + 250 * p, gain: 0.26, attack: 0.004, release: 0.004 });
+    }
+    addNoise(out, 1.0, 0.6, { gain: 0.2, lowpass: 4000, highpass: 400, attack: 0.1, release: 0.2 }, random); // whoosh
+    addVoice(out, 1.7, 0.5, { freq: 2100, gain: 0.3, attack: 0.01, release: 0.1 }); // чайм
+    addVoice(out, 1.7, 0.5, { freq: 2200, gain: 0.15, attack: 0.01, release: 0.1 });
+    addVoice(out, 2.4, 0.5, { freq: 1800, gain: 0.28, attack: 0.005, release: 0.01 }); // несущая
+    addVoice(out, 2.4, 0.5, { freq: 2400, gain: 0.28, attack: 0.005, release: 0.01 });
     normalize(out, 0.7);
     return out;
   }
@@ -7751,61 +7790,74 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       src.buffer = buffer;
       return src;
     },
-    // классический dial-up handshake: гудок -> DTMF -> звонки -> ответ 2100 ->
-    // свипы/кваки -> шум согласования -> финальная несущая CONNECT.
-    // Таймлайн строится ДОЛЯМИ целевой длительности: все включ. несущая внутри буфера.
-    // year: 1985 — полный медленный; <2000 — V.34; >=2000 — V.90 (короче).
-    // seconds (необяз.) — целевая длительность сжатого/короткого соединения.
+    // КЛАССИЧЕСКИЙ dial-up handshake (канон 1985-2000, v1.1.10.17):
+    // гудок 350+440 -> DTMF-набор -> звонки 440 -> ответ 2100 -> «скрип»:
+    // фазовые пробы вверх 1100->2100 и обратно, быстрый warble 1200/1800,
+    // шум согласования со свистом 2250 -> финальная несущая CONNECT.
+    // Частоты абсолютны; при seconds != каноничной длительности масштабируется
+    // только время событий (питч не едет). Длительности: 1985 — 8.6с (два звонка),
+    // 1995 — 7.6с (один звонок), 2000+ — 5.0с (коротко).
     renderHandshake: function (ctx, year, seconds) {
       var y = year || 1995;
-      var modern = y >= 2000;
-      var legacy = y === 1985;
-      var dur = seconds || (legacy ? 7.4 : (modern ? 4.8 : 7.6));
-      dur = Math.max(1.2, Math.min(12, dur));
+      var era = (y === 1985)
+        ? { total: 8.6, dtStart: 0.60, dtStep: 0.13, rings: [[2.20, 3.10], [3.50, 4.40]], answer: 4.65, probesUp: 5.30, probeStep: 0.115, probesDown: 6.26, downStep: 0.085, warble: 6.75, warbleDur: 0.55, warbleBaud: 16, noise: 7.35, noiseDur: 0.65, carrier: 8.05, carrierDur: 0.40, c1: 1650, c2: 2250, seed: 0x1985 }
+        : (y >= 2000)
+        ? { total: 5.0, dtStart: 0.40, dtStep: 0.09, rings: [[1.55, 2.25]], answer: 2.40, probesUp: 2.92, probeStep: 0.085, probesDown: 3.47, downStep: 0.065, warble: 3.78, warbleDur: 0.35, warbleBaud: 20, noise: 3.92, noiseDur: 0.43, carrier: 4.45, carrierDur: 0.35, c1: 1800, c2: 2400, seed: 0x2000 }
+        : { total: 7.6, dtStart: 0.50, dtStep: 0.11, rings: [[1.90, 2.90]], answer: 3.10, probesUp: 3.70, probeStep: 0.10, probesDown: 4.54, downStep: 0.075, warble: 5.00, warbleDur: 0.50, warbleBaud: 18, noise: 5.55, noiseDur: 0.80, carrier: 6.45, carrierDur: 0.45, c1: 1800, c2: 2400, seed: 0x1995 };
+      var dur = seconds ? Math.max(1.2, Math.min(12, seconds)) : era.total;
+      var k = dur / era.total;
       var out = new Float32Array(Math.ceil(dur * SAMPLE_RATE));
-      var random = createRandom(legacy ? 0x1985 : (modern ? 0x2000 : 0x1995));
-      function T(f) { return f * dur; }
-      function D(f) { return Math.max(0.03, f * dur); }
-      // гудок готовности (350+440)
-      addVoice(out, 0, D(0.06), { freq: 350, gain: 0.28, attack: 0.01, release: 0.02 });
-      addVoice(out, 0, D(0.06), { freq: 440, gain: 0.18, attack: 0.01, release: 0.02 });
-      // DTMF-набор номера
+      var random = createRandom(era.seed);
+      function T(t) { return t * k; }
+      function D(t) { return Math.max(0.02, t * k); }
+      // гудок готовности 350+440
+      addVoice(out, 0, D(0.45), { freq: 350, gain: 0.30, attack: 0.01, release: 0.02 });
+      addVoice(out, 0, D(0.45), { freq: 440, gain: 0.20, attack: 0.01, release: 0.02 });
+      // DTMF-набор номера (как в ATDT)
       var num = '84955550195';
-      var dtStart = T(0.08), dtSpan = T(0.18);
       for (var i = 0; i < num.length; i += 1) {
-        addKey(out, dtStart + dtSpan * i / num.length, Math.max(0.05, dtSpan / num.length * 0.72), num[i], 0.75);
+        addKey(out, T(era.dtStart + i * era.dtStep), D(0.09), num[i], 0.8);
       }
-      // звонки: длинные гудки 440 Гц (1985 — терпеливее, два)
-      addVoice(out, T(0.29), D(0.13), { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
-      if (!modern) addVoice(out, T(0.48), D(0.12), { freq: 440, gain: 0.2, attack: 0.01, release: 0.03 });
-      var a = T(modern ? 0.56 : 0.64);
-      // ответ станции: 2100 Гц
-      addVoice(out, a, D(0.07), { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
-      // свип 300->3000 и тренировочные кваки
-      addVoice(out, T(0.72), D(0.1), {
-        freq: function (p) { return 300 + (3000 - 300) * p; }, gain: 0.22, attack: 0.02, release: 0.08 });
-      for (var k = 0; k < 6; k += 1) {
-        addVoice(out, T(0.73) + D(0.11) * k / 6, 0.03, { freq: 2100 + k * 120, gain: 0.13, attack: 0.002, release: 0.002 });
+      // звонки: ringback 440 Гц
+      for (var r = 0; r < era.rings.length; r += 1) {
+        addVoice(out, T(era.rings[r][0]), D(era.rings[r][1] - era.rings[r][0]), { freq: 440, gain: 0.22, attack: 0.01, release: 0.03 });
       }
-      // шум согласования + FSK-варбл (1985 — медленнее/грубее)
-      var nStart = T(0.83);
-      addNoise(out, nStart, D(0.09), { gain: 0.24, lowpass: 3400, highpass: 600, attack: 0.05, release: 0.1 }, random);
+      // ответ вызываемой стороны: 2100 Гц
+      addVoice(out, T(era.answer), D(0.55), { freq: 2100, gain: 0.34, attack: 0.004, release: 0.004 });
+      // «скрип»: фазовые пробы вверх 1100->2100
+      var nUp = 8;
+      for (var p1 = 0; p1 < nUp; p1 += 1) {
+        addVoice(out, T(era.probesUp + p1 * era.probeStep), D(era.probeStep * 0.9), { freq: 1100 + Math.round((2100 - 1100) * p1 / (nUp - 1)), gain: 0.30, attack: 0.004, release: 0.004 });
+      }
+      // пробы обратно 2100->1300
+      var nDown = 5;
+      for (var p2 = 0; p2 < nDown; p2 += 1) {
+        addVoice(out, T(era.probesDown + p2 * era.downStep), D(era.downStep * 0.9), { freq: 2100 - Math.round((2100 - 1300) * p2 / (nDown - 1)), gain: 0.26, attack: 0.004, release: 0.004 });
+      }
+      // быстрый warble 1200/1800
       var bits = [];
-      var nBits = legacy ? 10 : 16;
+      var nBits = Math.max(4, Math.round(era.warbleDur * era.warbleBaud));
       for (var b = 0; b < nBits; b += 1) bits.push(b % 2 === 0 ? 1 : 0);
-      addFsk(out, T(0.84), bits, { baud: legacy ? 5 : 9, mark: 1270, space: 1070 }, 0.3);
-      // финальная несущая: CONNECT (обязательно внутри буфера)
-      var c = T(0.93);
-      addVoice(out, c, D(0.06), { freq: legacy ? 1650 : 1800, gain: 0.3, attack: 0.005, release: 0.005 });
-      addVoice(out, c, D(0.06), { freq: legacy ? 2250 : 2400, gain: 0.3, attack: 0.005, release: 0.005 });
-      normalize(out, 0.75);
+      addFsk(out, T(era.warble), bits, { baud: era.warbleBaud, mark: 1800, space: 1200 }, 0.28);
+      // шум согласования + свист 2250 Гц
+      addNoise(out, T(era.noise), D(era.noiseDur), { gain: 0.26, lowpass: 3200, highpass: 700, attack: 0.03, release: 0.08 }, random);
+      addVoice(out, T(era.noise), D(era.noiseDur * 0.9), { freq: 2250, gain: 0.16, attack: 0.01, release: 0.05 });
+      // финальная несущая CONNECT (обязательно внутри буфера)
+      addVoice(out, T(era.carrier), D(era.carrierDur), { freq: era.c1, gain: 0.30, attack: 0.005, release: 0.01 });
+      addVoice(out, T(era.carrier), D(era.carrierDur), { freq: era.c2, gain: 0.30, attack: 0.005, release: 0.01 });
+      // хвост: тихий hiss несущей до самого конца
+      var tailAt = T(era.carrier + era.carrierDur * 0.6);
+      if (dur - tailAt > 0.02) {
+        addNoise(out, tailAt, dur - tailAt, { gain: 0.05, lowpass: 1600, highpass: 900, attack: 0.02, release: 0.05 }, random);
+      }
+      normalize(out, 0.78);
       return out;
     },
     // длительность handshake по году (для UI/таймеров дозвона)
     handshakeDuration: function (year, seconds) {
       var y = year || 1995;
       if (seconds) return Math.max(1.2, Math.min(12, seconds));
-      return y === 1985 ? 7.4 : (y >= 2000 ? 4.8 : 7.6);
+      return y === 1985 ? 8.6 : (y >= 2000 ? 5.0 : 7.6);
     },
     playHandshake: function (ctx, year, seconds) {
       var samples = modem.renderHandshake(ctx, year, seconds);
