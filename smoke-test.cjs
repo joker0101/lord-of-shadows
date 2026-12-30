@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.17: штамп сборки', LOS.BUILD === 'v1.1.17');
+    check('v1.1.18: штамп сборки', LOS.BUILD === 'v1.1.18');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3185,9 +3185,13 @@ function finish() {
     const valPath = LOS.valuableFilesFor('PC-04')[0];
     check('v1.1.11: без модуля «Шантаж» шифрование недоступно', LOS.ransomEncrypt('PC-04') === false && !!!LOS.state.ransom['PC-04']);
     LOS.state.modules['mod_ransom_02'] = true;
+    check('v1.1.18 п.5: без счёта в банке шифрование невозможно (некуда получать выкуп)',
+      LOS.ransomEncrypt('PC-04') === false && !!!LOS.state.ransom['PC-04']);
+    LOS.state.ownedAccounts['40817-044'] = true;
     check('v1.1.11: шифрование ценных файлов работает (state.ransom с путями)',
       LOS.ransomEncrypt('PC-04') === true && !!LOS.state.ransom['PC-04'] && LOS.state.ransom['PC-04'].files.indexOf(valPath) >= 0);
     check('v1.1.11: зашифрованный файл не крадётся', LOS.stealFile(valPath) === false && !LOS.state.stealUsed[valPath]);
+    delete LOS.state.ownedAccounts['40817-044'];
     check('v1.1.11: без своего счёта баннер недоступен (хинт «Сначала возьми счёт в банке»)',
       LOS.ransomHang('PC-04', 5000, 'USD', '40817-044') === false && !LOS.state.ransom['PC-04'].amount);
     LOS.state.ownedAccounts['40817-044'] = true;
@@ -3556,6 +3560,33 @@ function finish() {
     check('v1.1.17: крестик sticky, полоса Князя ниже окон, Esc закрывает эволюцию и ставит паузу, читы переживают новую игру',
       cssOk && evoOpened && evoClosedByEsc && escPauses && escUnpauses && cheatPersists,
       'css=' + cssOk + ' evo=' + evoOpened + '/' + evoClosedByEsc + ' esc=' + escPauses + '/' + escUnpauses + ' cheat=' + cheatPersists);
+  })();
+
+  // ============================ v1.1.18: плейтест — миниатюры, favicon, баннер в файле, программы в терминале, мигание узла, пауза по центру ============================
+  console.log('\n== v1.1.18 ==');
+  (() => {
+    const css118 = fs.readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const ui118 = fs.readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    const term118 = fs.readFileSync('lord-of-shadows/js/terminal.js', 'utf8');
+    const html118 = fs.readFileSync('lord-of-shadows/index.html', 'utf8');
+    const pcSvg = LOS.ui._testSvg('pc', 'PC-01');
+    const srvSvg = LOS.ui._testSvg('isp', 'ISP-1');
+    check('v1.1.18 п.1-3: миниатюры перерисованы (CRT с корпусом/клавиатурой) и заполняют окошко (max-width: none)',
+      pcSvg.indexOf('<polygon') >= 0 && pcSvg.indexOf('worm.exe') >= 0 && pcSvg.indexOf('viewBox="0 0 220 154"') >= 0 &&
+      srvSvg.indexOf('srv-light') >= 0 && srvSvg.indexOf('viewBox="0 0 220 152"') >= 0 &&
+      css118.indexOf('max-width: none') >= 0 && css118.indexOf('max-width: 170px') < 0);
+    check('v1.1.18 п.2: favicon — мордочка Князя на вкладке браузера',
+      html118.indexOf('rel="icon"') >= 0 && html118.indexOf('%2300ff9c') >= 0);
+    check('v1.1.18 п.4: баннер выкупа — в описании файла, ниже информации о нём',
+      term118.indexOf('term-banner-pane') >= 0 && term118.indexOf('баннер ниже') >= 0 && css118.indexOf('.term-banner-pane') >= 0);
+    check('v1.1.18 п.5 (UI): кнопка шифрования отключена без счёта в банке',
+      ui118.indexOf("!ownedAccs.length ? ' disabled'") >= 0 && ui118.indexOf('без счёта шифрование невозможно') >= 0);
+    check('v1.1.18 п.6: программы открываются в панели терминала (то же окно), не отдельным окном',
+      ui118.indexOf('program-window--inpane') >= 0 && ui118.indexOf('LOS.terminal.paneEl.appendChild(win)') >= 0 && css118.indexOf('.program-window--inpane') >= 0);
+    check('v1.1.18 п.7: захваченный узел под атакой AV мигает красным весь отсчёт',
+      ui118.indexOf("classList.toggle('node-attacked'") >= 0 && css118.indexOf('@keyframes nodeAttackedBlink') >= 0);
+    check('v1.1.18 п.8: пауза центрирована — pauseJitter не теряет translate(-50%,-50%)',
+      css118.indexOf('@keyframes pauseJitter') >= 0 && css118.indexOf('translate(-50%,-50%)') >= 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

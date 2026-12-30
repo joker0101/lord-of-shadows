@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<!-- build: v1.1.17 -->
+<!-- build: v1.1.18 -->
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LORD OF SHADOWS.EXE</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2304140d'/%3E%3Crect x='12' y='20' width='11' height='9' fill='%2300ff9c'/%3E%3Crect x='41' y='20' width='11' height='9' fill='%2300ff9c'/%3E%3Crect x='21' y='40' width='22' height='7' fill='%2300ff9c'/%3E%3C/svg%3E">
   <style>
 /*
  * style.css — терминальный киберпанк-интерфейс «Lord of Shadows.exe»
@@ -417,7 +418,7 @@ body {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
-  position: sticky; /* v1.1.17: заголовок с крестиком не уезжает при прокрутке окна */
+  position: sticky; /* v1.1.18: заголовок с крестиком не уезжает при прокрутке окна */
   top: 0;
   z-index: 6;
 }
@@ -966,7 +967,7 @@ body {
 .machine-svg {
   width: 100%;
   height: auto;
-  max-width: 170px;
+  max-width: none; /* v1.1.18 п.3: миниатюра заполняет окошко */
 }
 .machine-stats {
   display: flex;
@@ -1733,7 +1734,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .srv-light--amber { animation-delay: .7s; }
 @keyframes srvBlink { 0%, 45% { opacity: 1; } 50%, 95% { opacity: .15; } }
 .pause-glitch .pause-box, .pause-glitch .menu-box { animation: pauseJitter .18s infinite; }
-@keyframes pauseJitter { 0% { transform: translate(0,0); } 25% { transform: translate(1px,-1px); } 50% { transform: translate(-1px,1px); } 75% { transform: translate(1px,1px); } 100% { transform: translate(0,0); } }
+@keyframes pauseJitter { 0% { transform: translate(-50%,-50%); } 25% { transform: translate(calc(-50% + 1px), calc(-50% - 1px)); } 50% { transform: translate(calc(-50% - 1px), calc(-50% + 1px)); } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 1px)); } 100% { transform: translate(-50%,-50%); } } /* v1.1.18 п.8: центрирование не теряется в анимации */
 .hud-chip__zone { margin-left: 6px; font-size: 10px; font-weight: bold; padding: 1px 5px; border-radius: 2px; letter-spacing: .05em; }
 .hud-zone--safe { background: #0d3d24; color: #3fd27a; }
 .hud-zone--attention { background: #4a3a05; color: #ffd23f; }
@@ -1747,8 +1748,20 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .machine-ransom-hint { opacity: .85; }
 /* --- v1.1.16: читы отладки в настройках --- */
 .settings-cheat-head { margin-top: 14px; padding: 6px 8px; border: 1px solid #ffb020; color: #ffb020; font-weight: bold; letter-spacing: .08em; background: rgba(255,176,32,.08); }
-/* v1.1.17: крестик окна крупнее и всегда достижим */
+/* v1.1.18: крестик окна крупнее и всегда достижим */
 .modal__close { padding: 6px 12px; font-size: 18px; line-height: 1; }
+
+/* v1.1.18: захваченный узел под атакой AV мигает красным (п.7) */
+.node-label.node-attacked { animation: nodeAttackedBlink .55s steps(2, end) infinite; }
+@keyframes nodeAttackedBlink {
+  0% { background: rgba(255,45,70,.95); color: #fff !important; box-shadow: 0 0 14px rgba(255,45,70,.9); }
+  50% { background: rgba(60,0,10,.85); color: #ff8fa0 !important; box-shadow: none; }
+  100% { background: rgba(255,45,70,.95); color: #fff !important; box-shadow: 0 0 14px rgba(255,45,70,.9); }
+}
+/* v1.1.18 п.6: программа внутри панели терминала — на всю ширину, без fixed-позиции */
+.program-window--inpane { position: static; width: 100%; max-width: none; max-height: none; overflow: visible; z-index: auto; box-shadow: none; margin: 0; }
+/* v1.1.18 п.4: баннер выкупа под информацией о файле */
+.term-banner-pane { margin: 10px 12px 14px; padding: 12px 14px; border: 2px solid #ff4d5e; background: #2a050c; color: #ffd7dd; font-family: monospace; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
 
 </style>
 </head>
@@ -1804,7 +1817,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       avUpdate: {
         minTicks: 40, maxTicks: 120, minSpan: 12,
         defStep: 6, detStep: 10, detEvery: 25, yearStep: 8,
-        countdownBase: 48, countdownPerDef: 4, countdownMin: 18, // v1.1.17: секунды реального времени
+        countdownBase: 48, countdownPerDef: 4, countdownMin: 18, // v1.1.18: секунды реального времени
         quietTicks: 20, winDetection: 2, sigPenalty: 0.06,
         processes: ['explorer.exe', 'systray.exe', 'mprexe.exe', 'spool32.exe', 'msgsrv32.exe', 'rnapp.exe', 'avguard.exe', 'avsvc.exe', 'avwatch.exe'],
         fields: ['имя процесса', 'память', 'CPU', 'родитель', 'тип файла']
@@ -1948,7 +1961,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       payChance: { default: 0.25, 'PC-01': 0.35, 'PC-02': 0.1, 'PC-04': 0.5, 'PC-07': 0.6, 'PC-08': 0.45, 'OFF-1': 0.55, 'BC-1': 0.5 }
     },
 
-    // --- веб 1995 года: поисковик AltaVista и пейджер ICQ (v1.1.17) ---
+    // --- веб 1995 года: поисковик AltaVista и пейджер ICQ (v1.1.18) ---
     webpages: [
       { title: 'AV-GUARD 2.1 — антивирус нового поколения', url: 'http://www.avguard.ru/', snippet: 'Сигнатурные базы обновляются по сети. Watchdog avwatch.exe следит за ключом Run и службами.', text: 'AV-GUARD 2.1\nСигнатурные базы обновляются по таймеру узла. Сторожевой avwatch.exe перезапускает службу, если её остановить. Глубокая инспекция сверяет контрольные суммы драйверов.', keys: ['av', 'антивирус', 'guard', 'базы', 'watchdog'] },
       { title: 'МОСТЕЛЕКОМ: выделенная линия и тарифы', url: 'http://www.mostelecom.ru/tariffs', snippet: 'Аналоговый модемный пул, выделенные линии для фирм. 1995: от 300$ в месяц.', text: 'МОСТЕЛЕКОМ\nВыделенные линии, модемный пул 28.8k. Сервер провайдера — главный узел сети: без него кольцо не работает.', keys: ['провайдер', 'мостелеком', 'тариф', 'isp', 'линия'] },
@@ -2232,7 +2245,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
           lockedHint: 'Откроется после чтения /sys/av.log' }
       ],
       waves: 3,
-      // v1.1.17: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
+      // v1.1.18: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
       filter: {
         lanes: 4, waveBaseSec: 16, waveSecPerWave: 3,
         spawnBaseMs: 900, spawnWaveStepMs: 130,
@@ -2903,7 +2916,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     });
   }
 
-  // v1.1.17: поисковик AltaVista на части ПК, ICQ — на случайных (PC-02, CAFE-1)
+  // v1.1.18: поисковик AltaVista на части ПК, ICQ — на случайных (PC-02, CAFE-1)
   ['PC-02', 'UNI-1', 'CAFE-1'].forEach(function (nid) {
     var wp = global.LOS_DATA.terminal.personas[nid];
     if (wp) wp.files.push({ name: 'AltaVista (поиск в WWW)', type: 'text', valuable: false, websearch: true, content: ['Ярлык поисковой системы AltaVista (запуск — кликом по файлу).'] });
@@ -4618,7 +4631,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.17';
+  LOS.BUILD = 'v1.1.18';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -4694,21 +4707,21 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     avVectors: [],
     avUnlockedExploit: false,
     avCooldown: 0,
-    cheats: { infCpu: false, god: false, instant: false }, // v1.1.17: читы отладки (Настройки)
+    cheats: { infCpu: false, god: false, instant: false }, // v1.1.18: читы отладки (Настройки)
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.17: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.17: переведённые себе деньги
-    balances: {},            // v1.1.17: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.17: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.17: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.17: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.17: accId -> число неверных попыток
-    ransom: {},               // v1.1.17: nodeId -> {amount, currency, account, files, hangWeekIndex}
-    ransomCooldown: {},       // v1.1.17: nodeId -> weekIndex последнего шифрования
-    pinAttempts: {},          // v1.1.17: номер карты -> число неверных PIN
-    pinLocks: {},             // v1.1.17: номер карты -> недель блокировки PIN-ввода
+    intelCards: [],          // v1.1.18: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.18: переведённые себе деньги
+    balances: {},            // v1.1.18: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.18: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.18: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.18: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.18: accId -> число неверных попыток
+    ransom: {},               // v1.1.18: nodeId -> {amount, currency, account, files, hangWeekIndex}
+    ransomCooldown: {},       // v1.1.18: nodeId -> weekIndex последнего шифрования
+    pinAttempts: {},          // v1.1.18: номер карты -> число неверных PIN
+    pinLocks: {},             // v1.1.18: номер карты -> недель блокировки PIN-ввода
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -4828,7 +4841,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.state.avVectors = [];
     LOS.state.avUnlockedExploit = false;
     LOS.state.avCooldown = 0;
-    if (LOS.state.cheats && LOS.state.cheats.infCpu) LOS.state.cpu = 999999999; // v1.1.17: чит ∞ переживает новую игру
+    if (LOS.state.cheats && LOS.state.cheats.infCpu) LOS.state.cpu = 999999999; // v1.1.18: чит ∞ переживает новую игру
     LOS.state.modules = {};
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
@@ -5234,7 +5247,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     return isAdjacentToOwned(nodeId);
   };
 
-  // --- читы отладки (Настройки, v1.1.17) ---
+  // --- читы отладки (Настройки, v1.1.18) ---
   LOS.setCheat = function (key, on) {
     var labels = { infCpu: 'Бесконечный CPU', god: 'Режим Бога', instant: 'Мгновенный захват' };
     LOS.state.cheats = LOS.state.cheats || { infCpu: false, god: false, instant: false };
@@ -5299,7 +5312,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var n = nodeById(nodeId);
     if (!n) return false;
     if (LOS.state.cheats && LOS.state.cheats.instant && (!n.owned || n.lost)) {
-      // v1.1.17: мгновенный захват без мини-игр, кулдаунов и проверок (чит отладки)
+      // v1.1.18: мгновенный захват без мини-игр, кулдаунов и проверок (чит отладки)
       n.visible = true; n.hidden = false; n.offline = false;
       if (n.kind === 'isp') {
         n.owned = true; n.lost = false; n.capturing = false;
@@ -5407,7 +5420,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         n.captureDuration = 0;
         n.lost = false; // возвращённый после потери узел снова наш
         n.owned = true;
-        n.countdown = null; n.countdownSec = null; n._avWarned5 = false; // v1.1.17: свежая копия — без старых отчётов
+        n.countdown = null; n.countdownSec = null; n._avWarned5 = false; // v1.1.18: свежая копия — без старых отчётов
         n.visible = true;
         var inc = LOS.nodeIncome(n);
         n.income = inc;
@@ -5521,7 +5534,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.hidingFail = function (nodeId) {
     var node = nodeById(nodeId);
     if (!node) return;
-    if (LOS.cheatGodBlocked(node)) { LOS.bus.emit('hiding:close', nodeId); LOS.bus.emit('state:change'); LOS.save(); return; } // v1.1.17
+    if (LOS.cheatGodBlocked(node)) { LOS.bus.emit('hiding:close', nodeId); LOS.bus.emit('state:change'); LOS.save(); return; } // v1.1.18
     node.lost = true;
     node.owned = false;
     node.offline = false; // LOST важнее: уничтоженная машина не «отключена»
@@ -5541,14 +5554,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.save();
   };
 
-  // --- умный AV: обновление баз, обратный отчёт, диспетчер (v1.1.17, этап 6) ---
+  // --- умный AV: обновление баз, обратный отчёт, диспетчер (v1.1.18, этап 6) ---
   LOS.ensureAvNode = function (node) {
     if (!node) return null;
     if (node.avDbVersion === undefined) node.avDbVersion = 1;
     if (node.nextUpdate === undefined) node.nextUpdate = null;
     if (node.countdown === undefined) node.countdown = null;
     if (node.countdownSec === undefined) node.countdownSec = null;
-    if (node.countdown !== null && node.countdownSec === null) node.countdownSec = Math.max(18, node.countdown * 7); // миграция сейвов v1.1.17
+    if (node.countdown !== null && node.countdownSec === null) node.countdownSec = Math.max(18, node.countdown * 7); // миграция сейвов v1.1.18
     if (node.avDead === undefined) node.avDead = false;
     if (!node.usedMasks) node.usedMasks = [];
     if (!node.maskSignatures) node.maskSignatures = {};
@@ -5566,7 +5579,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
   LOS.avSystemArmed = function () {
     if (!LOS.avStartStamp) LOS.avStartStamp = (global.performance && global.performance.now ? global.performance.now() : Date.now());
-    if ((global.performance && global.performance.now ? global.performance.now() : Date.now()) - LOS.avStartStamp > 120000) return true; // v1.1.17: «глобальное обновление» AV через ~2 мин
+    if ((global.performance && global.performance.now ? global.performance.now() : Date.now()) - LOS.avStartStamp > 120000) return true; // v1.1.18: «глобальное обновление» AV через ~2 мин
     if ((LOS.state.year || 1995) >= 1997) return true;
     var tools = ['mod_ghost_01', 'mod_mask_02', 'mod_checksum_05', 'mod_stego_03', 'mod_sabotage_04', 'mod_watchdog_06', 'mod_quiet_07', 'mod_decoy_08'];
     return tools.some(function (id) { return !!LOS.state.modules[id]; });
@@ -5576,7 +5589,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     for (var i = 0; i < list.length; i += 1) if (list[i].id === nodeId) return list[i].defense || 1;
     return 1;
   };
-  // LOST-узел со временем теряет защиту до базовой — перезахват всегда возможен (v1.1.17)
+  // LOST-узел со временем теряет защиту до базовой — перезахват всегда возможен (v1.1.18)
   LOS.tickDefenseDecay = function () {
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var node = LOS.state.nodes[id];
@@ -5612,18 +5625,18 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       node.usedMasks.forEach(function (m) { node.maskSignatures[m] = (node.maskSignatures[m] || 0) + 1; });
       node.usedMasks = [];
       node.nextUpdate = LOS.avUpdateSpan(node);
-      node.countdownSec = Math.max(cfg.countdownMin, cfg.countdownBase - cfg.countdownPerDef * (node.defense - 1)); // v1.1.17: секунды
+      node.countdownSec = Math.max(cfg.countdownMin, cfg.countdownBase - cfg.countdownPerDef * (node.defense - 1)); // v1.1.18: секунды
       node.countdown = Math.max(3, Math.round(node.countdownSec / 7));
       node.maskIntegrity = 100;
       LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.avUpdated.replace('{node}', id).replace('{v}', String(node.avDbVersion))));
-      LOS.setNews(DATA.logMessages.avAttack.replace('{node}', id).replace('{t}', String(Math.round(node.countdownSec)))); // v1.1.17: секунды
+      LOS.setNews(DATA.logMessages.avAttack.replace('{node}', id).replace('{t}', String(Math.round(node.countdownSec)))); // v1.1.18: секунды
       LOS.bus.emit('av:updated', { nodeId: id, version: node.avDbVersion });
       LOS.save();
     });
   };
-  // обратный отсчёт AV в реальном времени (v1.1.17 п.13): только в игре, без паузы и открытого диспетчера
+  // обратный отсчёт AV в реальном времени (v1.1.18 п.13): только в игре, без паузы и открытого диспетчера
   LOS.tickAvSeconds = function (dt) {
-    if (LOS.state.cheats && LOS.state.cheats.infCpu && LOS.state.cpu < 999999999) LOS.state.cpu = 999999999; // v1.1.17 чит
+    if (LOS.state.cheats && LOS.state.cheats.infCpu && LOS.state.cpu < 999999999) LOS.state.cpu = 999999999; // v1.1.18 чит
     if (!LOS.avSystemArmed()) return;
     if (LOS.state.screen !== 'game' || LOS.state.paused || LOS.state.dispatcherOpen) return;
     var changed = false;
@@ -5648,14 +5661,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var node = nodeById(nodeId);
     if (!node || node.lost) return;
     LOS.ensureAvNode(node);
-    if (LOS.cheatGodBlocked(node)) { LOS.bus.emit('state:change'); LOS.save(); return; } // v1.1.17 Режим Бога
+    if (LOS.cheatGodBlocked(node)) { LOS.bus.emit('state:change'); LOS.save(); return; } // v1.1.18 Режим Бога
     node.lost = true;
     node.owned = false;
     node.offline = false;
     node.offlineReason = '';
     node.offlineWeeks = 0;
     node.countdown = null;
-    node.countdownSec = null; // v1.1.17: иначе устаревший отсчёт убьёт свежую копию после перезахвата
+    node.countdownSec = null; // v1.1.18: иначе устаревший отсчёт убьёт свежую копию после перезахвата
     node._avWarned5 = false;
     node.nextUpdate = LOS.avUpdateSpan(node);
     if (LOS.state.miners[nodeId]) releaseMiner('lost', nodeId);
@@ -5707,7 +5720,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     for (var i = 0; i < count; i += 1) {
       var chance;
       if (mask === 'stego') {
-        chance = 0.8; // v1.1.17 п.4: BMP-полиглот больше не имба
+        chance = 0.8; // v1.1.18 п.4: BMP-полиглот больше не имба
       } else if (mask === 'ghost') {
         chance = 0.85;
         if (i >= 2 && node.defense >= 3) chance = st.recon ? 0.62 : 0.45; // глубокая инспекция имени
@@ -5780,7 +5793,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (node) { LOS.ensureAvNode(node); node.reconSeen = true; }
   };
 
-  // --- живые цены инструментов диспетчера (v1.1.17, этап 6 п.7) ---
+  // --- живые цены инструментов диспетчера (v1.1.18, этап 6 п.7) ---
   LOS.incomePerWeekTotal = function () {
     var sum = 0;
     Object.keys(LOS.state.nodes).forEach(function (id) {
@@ -5865,7 +5878,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.17: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.18: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -5887,7 +5900,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.17) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.18) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -6058,7 +6071,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     });
   };
 
-  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.17) ---
+  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.18) ---
   LOS.ransomModuleInstalled = function () { return !!LOS.state.modules['mod_ransom_02']; };
   LOS.valuableFilesFor = function (nodeId) {
     return Object.keys(DATA.terminal.files).filter(function (pth) {
@@ -6078,6 +6091,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (!LOS.state.ransom) LOS.state.ransom = {};
     if (!LOS.state.ransomCooldown) LOS.state.ransomCooldown = {};
     if (!LOS.ransomModuleInstalled()) { LOS.addLog(DATA.logMessages.ransomNoModule); return false; }
+    var hasAccount = Object.keys(LOS.state.ownedAccounts || {}).some(function (a) { return LOS.state.ownedAccounts[a] && !(LOS.state.closedAccounts || {})[a]; });
+    if (!hasAccount) { LOS.addLog('💰 Шантаж невозможен: сначала возьмите счёт в банке — некуда получать выкуп. Шифрование без счёта запрещено.'); return false; } // v1.1.18 п.5
     var files = LOS.valuableFilesFor(nodeId);
     if (!files.length) { LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.ransomNoFiles.replace('{node}', nodeId))); return false; }
     var last = LOS.state.ransomCooldown[nodeId];
@@ -6146,7 +6161,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     });
   };
 
-  // --- PIN карты: цифровой код из года рождения/основания (v1.1.17) ---
+  // --- PIN карты: цифровой код из года рождения/основания (v1.1.18) ---
   LOS.cardByNumber = function (num) {
     var list = LOS.state.intelCards || [];
     for (var i = 0; i < list.length; i += 1) if (list[i].number === num) return list[i];
@@ -6454,12 +6469,12 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.17: владелец мог вспомнить счёт; блокировки тикают
-    LOS.tickRansom(); // v1.1.17: владелец может заплатить выкуп
-    LOS.tickPinLocks(); // v1.1.17: блокировки PIN-ввода тикают
-    LOS.tickAv(); // v1.1.17: обновление баз AV и обратный отчёт
-    LOS.tickDefenseDecay(); // v1.1.17: защита потерянных узлов ослабевает к базовой
-    // v1.1.17: аварийный резерв — без owned-узлов игрок не умирает в ноль по CPU
+    LOS.tickBankRisk(); // v1.1.18: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickRansom(); // v1.1.18: владелец может заплатить выкуп
+    LOS.tickPinLocks(); // v1.1.18: блокировки PIN-ввода тикают
+    LOS.tickAv(); // v1.1.18: обновление баз AV и обратный отчёт
+    LOS.tickDefenseDecay(); // v1.1.18: защита потерянных узлов ослабевает к базовой
+    // v1.1.18: аварийный резерв — без owned-узлов игрок не умирает в ноль по CPU
     var _ownedCnt2 = Object.keys(LOS.state.nodes).filter(function (id2) { var nn = LOS.state.nodes[id2]; return nn.owned && !nn.lost; }).length;
     if (!_ownedCnt2 && LOS.state.cpu < 200) {
       if (LOS.state.cpu < 25) LOS.addLog('Аварийный канал: резервный источник +25 CPU/нед.');
@@ -6707,16 +6722,16 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.17: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.17: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.18: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.18: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
       LOS.state.bankAttempts = data.bankAttempts || {};
-      LOS.state.ransom = data.ransom || {}; // v1.1.17
-      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.17
-      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.17
-      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.17
+      LOS.state.ransom = data.ransom || {}; // v1.1.18
+      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.18
+      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.18
+      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.18
       LOS.state.balances = data.balances || {};
       (DATA.bank.accounts || []).forEach(function (a) { if (LOS.state.balances[a.id] === undefined) LOS.state.balances[a.id] = a.balance; });
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;
@@ -7496,7 +7511,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         : 'Машина отключена: терминал недоступен.');
       return;
     }
-    // v1.1.17: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
+    // v1.1.18: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
     // машины и чипом атаки; раньше редирект в диспетчер блокировал вход в ПК под отчётом)
     if (!LOS.terminal.modal) {
       var modal = doc.createElement('div');
@@ -7635,9 +7650,11 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   }
 
   function renderEntry(entry, path) {
+    var bannerText = LOS.ransomBannerText ? LOS.ransomBannerText(LOS.terminal.openNodeId) : '';
+    var bannerHtml = bannerText ? '<div class="term-banner-pane">' + LOS.util.escapeHtml(bannerText) + '</div>' : ''; // v1.1.18 п.4: баннер прямо под информацией о файле
     if (LOS.ransomLocked && LOS.ransomLocked(path)) {
       LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
-        LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nФАЙЛ ЗАШИФРОВАН\nВладелец должен заплатить выкуп (баннер выше).') + '</pre>';
+        LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nФАЙЛ ЗАШИФРОВАН\nВладелец должен заплатить выкуп (баннер ниже).') + '</pre>' + bannerHtml;
       return;
     }
     // декодер: старые картинки рисуются, личные фото раскрываются только текстом
@@ -7661,7 +7678,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     // текст / avlog / hex
     var content = LOS.terminal.renderFileContent(entry);
     LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
-      LOS.util.escapeHtml(content) + '</pre>';
+      LOS.util.escapeHtml(content) + '</pre>' + bannerHtml;
     // av.log → эксплойт + подсказка
     if (entry.type === 'avlog') {
       LOS.terminal.paneEl.innerHTML += '<div class="term-note">▸ Разведданные получены: AV-GUARD 2.1.</div>';
@@ -7804,7 +7821,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.terminal.bankGameTry = bankGameTry;
 
   LOS.terminal.close = function () {
-    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.1.17: окно программы не висит после закрытия терминала
+    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.1.18: окно программы не висит после закрытия терминала
     if (LOS.terminal.modal) {
       LOS.terminal.modal.classList.remove('is-open');
       LOS.terminal.openNodeId = null;
@@ -7853,7 +7870,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     _cleanups: [],
     patch: { active: false, progress: 0, hits: 0, head: 0, last: null, startedAt: 0, endAt: 0,
       paidAt: 0, accrued: 0, stage: -1, lines: [], flash: '' },
-    filter: { active: false, packets: [], gates: [], integrity: 100, maxIntegrity: 100, lines: [], flash: '', endsAt: 0, nextSpawnAt: 0, durationMs: 0 } // v1.1.17
+    filter: { active: false, packets: [], gates: [], integrity: 100, maxIntegrity: 100, lines: [], flash: '', endsAt: 0, nextSpawnAt: 0, durationMs: 0 } // v1.1.18
   };
 
   var patchTimer = null;
@@ -8038,10 +8055,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     LOS.av.action = actions[Math.floor(Math.random() * actions.length)];
     renderWave();
     if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('avAlarm', 0.5);
-    startFilterWave(); // v1.1.17: вместо A/D-самопатча — фильтрация трафика
+    startFilterWave(); // v1.1.18: вместо A/D-самопатча — фильтрация трафика
   }
 
-  // --- v1.1.17: дуэль = фильтрация трафика (гейты 4 линий) --------------------
+  // --- v1.1.18: дуэль = фильтрация трафика (гейты 4 линий) --------------------
   function laneTrackEl(i) {
     return LOS.av.bodyEl && LOS.av.bodyEl.querySelector('#av-lane-track-' + i);
   }
@@ -8338,7 +8355,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (retreat && inDuel) LOS.avRetreat();
   };
 
-  // v1.1.17: клавиши 1–4 — переключение гейтов линий во время волны.
+  // v1.1.18: клавиши 1–4 — переключение гейтов линий во время волны.
   function onKey(e) {
     if (!LOS.av.filter.active) return;
     var k = e.key;
@@ -10643,7 +10660,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         if (LOS.ui.pausePanel && LOS.ui.pausePanel.classList.contains('is-open')) {
           setPaused(false);
         } else if (LOS.state.screen === 'game') {
-          // v1.1.17: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
+          // v1.1.18: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
           // машина, музыка, о паузе, скрытие, настройки, окно программы) — раньше закрывалась
           // только панель машины, и «зависшее» окно эволюции было нечем убрать
           var escClosed = false;
@@ -11177,7 +11194,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       });
     }
     LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
-    // v1.1.17: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
+    // v1.1.18: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
     // механизм updatePrinceLife паркует его сбоку от окна ВНУТРИ полосы (как в v1.1.8.3)
     LOS.ui.renderPrinceFace();
     return screen;
@@ -11482,6 +11499,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === LOS.ui._dialingNodeId && !!LOS.ui._dialing));
       lbl.classList.toggle('is-offline', !!n.offline);
       lbl.classList.toggle('is-countdown', !!n.countdown && n.countdown > 0 && !n.lost); // v1.1.12
+      lbl.classList.toggle('node-attacked', !!n.owned && !n.lost && ((n.countdownSec !== null && n.countdownSec !== undefined && n.countdownSec > 0) || (n.countdown && n.countdown > 0))); // v1.1.18 п.7: мигание красным на всём отсчёте
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -11872,7 +11890,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      openMachinePanel(node.id); // v1.1.17: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
+      openMachinePanel(node.id); // v1.1.18: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -11987,7 +12005,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   // --- HUD / лог / сводка -----------------------------------------------------
   function updateHud() {
     var refs = LOS.ui.hudRefs;
-    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.17 чит ∞
+    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.18 чит ∞
     if (refs.btc) refs.btc.textContent = String(Math.round(LOS.state.btc));
     if (refs.data) refs.data.textContent = String(Math.round(LOS.state.data));
     if (refs.influence) refs.influence.textContent = String(Math.round(LOS.state.influence));
@@ -12118,7 +12136,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     renderRow.appendChild(sel);
     body.appendChild(renderRow);
 
-    // --- ЧИТЫ · ОТЛАДКА (v1.1.17) ---
+    // --- ЧИТЫ · ОТЛАДКА (v1.1.18) ---
     body.appendChild(el('div', 'settings-cheat-head', '🧪 ЧИТЫ · ОТЛАДКА'));
     function cheatRow(key, label, hint) {
       var row = el('div', 'settings-row');
@@ -12667,7 +12685,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.17: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.1.18: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -12695,6 +12713,16 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
       el.style.display = 'block';
       el.classList.add('av-alert--blink');
     } else { el.style.display = 'none'; el.classList.remove('av-alert--blink'); LOS.ui.avAlertTarget = null; }
+    if (LOS.ui.labels) {
+      Object.keys(LOS.state.nodes).forEach(function (lid) {
+        var ln = LOS.state.nodes[lid];
+        var lab = LOS.ui.labels[lid];
+        if (!lab || !lab.classList) return;
+        var lcd = (ln.countdownSec !== null && ln.countdownSec !== undefined) ? ln.countdownSec : (ln.countdown > 0 ? ln.countdown * 7 : null);
+        if (ln.owned && !ln.lost && lcd !== null && lcd > 0) lab.classList.add('node-attacked');
+        else lab.classList.remove('node-attacked');
+      });
+    } // v1.1.18 п.7: красное мигание подписи узла под атакой
     if (!LOS.ui._avPulseTimer) {
       LOS.ui._avPulseTimer = global.setInterval(function () {
         if (!LOS.state || !LOS.state.nodes || LOS.state.screen !== 'game' || LOS.state.paused) return;
@@ -12846,9 +12874,10 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
         ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>данные зашифрованы (' + rfiles + ' файл.)</b></div>' + hangForm + '</div>';
       } else {
         ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>ценных файлов: ' + rfiles + '</b></div>' +
-          '<button type="button" class="btn" id="ransom-encrypt"' + (!rfiles || rcdLeft > 0 ? ' disabled' : '') + '>Зашифровать ценные данные</button>' +
-          (!rfiles ? '<div class="machine-drain-hint">На этом ПК нет ценных файлов — шифровать нечего</div>' :
-            (rcdLeft > 0 ? '<div class="machine-drain-hint">Повторное шифрование через ' + rcdLeft + ' нед.</div>' : '')) +
+          '<button type="button" class="btn" id="ransom-encrypt"' + (!rfiles || rcdLeft > 0 || !ownedAccs.length ? ' disabled' : '') + '>Зашифровать ценные данные</button>' +
+          (!ownedAccs.length ? '<div class="machine-drain-hint">Сначала возьми счёт в банке — без счёта шифрование невозможно: некуда получать выкуп</div>' :
+            (!rfiles ? '<div class="machine-drain-hint">На этом ПК нет ценных файлов — шифровать нечего</div>' :
+            (rcdLeft > 0 ? '<div class="machine-drain-hint">Повторное шифрование через ' + rcdLeft + ' нед.</div>' : ''))) +
           hangForm + '</div>';
       }
     }
@@ -13011,42 +13040,66 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var isServer = (kind === 'isp' || kind === 'bank' || kind === 'switch');
     if (isServer) {
       var units = '';
-      for (var u = 0; u < 5; u += 1) {
-        var uy = 18 + u * 20;
-        units += '<rect x="55" y="' + uy + '" width="90" height="16" fill="#101a20" stroke="#2f6f8f"/>'
-          + '<circle class="srv-light" cx="66" cy="' + (uy + 8) + '" r="2.6" fill="#3fd27a"/>'
-          + '<circle class="srv-light srv-light--amber" cx="76" cy="' + (uy + 8) + '" r="2.6" fill="#ffb020"/>'
-          + '<rect x="88" y="' + (uy + 5) + '" width="44" height="2.5" fill="#1d3a47"/>'
-          + '<rect x="88" y="' + (uy + 10) + '" width="30" height="2.5" fill="#1d3a47"/>';
+      for (var u = 0; u < 6; u += 1) {
+        var uy = 14 + u * 21;
+        units += '<rect x="58" y="' + uy + '" width="104" height="17" fill="#101a20" stroke="#2f6f8f"/>'
+          + '<circle class="srv-light" cx="70" cy="' + (uy + 8) + '" r="3" fill="#3fd27a"/>'
+          + '<circle class="srv-light srv-light--amber" cx="82" cy="' + (uy + 8) + '" r="3" fill="#ffb020"/>'
+          + '<rect x="94" y="' + (uy + 4) + '" width="52" height="3" fill="#1d3a47"/>'
+          + '<rect x="94" y="' + (uy + 9) + '" width="36" height="3" fill="#1d3a47"/>'
+          + '<rect x="94" y="' + (uy + 13) + '" width="44" height="2" fill="#162a35"/>';
       }
-      return '<svg class="machine-svg machine-svg--server" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">'
-        + '<rect x="48" y="10" width="104" height="112" rx="4" fill="#0a1418" stroke="#00ff9c" stroke-width="2"/>'
+      return '<svg class="machine-svg machine-svg--server" viewBox="0 0 220 152" xmlns="http://www.w3.org/2000/svg">'
+        + '<rect x="50" y="6" width="120" height="134" rx="5" fill="#0a1418" stroke="#00ff9c" stroke-width="2.5"/>'
         + units
-        + '<text x="100" y="127" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">' + (nodeId || 'SERVER') + '</text></svg>';
+        + '<rect x="58" y="140" width="10" height="6" fill="#2f6f8f"/><rect x="152" y="140" width="10" height="6" fill="#2f6f8f"/>'
+        + '<text x="110" y="150" text-anchor="middle" fill="#57a982" font-size="9" font-family="monospace">' + (nodeId || 'SERVER') + '</text></svg>';
+    }
+    // v1.1.18: CRT перерисован по референсу — глубокий корпус, экран с кодом и прогрессом,
+    // ряд кнопок, системный блок с флоппи-дисководом, широкая клавиатура с нампадом, мышь с кабелем
+    var keys = '';
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 14; c++) keys += '<rect x="' + (38 + c * 9) + '" y="' + (122 + r * 6) + '" width="7" height="4" fill="#1d3a47"/>';
+    }
+    var pad = '';
+    for (var pr = 0; pr < 3; pr++) {
+      for (var pc2 = 0; pc2 < 3; pc2++) pad += '<rect x="' + (172 + pc2 * 9) + '" y="' + (122 + pr * 6) + '" width="7" height="4" fill="#1d3a47"/>';
     }
     return [
-      '<svg class="machine-svg machine-svg--pc" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">',
-      '  <rect x="38" y="14" width="124" height="78" rx="5" fill="#0a1418" stroke="#00ff9c" stroke-width="2"/>',
-      '  <rect x="48" y="24" width="104" height="58" rx="2" fill="#04140d" stroke="#29d9ff" stroke-width="1"/>',
-      '  <text x="54" y="38" fill="#3fd27a" font-size="7" font-family="monospace">&gt; C:\\&gt; run worm.exe</text>',
-      '  <text x="54" y="50" fill="#29d9ff" font-size="7" font-family="monospace">infection... OK</text>',
-      '  <text x="54" y="62" fill="#ffb020" font-size="7" font-family="monospace">CPU ########..</text>',
-      '  <rect x="92" y="92" width="16" height="8" fill="none" stroke="#00ff9c"/>',
-      '  <rect x="74" y="100" width="52" height="5" fill="none" stroke="#00ff9c"/>',
-      '  <g fill="none" stroke="#29d9ff"><rect x="79" y="108" width="42" height="10" rx="2"/><line x1="86" y1="113" x2="114" y2="113"/></g>',
-      '  <rect x="134" y="104" width="18" height="12" rx="4" fill="none" stroke="#b07cff"/>',
-      '  <line x1="143" y1="104" x2="150" y2="96" stroke="#b07cff"/>',
-      '  <text x="100" y="126" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">' + (nodeId || 'PC') + '</text>',
+      '<svg class="machine-svg machine-svg--pc" viewBox="0 0 220 154" xmlns="http://www.w3.org/2000/svg">',
+      '  <polygon points="46,10 178,10 190,22 190,96 178,104 46,104 38,94 38,22" fill="#0d1a20" stroke="#00ff9c" stroke-width="2.5"/>',
+      '  <polygon points="178,10 190,22 190,96 178,104" fill="#081118" stroke="#1d5c40"/>',
+      '  <rect x="50" y="20" width="122" height="66" rx="10" fill="#04140d" stroke="#29d9ff" stroke-width="1.5"/>',
+      '  <text x="58" y="36" fill="#3fd27a" font-size="8" font-family="monospace">&gt;C:\\worm.exe</text>',
+      '  <text x="58" y="48" fill="#29d9ff" font-size="8" font-family="monospace">infection OK</text>',
+      '  <rect x="58" y="58" width="70" height="5" fill="#1d3a47"/><rect x="58" y="58" width="49" height="5" fill="#3fd27a"/>',
+      '  <rect x="58" y="68" width="70" height="5" fill="#1d3a47"/><rect x="58" y="68" width="28" height="5" fill="#ffb020"/>',
+      '  <rect class="pc-cursor" x="58" y="76" width="7" height="5" fill="#00ff9c"/>',
+      '  <rect x="52" y="90" width="8" height="6" fill="#1d3a47"/><rect x="64" y="90" width="8" height="6" fill="#1d3a47"/>',
+      '  <circle cx="168" cy="93" r="2.5" fill="#3fd27a"/>',
+      '  <rect x="48" y="106" width="126" height="12" fill="#0d1a20" stroke="#2f6f8f"/>',
+      '  <rect x="56" y="110" width="34" height="4" fill="#1d3a47"/><rect x="56" y="110" width="14" height="4" fill="#29d9ff"/>',
+      '  <circle cx="164" cy="112" r="2.5" fill="#ffb020"/>',
+      '  <polygon points="34,120 168,120 178,140 24,140" fill="#0a1418" stroke="#29d9ff" stroke-width="1.5"/>',
+      '  ' + keys,
+      '  <rect x="70" y="136" width="62" height="4" fill="#1d3a47"/>',
+      '  ' + pad,
+      '  <path d="M186 138 C 200 128, 204 118, 200 108" fill="none" stroke="#29d9ff" stroke-width="1.5"/>',
+      '  <ellipse cx="190" cy="140" rx="11" ry="7" fill="#0d1a20" stroke="#b07cff" stroke-width="1.5"/>',
+      '  <line x1="190" y1="133" x2="190" y2="138" stroke="#b07cff"/>',
+      '  <text x="110" y="152" text-anchor="middle" fill="#57a982" font-size="9" font-family="monospace">' + (nodeId || 'PC') + '</text>',
       '</svg>'
     ].join('');
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
-  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.17 п.16-18) ---
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.18 п.16-18) ---
   LOS.ui.programWindowEl = null;
   function closeProgramWindow() {
     if (LOS.ui._programBootTimer) { global.clearInterval(LOS.ui._programBootTimer); LOS.ui._programBootTimer = null; }
-    if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) LOS.ui.programWindowEl.parentNode.removeChild(LOS.ui.programWindowEl);
+    var progParent = null;
+    if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) { progParent = LOS.ui.programWindowEl.parentNode; progParent.removeChild(LOS.ui.programWindowEl); }
+    if (progParent && progParent.id === 'term-pane') progParent.innerHTML = '<pre class="term-content">Программа закрыта. Выберите файл в дереве слева.</pre>'; // v1.1.18 п.6
     LOS.ui.programWindowEl = null;
     if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
   }
@@ -13057,16 +13110,18 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
     var file = (detail && detail.file) || {};
     var nodeId = detail && detail.nodeId;
     closeProgramWindow();
+    var inPane = !!(LOS.terminal && LOS.terminal.paneEl && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open')); // v1.1.18 п.6: программа — в том же окне терминала
     var win = doc.createElement('div');
-    win.className = 'program-window';
+    win.className = 'program-window' + (inPane ? ' program-window--inpane' : '');
     var title = file.websearch ? 'AltaVista — поиск по WWW' : file.icq ? 'ICQ — интернет-пейджер' : (file.name || 'Программа');
     win.innerHTML = '<div class="program-window__bar"><span class="program-window__title">' + LOS.util.escapeHtml(title) + '</span>' +
       '<button type="button" class="program-window__close" aria-label="Закрыть">✕</button></div>' +
       '<pre class="program-boot"></pre><div class="program-ui" style="display:none"></div>';
-    doc.body.appendChild(win);
+    if (inPane) { LOS.terminal.paneEl.innerHTML = ''; LOS.terminal.paneEl.appendChild(win); }
+    else doc.body.appendChild(win);
     LOS.ui.programWindowEl = win;
     win.querySelector('.program-window__close').addEventListener('click', function () { closeProgramWindow(); if (LOS.audio) LOS.audio.sfx('click', 0.4); });
-    if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
+    if (!inPane && LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
 
     var bootLines = file.websearch
       ? ['C:\\WINDOWS>AltaVista.exe', 'Подключение к altavista.digital.com ... OK', 'Индекс TurboVista: 16 000 000 страниц', 'Краулер Scooter: индекс актуален', 'Загрузка интерфейса...']
@@ -13178,7 +13233,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
   LOS.ui.openProgramWindow = openProgramWindow;
   LOS.bus.on('program:open', openProgramWindow);
 
-  LOS.ui._testSvg = svgSchema; // v1.1.17: тест миниатюр
+  LOS.ui._testSvg = svgSchema; // v1.1.18: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {

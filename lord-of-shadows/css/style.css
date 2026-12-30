@@ -409,7 +409,7 @@ body {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
-  position: sticky; /* v1.1.17: заголовок с крестиком не уезжает при прокрутке окна */
+  position: sticky; /* v1.1.18: заголовок с крестиком не уезжает при прокрутке окна */
   top: 0;
   z-index: 6;
 }
@@ -958,7 +958,7 @@ body {
 .machine-svg {
   width: 100%;
   height: auto;
-  max-width: 170px;
+  max-width: none; /* v1.1.18 п.3: миниатюра заполняет окошко */
 }
 .machine-stats {
   display: flex;
@@ -1725,7 +1725,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .srv-light--amber { animation-delay: .7s; }
 @keyframes srvBlink { 0%, 45% { opacity: 1; } 50%, 95% { opacity: .15; } }
 .pause-glitch .pause-box, .pause-glitch .menu-box { animation: pauseJitter .18s infinite; }
-@keyframes pauseJitter { 0% { transform: translate(0,0); } 25% { transform: translate(1px,-1px); } 50% { transform: translate(-1px,1px); } 75% { transform: translate(1px,1px); } 100% { transform: translate(0,0); } }
+@keyframes pauseJitter { 0% { transform: translate(-50%,-50%); } 25% { transform: translate(calc(-50% + 1px), calc(-50% - 1px)); } 50% { transform: translate(calc(-50% - 1px), calc(-50% + 1px)); } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 1px)); } 100% { transform: translate(-50%,-50%); } } /* v1.1.18 п.8: центрирование не теряется в анимации */
 .hud-chip__zone { margin-left: 6px; font-size: 10px; font-weight: bold; padding: 1px 5px; border-radius: 2px; letter-spacing: .05em; }
 .hud-zone--safe { background: #0d3d24; color: #3fd27a; }
 .hud-zone--attention { background: #4a3a05; color: #ffd23f; }
@@ -1739,5 +1739,17 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .machine-ransom-hint { opacity: .85; }
 /* --- v1.1.16: читы отладки в настройках --- */
 .settings-cheat-head { margin-top: 14px; padding: 6px 8px; border: 1px solid #ffb020; color: #ffb020; font-weight: bold; letter-spacing: .08em; background: rgba(255,176,32,.08); }
-/* v1.1.17: крестик окна крупнее и всегда достижим */
+/* v1.1.18: крестик окна крупнее и всегда достижим */
 .modal__close { padding: 6px 12px; font-size: 18px; line-height: 1; }
+
+/* v1.1.18: захваченный узел под атакой AV мигает красным (п.7) */
+.node-label.node-attacked { animation: nodeAttackedBlink .55s steps(2, end) infinite; }
+@keyframes nodeAttackedBlink {
+  0% { background: rgba(255,45,70,.95); color: #fff !important; box-shadow: 0 0 14px rgba(255,45,70,.9); }
+  50% { background: rgba(60,0,10,.85); color: #ff8fa0 !important; box-shadow: none; }
+  100% { background: rgba(255,45,70,.95); color: #fff !important; box-shadow: 0 0 14px rgba(255,45,70,.9); }
+}
+/* v1.1.18 п.6: программа внутри панели терминала — на всю ширину, без fixed-позиции */
+.program-window--inpane { position: static; width: 100%; max-width: none; max-height: none; overflow: visible; z-index: auto; box-shadow: none; margin: 0; }
+/* v1.1.18 п.4: баннер выкупа под информацией о файле */
+.term-banner-pane { margin: 10px 12px 14px; padding: 12px 14px; border: 2px solid #ff4d5e; background: #2a050c; color: #ffd7dd; font-family: monospace; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }

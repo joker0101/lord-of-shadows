@@ -94,7 +94,7 @@
         if (LOS.ui.pausePanel && LOS.ui.pausePanel.classList.contains('is-open')) {
           setPaused(false);
         } else if (LOS.state.screen === 'game') {
-          // v1.1.17: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
+          // v1.1.18: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
           // машина, музыка, о паузе, скрытие, настройки, окно программы) — раньше закрывалась
           // только панель машины, и «зависшее» окно эволюции было нечем убрать
           var escClosed = false;
@@ -628,7 +628,7 @@
       });
     }
     LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
-    // v1.1.17: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
+    // v1.1.18: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
     // механизм updatePrinceLife паркует его сбоку от окна ВНУТРИ полосы (как в v1.1.8.3)
     LOS.ui.renderPrinceFace();
     return screen;
@@ -933,6 +933,7 @@
       lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === LOS.ui._dialingNodeId && !!LOS.ui._dialing));
       lbl.classList.toggle('is-offline', !!n.offline);
       lbl.classList.toggle('is-countdown', !!n.countdown && n.countdown > 0 && !n.lost); // v1.1.12
+      lbl.classList.toggle('node-attacked', !!n.owned && !n.lost && ((n.countdownSec !== null && n.countdownSec !== undefined && n.countdownSec > 0) || (n.countdown && n.countdown > 0))); // v1.1.18 п.7: мигание красным на всём отсчёте
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -1323,7 +1324,7 @@
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      openMachinePanel(node.id); // v1.1.17: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
+      openMachinePanel(node.id); // v1.1.18: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -1438,7 +1439,7 @@
   // --- HUD / лог / сводка -----------------------------------------------------
   function updateHud() {
     var refs = LOS.ui.hudRefs;
-    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.17 чит ∞
+    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.18 чит ∞
     if (refs.btc) refs.btc.textContent = String(Math.round(LOS.state.btc));
     if (refs.data) refs.data.textContent = String(Math.round(LOS.state.data));
     if (refs.influence) refs.influence.textContent = String(Math.round(LOS.state.influence));
@@ -1569,7 +1570,7 @@
     renderRow.appendChild(sel);
     body.appendChild(renderRow);
 
-    // --- ЧИТЫ · ОТЛАДКА (v1.1.17) ---
+    // --- ЧИТЫ · ОТЛАДКА (v1.1.18) ---
     body.appendChild(el('div', 'settings-cheat-head', '🧪 ЧИТЫ · ОТЛАДКА'));
     function cheatRow(key, label, hint) {
       var row = el('div', 'settings-row');
@@ -2118,7 +2119,7 @@
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.17: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.1.18: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -2146,6 +2147,16 @@
       el.style.display = 'block';
       el.classList.add('av-alert--blink');
     } else { el.style.display = 'none'; el.classList.remove('av-alert--blink'); LOS.ui.avAlertTarget = null; }
+    if (LOS.ui.labels) {
+      Object.keys(LOS.state.nodes).forEach(function (lid) {
+        var ln = LOS.state.nodes[lid];
+        var lab = LOS.ui.labels[lid];
+        if (!lab || !lab.classList) return;
+        var lcd = (ln.countdownSec !== null && ln.countdownSec !== undefined) ? ln.countdownSec : (ln.countdown > 0 ? ln.countdown * 7 : null);
+        if (ln.owned && !ln.lost && lcd !== null && lcd > 0) lab.classList.add('node-attacked');
+        else lab.classList.remove('node-attacked');
+      });
+    } // v1.1.18 п.7: красное мигание подписи узла под атакой
     if (!LOS.ui._avPulseTimer) {
       LOS.ui._avPulseTimer = global.setInterval(function () {
         if (!LOS.state || !LOS.state.nodes || LOS.state.screen !== 'game' || LOS.state.paused) return;
@@ -2297,9 +2308,10 @@
         ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>данные зашифрованы (' + rfiles + ' файл.)</b></div>' + hangForm + '</div>';
       } else {
         ransomBlock = '<div class="machine-ransom"><div class="machine-row"><span>Шантаж</span><b>ценных файлов: ' + rfiles + '</b></div>' +
-          '<button type="button" class="btn" id="ransom-encrypt"' + (!rfiles || rcdLeft > 0 ? ' disabled' : '') + '>Зашифровать ценные данные</button>' +
-          (!rfiles ? '<div class="machine-drain-hint">На этом ПК нет ценных файлов — шифровать нечего</div>' :
-            (rcdLeft > 0 ? '<div class="machine-drain-hint">Повторное шифрование через ' + rcdLeft + ' нед.</div>' : '')) +
+          '<button type="button" class="btn" id="ransom-encrypt"' + (!rfiles || rcdLeft > 0 || !ownedAccs.length ? ' disabled' : '') + '>Зашифровать ценные данные</button>' +
+          (!ownedAccs.length ? '<div class="machine-drain-hint">Сначала возьми счёт в банке — без счёта шифрование невозможно: некуда получать выкуп</div>' :
+            (!rfiles ? '<div class="machine-drain-hint">На этом ПК нет ценных файлов — шифровать нечего</div>' :
+            (rcdLeft > 0 ? '<div class="machine-drain-hint">Повторное шифрование через ' + rcdLeft + ' нед.</div>' : ''))) +
           hangForm + '</div>';
       }
     }
@@ -2462,42 +2474,66 @@
     var isServer = (kind === 'isp' || kind === 'bank' || kind === 'switch');
     if (isServer) {
       var units = '';
-      for (var u = 0; u < 5; u += 1) {
-        var uy = 18 + u * 20;
-        units += '<rect x="55" y="' + uy + '" width="90" height="16" fill="#101a20" stroke="#2f6f8f"/>'
-          + '<circle class="srv-light" cx="66" cy="' + (uy + 8) + '" r="2.6" fill="#3fd27a"/>'
-          + '<circle class="srv-light srv-light--amber" cx="76" cy="' + (uy + 8) + '" r="2.6" fill="#ffb020"/>'
-          + '<rect x="88" y="' + (uy + 5) + '" width="44" height="2.5" fill="#1d3a47"/>'
-          + '<rect x="88" y="' + (uy + 10) + '" width="30" height="2.5" fill="#1d3a47"/>';
+      for (var u = 0; u < 6; u += 1) {
+        var uy = 14 + u * 21;
+        units += '<rect x="58" y="' + uy + '" width="104" height="17" fill="#101a20" stroke="#2f6f8f"/>'
+          + '<circle class="srv-light" cx="70" cy="' + (uy + 8) + '" r="3" fill="#3fd27a"/>'
+          + '<circle class="srv-light srv-light--amber" cx="82" cy="' + (uy + 8) + '" r="3" fill="#ffb020"/>'
+          + '<rect x="94" y="' + (uy + 4) + '" width="52" height="3" fill="#1d3a47"/>'
+          + '<rect x="94" y="' + (uy + 9) + '" width="36" height="3" fill="#1d3a47"/>'
+          + '<rect x="94" y="' + (uy + 13) + '" width="44" height="2" fill="#162a35"/>';
       }
-      return '<svg class="machine-svg machine-svg--server" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">'
-        + '<rect x="48" y="10" width="104" height="112" rx="4" fill="#0a1418" stroke="#00ff9c" stroke-width="2"/>'
+      return '<svg class="machine-svg machine-svg--server" viewBox="0 0 220 152" xmlns="http://www.w3.org/2000/svg">'
+        + '<rect x="50" y="6" width="120" height="134" rx="5" fill="#0a1418" stroke="#00ff9c" stroke-width="2.5"/>'
         + units
-        + '<text x="100" y="127" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">' + (nodeId || 'SERVER') + '</text></svg>';
+        + '<rect x="58" y="140" width="10" height="6" fill="#2f6f8f"/><rect x="152" y="140" width="10" height="6" fill="#2f6f8f"/>'
+        + '<text x="110" y="150" text-anchor="middle" fill="#57a982" font-size="9" font-family="monospace">' + (nodeId || 'SERVER') + '</text></svg>';
+    }
+    // v1.1.18: CRT перерисован по референсу — глубокий корпус, экран с кодом и прогрессом,
+    // ряд кнопок, системный блок с флоппи-дисководом, широкая клавиатура с нампадом, мышь с кабелем
+    var keys = '';
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 14; c++) keys += '<rect x="' + (38 + c * 9) + '" y="' + (122 + r * 6) + '" width="7" height="4" fill="#1d3a47"/>';
+    }
+    var pad = '';
+    for (var pr = 0; pr < 3; pr++) {
+      for (var pc2 = 0; pc2 < 3; pc2++) pad += '<rect x="' + (172 + pc2 * 9) + '" y="' + (122 + pr * 6) + '" width="7" height="4" fill="#1d3a47"/>';
     }
     return [
-      '<svg class="machine-svg machine-svg--pc" viewBox="0 0 200 130" xmlns="http://www.w3.org/2000/svg">',
-      '  <rect x="38" y="14" width="124" height="78" rx="5" fill="#0a1418" stroke="#00ff9c" stroke-width="2"/>',
-      '  <rect x="48" y="24" width="104" height="58" rx="2" fill="#04140d" stroke="#29d9ff" stroke-width="1"/>',
-      '  <text x="54" y="38" fill="#3fd27a" font-size="7" font-family="monospace">&gt; C:\\&gt; run worm.exe</text>',
-      '  <text x="54" y="50" fill="#29d9ff" font-size="7" font-family="monospace">infection... OK</text>',
-      '  <text x="54" y="62" fill="#ffb020" font-size="7" font-family="monospace">CPU ########..</text>',
-      '  <rect x="92" y="92" width="16" height="8" fill="none" stroke="#00ff9c"/>',
-      '  <rect x="74" y="100" width="52" height="5" fill="none" stroke="#00ff9c"/>',
-      '  <g fill="none" stroke="#29d9ff"><rect x="79" y="108" width="42" height="10" rx="2"/><line x1="86" y1="113" x2="114" y2="113"/></g>',
-      '  <rect x="134" y="104" width="18" height="12" rx="4" fill="none" stroke="#b07cff"/>',
-      '  <line x1="143" y1="104" x2="150" y2="96" stroke="#b07cff"/>',
-      '  <text x="100" y="126" text-anchor="middle" fill="#2f6f8f" font-size="8" font-family="monospace">' + (nodeId || 'PC') + '</text>',
+      '<svg class="machine-svg machine-svg--pc" viewBox="0 0 220 154" xmlns="http://www.w3.org/2000/svg">',
+      '  <polygon points="46,10 178,10 190,22 190,96 178,104 46,104 38,94 38,22" fill="#0d1a20" stroke="#00ff9c" stroke-width="2.5"/>',
+      '  <polygon points="178,10 190,22 190,96 178,104" fill="#081118" stroke="#1d5c40"/>',
+      '  <rect x="50" y="20" width="122" height="66" rx="10" fill="#04140d" stroke="#29d9ff" stroke-width="1.5"/>',
+      '  <text x="58" y="36" fill="#3fd27a" font-size="8" font-family="monospace">&gt;C:\\worm.exe</text>',
+      '  <text x="58" y="48" fill="#29d9ff" font-size="8" font-family="monospace">infection OK</text>',
+      '  <rect x="58" y="58" width="70" height="5" fill="#1d3a47"/><rect x="58" y="58" width="49" height="5" fill="#3fd27a"/>',
+      '  <rect x="58" y="68" width="70" height="5" fill="#1d3a47"/><rect x="58" y="68" width="28" height="5" fill="#ffb020"/>',
+      '  <rect class="pc-cursor" x="58" y="76" width="7" height="5" fill="#00ff9c"/>',
+      '  <rect x="52" y="90" width="8" height="6" fill="#1d3a47"/><rect x="64" y="90" width="8" height="6" fill="#1d3a47"/>',
+      '  <circle cx="168" cy="93" r="2.5" fill="#3fd27a"/>',
+      '  <rect x="48" y="106" width="126" height="12" fill="#0d1a20" stroke="#2f6f8f"/>',
+      '  <rect x="56" y="110" width="34" height="4" fill="#1d3a47"/><rect x="56" y="110" width="14" height="4" fill="#29d9ff"/>',
+      '  <circle cx="164" cy="112" r="2.5" fill="#ffb020"/>',
+      '  <polygon points="34,120 168,120 178,140 24,140" fill="#0a1418" stroke="#29d9ff" stroke-width="1.5"/>',
+      '  ' + keys,
+      '  <rect x="70" y="136" width="62" height="4" fill="#1d3a47"/>',
+      '  ' + pad,
+      '  <path d="M186 138 C 200 128, 204 118, 200 108" fill="none" stroke="#29d9ff" stroke-width="1.5"/>',
+      '  <ellipse cx="190" cy="140" rx="11" ry="7" fill="#0d1a20" stroke="#b07cff" stroke-width="1.5"/>',
+      '  <line x1="190" y1="133" x2="190" y2="138" stroke="#b07cff"/>',
+      '  <text x="110" y="152" text-anchor="middle" fill="#57a982" font-size="9" font-family="monospace">' + (nodeId || 'PC') + '</text>',
       '</svg>'
     ].join('');
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
-  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.17 п.16-18) ---
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.18 п.16-18) ---
   LOS.ui.programWindowEl = null;
   function closeProgramWindow() {
     if (LOS.ui._programBootTimer) { global.clearInterval(LOS.ui._programBootTimer); LOS.ui._programBootTimer = null; }
-    if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) LOS.ui.programWindowEl.parentNode.removeChild(LOS.ui.programWindowEl);
+    var progParent = null;
+    if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) { progParent = LOS.ui.programWindowEl.parentNode; progParent.removeChild(LOS.ui.programWindowEl); }
+    if (progParent && progParent.id === 'term-pane') progParent.innerHTML = '<pre class="term-content">Программа закрыта. Выберите файл в дереве слева.</pre>'; // v1.1.18 п.6
     LOS.ui.programWindowEl = null;
     if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
   }
@@ -2508,16 +2544,18 @@
     var file = (detail && detail.file) || {};
     var nodeId = detail && detail.nodeId;
     closeProgramWindow();
+    var inPane = !!(LOS.terminal && LOS.terminal.paneEl && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open')); // v1.1.18 п.6: программа — в том же окне терминала
     var win = doc.createElement('div');
-    win.className = 'program-window';
+    win.className = 'program-window' + (inPane ? ' program-window--inpane' : '');
     var title = file.websearch ? 'AltaVista — поиск по WWW' : file.icq ? 'ICQ — интернет-пейджер' : (file.name || 'Программа');
     win.innerHTML = '<div class="program-window__bar"><span class="program-window__title">' + LOS.util.escapeHtml(title) + '</span>' +
       '<button type="button" class="program-window__close" aria-label="Закрыть">✕</button></div>' +
       '<pre class="program-boot"></pre><div class="program-ui" style="display:none"></div>';
-    doc.body.appendChild(win);
+    if (inPane) { LOS.terminal.paneEl.innerHTML = ''; LOS.terminal.paneEl.appendChild(win); }
+    else doc.body.appendChild(win);
     LOS.ui.programWindowEl = win;
     win.querySelector('.program-window__close').addEventListener('click', function () { closeProgramWindow(); if (LOS.audio) LOS.audio.sfx('click', 0.4); });
-    if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
+    if (!inPane && LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
 
     var bootLines = file.websearch
       ? ['C:\\WINDOWS>AltaVista.exe', 'Подключение к altavista.digital.com ... OK', 'Индекс TurboVista: 16 000 000 страниц', 'Краулер Scooter: индекс актуален', 'Загрузка интерфейса...']
@@ -2629,7 +2667,7 @@
   LOS.ui.openProgramWindow = openProgramWindow;
   LOS.bus.on('program:open', openProgramWindow);
 
-  LOS.ui._testSvg = svgSchema; // v1.1.17: тест миниатюр
+  LOS.ui._testSvg = svgSchema; // v1.1.18: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {
