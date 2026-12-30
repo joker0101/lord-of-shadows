@@ -606,7 +606,7 @@
       });
     }
     LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
-    // v1.1.15: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
+    // v1.1.16: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
     // механизм updatePrinceLife паркует его сбоку от окна ВНУТРИ полосы (как в v1.1.8.3)
     LOS.ui.renderPrinceFace();
     return screen;
@@ -1301,7 +1301,7 @@
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      openMachinePanel(node.id); // v1.1.15: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
+      openMachinePanel(node.id); // v1.1.16: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -1416,7 +1416,7 @@
   // --- HUD / лог / сводка -----------------------------------------------------
   function updateHud() {
     var refs = LOS.ui.hudRefs;
-    if (refs.cpu) refs.cpu.textContent = String(Math.round(LOS.state.cpu));
+    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.16 чит ∞
     if (refs.btc) refs.btc.textContent = String(Math.round(LOS.state.btc));
     if (refs.data) refs.data.textContent = String(Math.round(LOS.state.data));
     if (refs.influence) refs.influence.textContent = String(Math.round(LOS.state.influence));
@@ -1546,6 +1546,24 @@
     });
     renderRow.appendChild(sel);
     body.appendChild(renderRow);
+
+    // --- ЧИТЫ · ОТЛАДКА (v1.1.16) ---
+    body.appendChild(el('div', 'settings-cheat-head', '🧪 ЧИТЫ · ОТЛАДКА'));
+    function cheatRow(key, label, hint) {
+      var row = el('div', 'settings-row');
+      row.appendChild(el('span', 'settings-row__label', label));
+      var input = doc.createElement('input');
+      input.type = 'checkbox';
+      input.checked = !!(LOS.state.cheats && LOS.state.cheats[key]);
+      input.className = 'settings-toggle';
+      input.addEventListener('change', function () { LOS.setCheat(key, input.checked); });
+      row.appendChild(input);
+      body.appendChild(row);
+      if (hint) body.appendChild(el('div', 'settings-hint', hint));
+    }
+    cheatRow('infCpu', 'Бесконечный CPU (∞)', 'CPU всегда 999 999 999; в HUD — знак ∞.');
+    cheatRow('god', 'Режим Бога', 'Копию червя невозможно удалить ничем: ни AV, ни диспетчер, ни провал скрытия.');
+    cheatRow('instant', 'Мгновенный захват', 'Узлы — включая провайдеров — захватываются сразу, без мини-игр и кулдаунов.');
 
     modal.querySelector('#settings-close').addEventListener('click', function () {
       modal.classList.remove('is-open');
@@ -2078,7 +2096,7 @@
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.15: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.1.16: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -2453,7 +2471,7 @@
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
-  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.15 п.16-18) ---
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.16 п.16-18) ---
   LOS.ui.programWindowEl = null;
   function closeProgramWindow() {
     if (LOS.ui._programBootTimer) { global.clearInterval(LOS.ui._programBootTimer); LOS.ui._programBootTimer = null; }
@@ -2589,7 +2607,7 @@
   LOS.ui.openProgramWindow = openProgramWindow;
   LOS.bus.on('program:open', openProgramWindow);
 
-  LOS.ui._testSvg = svgSchema; // v1.1.15: тест миниатюр
+  LOS.ui._testSvg = svgSchema; // v1.1.16: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {

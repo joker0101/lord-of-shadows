@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.1.15';
+  LOS.BUILD = 'v1.1.16';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -92,20 +92,21 @@
     avVectors: [],
     avUnlockedExploit: false,
     avCooldown: 0,
+    cheats: { infCpu: false, god: false, instant: false }, // v1.1.16: читы отладки (Настройки)
     modules: {},             // mod_id → true
     kernelSrc: [],           // строки ядра с вплетёнными модулями
     stealUsed: {},           // path → true (разово)
-    intelCards: [],          // v1.1.15: украденные данные карт {number, owner, pin, account, node, path}
-    money: 0,                // v1.1.15: переведённые себе деньги
-    balances: {},            // v1.1.15: accId -> остаток (старт из DATA.bank.accounts)
-    ownedAccounts: {},       // v1.1.15: accId -> true (пароль подобран)
-    closedAccounts: {},      // v1.1.15: accId -> true (заморожены банком по риску владельца)
-    accountLocks: {},        // v1.1.15: accId -> недель блокировки после 4 неудач
-    bankAttempts: {},        // v1.1.15: accId -> число неверных попыток
-    ransom: {},               // v1.1.15: nodeId -> {amount, currency, account, files, hangWeekIndex}
-    ransomCooldown: {},       // v1.1.15: nodeId -> weekIndex последнего шифрования
-    pinAttempts: {},          // v1.1.15: номер карты -> число неверных PIN
-    pinLocks: {},             // v1.1.15: номер карты -> недель блокировки PIN-ввода
+    intelCards: [],          // v1.1.16: украденные данные карт {number, owner, pin, account, node, path}
+    money: 0,                // v1.1.16: переведённые себе деньги
+    balances: {},            // v1.1.16: accId -> остаток (старт из DATA.bank.accounts)
+    ownedAccounts: {},       // v1.1.16: accId -> true (пароль подобран)
+    closedAccounts: {},      // v1.1.16: accId -> true (заморожены банком по риску владельца)
+    accountLocks: {},        // v1.1.16: accId -> недель блокировки после 4 неудач
+    bankAttempts: {},        // v1.1.16: accId -> число неверных попыток
+    ransom: {},               // v1.1.16: nodeId -> {amount, currency, account, files, hangWeekIndex}
+    ransomCooldown: {},       // v1.1.16: nodeId -> weekIndex последнего шифрования
+    pinAttempts: {},          // v1.1.16: номер карты -> число неверных PIN
+    pinLocks: {},             // v1.1.16: номер карты -> недель блокировки PIN-ввода
     nextCaptureInstant: false,
     menuTheme: 'awakening',  // трек меню (из настроек/сейва)
     avModalOpen: false,
@@ -225,6 +226,7 @@
     LOS.state.avVectors = [];
     LOS.state.avUnlockedExploit = false;
     LOS.state.avCooldown = 0;
+    LOS.state.cheats = { infCpu: false, god: false, instant: false }; // v1.1.16
     LOS.state.modules = {};
     LOS.state.kernelSrc = LOS.kernelBase().slice();
     LOS.state.stealUsed = {};
@@ -630,6 +632,24 @@
     return isAdjacentToOwned(nodeId);
   };
 
+  // --- читы отладки (Настройки, v1.1.16) ---
+  LOS.setCheat = function (key, on) {
+    var labels = { infCpu: 'Бесконечный CPU', god: 'Режим Бога', instant: 'Мгновенный захват' };
+    LOS.state.cheats = LOS.state.cheats || { infCpu: false, god: false, instant: false };
+    LOS.state.cheats[key] = !!on;
+    if (key === 'infCpu' && on) LOS.state.cpu = 999999999;
+    LOS.addLog('🧪 ЧИТ ' + (on ? 'ВКЛЮЧЁН' : 'ВЫКЛЮЧЕН') + ': ' + (labels[key] || key) + '.');
+    LOS.bus.emit('state:change');
+    LOS.save();
+  };
+
+  LOS.cheatGodBlocked = function (node) {
+    if (!LOS.state.cheats || !LOS.state.cheats.god) return false;
+    if (node) { node.countdown = null; node.countdownSec = null; node._avWarned5 = false; }
+    LOS.addLog('🛡 РЕЖИМ БОГА: удаление копии' + (node ? ' на ' + node.name : '') + ' заблокировано читом.');
+    return true;
+  };
+
   LOS.detectionZone = function () {
     var d = LOS.state.detection || 0;
     if (d >= 90) return { id: 'danger', label: 'АВАРИЯ', hint: 'Немедленно: ТИШИНА (Q), меньше нагрузки, не трогайте провайдера.' };
@@ -676,6 +696,39 @@
   LOS.tryCaptureNode = function (nodeId) {
     var n = nodeById(nodeId);
     if (!n) return false;
+    if (LOS.state.cheats && LOS.state.cheats.instant && (!n.owned || n.lost)) {
+      // v1.1.16: мгновенный захват без мини-игр, кулдаунов и проверок (чит отладки)
+      n.visible = true; n.hidden = false; n.offline = false;
+      if (n.kind === 'isp') {
+        n.owned = true; n.lost = false; n.capturing = false;
+        n.countdown = null; n.countdownSec = null; n._avWarned5 = false;
+        LOS.state.avCooldown = 0;
+        LOS.state.cpu = Math.min(999999999, (LOS.state.cpu || 0) + (DATA.balance.avRewardCpu || 150));
+        LOS.addLog('💥 ЧИТ «Мгновенный захват»: ' + n.name + ' захвачен без дуэли.');
+        if (n.id === 'ISP-1' && !LOS.state.ringRevealed) {
+          LOS.state.ringRevealed = true;
+          Object.keys(LOS.state.nodes).forEach(function (id) {
+            var rn = LOS.state.nodes[id];
+            if (rn.kind === 'ring') { rn.hidden = false; rn.visible = true; }
+          });
+          LOS.addLog(DATA.logMessages.ringReveal);
+          LOS.bus.emit('ring:reveal');
+        }
+        LOS.bus.emit('capture:done', { nodeId: nodeId, income: LOS.nodeIncome(n) });
+        LOS.bus.emit('network:change');
+        LOS.bus.emit('state:change');
+        LOS.save();
+        return true;
+      }
+      var nowT = (global.performance && global.performance.now ? global.performance.now() : Date.now());
+      n.capturing = true;
+      n.captureLostAtStart = !!n.lost;
+      n.captureStart = nowT - 10;
+      n.captureDuration = 1;
+      n.captureEnd = nowT - 10;
+      LOS.tickCaptures(); // завершает с обычным финалом (доход, журнал, события)
+      return true;
+    }
     if (n.kind === 'isp') {
       // захваченный/офлайн провайдер дуэль не открывает: вход — через панель машины (UI)
       if ((n.owned && !n.lost) || n.offline || n.hidden || !n.visible) return false;
@@ -752,7 +805,7 @@
         n.captureDuration = 0;
         n.lost = false; // возвращённый после потери узел снова наш
         n.owned = true;
-        n.countdown = null; n.countdownSec = null; n._avWarned5 = false; // v1.1.15: свежая копия — без старых отчётов
+        n.countdown = null; n.countdownSec = null; n._avWarned5 = false; // v1.1.16: свежая копия — без старых отчётов
         n.visible = true;
         var inc = LOS.nodeIncome(n);
         n.income = inc;
@@ -866,6 +919,7 @@
   LOS.hidingFail = function (nodeId) {
     var node = nodeById(nodeId);
     if (!node) return;
+    if (LOS.cheatGodBlocked(node)) { LOS.bus.emit('hiding:close', nodeId); LOS.bus.emit('state:change'); LOS.save(); return; } // v1.1.16
     node.lost = true;
     node.owned = false;
     node.offline = false; // LOST важнее: уничтоженная машина не «отключена»
@@ -885,14 +939,14 @@
     LOS.save();
   };
 
-  // --- умный AV: обновление баз, обратный отчёт, диспетчер (v1.1.15, этап 6) ---
+  // --- умный AV: обновление баз, обратный отчёт, диспетчер (v1.1.16, этап 6) ---
   LOS.ensureAvNode = function (node) {
     if (!node) return null;
     if (node.avDbVersion === undefined) node.avDbVersion = 1;
     if (node.nextUpdate === undefined) node.nextUpdate = null;
     if (node.countdown === undefined) node.countdown = null;
     if (node.countdownSec === undefined) node.countdownSec = null;
-    if (node.countdown !== null && node.countdownSec === null) node.countdownSec = Math.max(18, node.countdown * 7); // миграция сейвов v1.1.15
+    if (node.countdown !== null && node.countdownSec === null) node.countdownSec = Math.max(18, node.countdown * 7); // миграция сейвов v1.1.16
     if (node.avDead === undefined) node.avDead = false;
     if (!node.usedMasks) node.usedMasks = [];
     if (!node.maskSignatures) node.maskSignatures = {};
@@ -910,7 +964,7 @@
   };
   LOS.avSystemArmed = function () {
     if (!LOS.avStartStamp) LOS.avStartStamp = (global.performance && global.performance.now ? global.performance.now() : Date.now());
-    if ((global.performance && global.performance.now ? global.performance.now() : Date.now()) - LOS.avStartStamp > 120000) return true; // v1.1.15: «глобальное обновление» AV через ~2 мин
+    if ((global.performance && global.performance.now ? global.performance.now() : Date.now()) - LOS.avStartStamp > 120000) return true; // v1.1.16: «глобальное обновление» AV через ~2 мин
     if ((LOS.state.year || 1995) >= 1997) return true;
     var tools = ['mod_ghost_01', 'mod_mask_02', 'mod_checksum_05', 'mod_stego_03', 'mod_sabotage_04', 'mod_watchdog_06', 'mod_quiet_07', 'mod_decoy_08'];
     return tools.some(function (id) { return !!LOS.state.modules[id]; });
@@ -920,7 +974,7 @@
     for (var i = 0; i < list.length; i += 1) if (list[i].id === nodeId) return list[i].defense || 1;
     return 1;
   };
-  // LOST-узел со временем теряет защиту до базовой — перезахват всегда возможен (v1.1.15)
+  // LOST-узел со временем теряет защиту до базовой — перезахват всегда возможен (v1.1.16)
   LOS.tickDefenseDecay = function () {
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var node = LOS.state.nodes[id];
@@ -956,17 +1010,18 @@
       node.usedMasks.forEach(function (m) { node.maskSignatures[m] = (node.maskSignatures[m] || 0) + 1; });
       node.usedMasks = [];
       node.nextUpdate = LOS.avUpdateSpan(node);
-      node.countdownSec = Math.max(cfg.countdownMin, cfg.countdownBase - cfg.countdownPerDef * (node.defense - 1)); // v1.1.15: секунды
+      node.countdownSec = Math.max(cfg.countdownMin, cfg.countdownBase - cfg.countdownPerDef * (node.defense - 1)); // v1.1.16: секунды
       node.countdown = Math.max(3, Math.round(node.countdownSec / 7));
       node.maskIntegrity = 100;
       LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.avUpdated.replace('{node}', id).replace('{v}', String(node.avDbVersion))));
-      LOS.setNews(DATA.logMessages.avAttack.replace('{node}', id).replace('{t}', String(Math.round(node.countdownSec)))); // v1.1.15: секунды
+      LOS.setNews(DATA.logMessages.avAttack.replace('{node}', id).replace('{t}', String(Math.round(node.countdownSec)))); // v1.1.16: секунды
       LOS.bus.emit('av:updated', { nodeId: id, version: node.avDbVersion });
       LOS.save();
     });
   };
-  // обратный отсчёт AV в реальном времени (v1.1.15 п.13): только в игре, без паузы и открытого диспетчера
+  // обратный отсчёт AV в реальном времени (v1.1.16 п.13): только в игре, без паузы и открытого диспетчера
   LOS.tickAvSeconds = function (dt) {
+    if (LOS.state.cheats && LOS.state.cheats.infCpu && LOS.state.cpu < 999999999) LOS.state.cpu = 999999999; // v1.1.16 чит
     if (!LOS.avSystemArmed()) return;
     if (LOS.state.screen !== 'game' || LOS.state.paused || LOS.state.dispatcherOpen) return;
     var changed = false;
@@ -991,13 +1046,14 @@
     var node = nodeById(nodeId);
     if (!node || node.lost) return;
     LOS.ensureAvNode(node);
+    if (LOS.cheatGodBlocked(node)) { LOS.bus.emit('state:change'); LOS.save(); return; } // v1.1.16 Режим Бога
     node.lost = true;
     node.owned = false;
     node.offline = false;
     node.offlineReason = '';
     node.offlineWeeks = 0;
     node.countdown = null;
-    node.countdownSec = null; // v1.1.15: иначе устаревший отсчёт убьёт свежую копию после перезахвата
+    node.countdownSec = null; // v1.1.16: иначе устаревший отсчёт убьёт свежую копию после перезахвата
     node._avWarned5 = false;
     node.nextUpdate = LOS.avUpdateSpan(node);
     if (LOS.state.miners[nodeId]) releaseMiner('lost', nodeId);
@@ -1049,7 +1105,7 @@
     for (var i = 0; i < count; i += 1) {
       var chance;
       if (mask === 'stego') {
-        chance = 0.8; // v1.1.15 п.4: BMP-полиглот больше не имба
+        chance = 0.8; // v1.1.16 п.4: BMP-полиглот больше не имба
       } else if (mask === 'ghost') {
         chance = 0.85;
         if (i >= 2 && node.defense >= 3) chance = st.recon ? 0.62 : 0.45; // глубокая инспекция имени
@@ -1122,7 +1178,7 @@
     if (node) { LOS.ensureAvNode(node); node.reconSeen = true; }
   };
 
-  // --- живые цены инструментов диспетчера (v1.1.15, этап 6 п.7) ---
+  // --- живые цены инструментов диспетчера (v1.1.16, этап 6 п.7) ---
   LOS.incomePerWeekTotal = function () {
     var sum = 0;
     Object.keys(LOS.state.nodes).forEach(function (id) {
@@ -1207,7 +1263,7 @@
     LOS.addLog(LOS.util.escapeHtml(DATA.logMessages.stealFile
       .replace('{file}', path).replace('{data}', String(gain))));
     LOS.bus.emit('file:stolen', { path: path });
-    // v1.1.15: файл с данными карты -> разведка intelCards (один раз на номер)
+    // v1.1.16: файл с данными карты -> разведка intelCards (один раз на номер)
     var stolenEntry = DATA.terminal.files[path];
     if (stolenEntry && stolenEntry.card) {
       var card = stolenEntry.card;
@@ -1229,7 +1285,7 @@
   };
 
 
-  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.15) ---
+  // --- банк: подбор пароля счёта (Fallout-likeness), переводы, риск владельца (v1.1.16) ---
   function bankHash(str) {
     var h = 2166136261;
     for (var i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -1400,7 +1456,7 @@
     });
   };
 
-  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.15) ---
+  // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.1.16) ---
   LOS.ransomModuleInstalled = function () { return !!LOS.state.modules['mod_ransom_02']; };
   LOS.valuableFilesFor = function (nodeId) {
     return Object.keys(DATA.terminal.files).filter(function (pth) {
@@ -1488,7 +1544,7 @@
     });
   };
 
-  // --- PIN карты: цифровой код из года рождения/основания (v1.1.15) ---
+  // --- PIN карты: цифровой код из года рождения/основания (v1.1.16) ---
   LOS.cardByNumber = function (num) {
     var list = LOS.state.intelCards || [];
     for (var i = 0; i < list.length; i += 1) if (list[i].number === num) return list[i];
@@ -1796,12 +1852,12 @@
     var mods = LOS.moduleMods();
     LOS.state.weekIndex += 1;
     LOS.tickOffline();
-    LOS.tickBankRisk(); // v1.1.15: владелец мог вспомнить счёт; блокировки тикают
-    LOS.tickRansom(); // v1.1.15: владелец может заплатить выкуп
-    LOS.tickPinLocks(); // v1.1.15: блокировки PIN-ввода тикают
-    LOS.tickAv(); // v1.1.15: обновление баз AV и обратный отчёт
-    LOS.tickDefenseDecay(); // v1.1.15: защита потерянных узлов ослабевает к базовой
-    // v1.1.15: аварийный резерв — без owned-узлов игрок не умирает в ноль по CPU
+    LOS.tickBankRisk(); // v1.1.16: владелец мог вспомнить счёт; блокировки тикают
+    LOS.tickRansom(); // v1.1.16: владелец может заплатить выкуп
+    LOS.tickPinLocks(); // v1.1.16: блокировки PIN-ввода тикают
+    LOS.tickAv(); // v1.1.16: обновление баз AV и обратный отчёт
+    LOS.tickDefenseDecay(); // v1.1.16: защита потерянных узлов ослабевает к базовой
+    // v1.1.16: аварийный резерв — без owned-узлов игрок не умирает в ноль по CPU
     var _ownedCnt2 = Object.keys(LOS.state.nodes).filter(function (id2) { var nn = LOS.state.nodes[id2]; return nn.owned && !nn.lost; }).length;
     if (!_ownedCnt2 && LOS.state.cpu < 200) {
       if (LOS.state.cpu < 25) LOS.addLog('Аварийный канал: резервный источник +25 CPU/нед.');
@@ -1963,6 +2019,7 @@
         avUnlockedExploit: LOS.state.avUnlockedExploit,
         avVectors: LOS.state.avVectors,
         avCooldown: LOS.state.avCooldown || 0,
+        cheats: LOS.state.cheats || { infCpu: false, god: false, instant: false },
         modules: LOS.state.modules,
         kernelSrc: LOS.state.kernelSrc,
         stealUsed: LOS.state.stealUsed,
@@ -2043,20 +2100,21 @@
       LOS.state.avUnlockedExploit = !!data.avUnlockedExploit;
       LOS.state.avVectors = data.avVectors || [];
       LOS.state.avCooldown = data.avCooldown || 0;
+      LOS.state.cheats = Object.assign({ infCpu: false, god: false, instant: false }, data.cheats || {});
       LOS.state.modules = data.modules || {};
       LOS.state.kernelSrc = data.kernelSrc || LOS.kernelBase();
       LOS.ensureKernelLore(); // v1.1.7: старый сейв -> запечатанное ядро Джона Хеккера
       LOS.state.stealUsed = data.stealUsed || {};
-      LOS.state.intelCards = data.intelCards || []; // v1.1.15: старый сейв без поля -> []
-      LOS.state.money = data.money || 0; // v1.1.15: старые сейвы без денег -> 0
+      LOS.state.intelCards = data.intelCards || []; // v1.1.16: старый сейв без поля -> []
+      LOS.state.money = data.money || 0; // v1.1.16: старые сейвы без денег -> 0
       LOS.state.ownedAccounts = data.ownedAccounts || {};
       LOS.state.closedAccounts = data.closedAccounts || {};
       LOS.state.accountLocks = data.accountLocks || {};
       LOS.state.bankAttempts = data.bankAttempts || {};
-      LOS.state.ransom = data.ransom || {}; // v1.1.15
-      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.15
-      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.15
-      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.15
+      LOS.state.ransom = data.ransom || {}; // v1.1.16
+      LOS.state.ransomCooldown = data.ransomCooldown || {}; // v1.1.16
+      LOS.state.pinAttempts = data.pinAttempts || {}; // v1.1.16
+      LOS.state.pinLocks = data.pinLocks || {}; // v1.1.16
       LOS.state.balances = data.balances || {};
       (DATA.bank.accounts || []).forEach(function (a) { if (LOS.state.balances[a.id] === undefined) LOS.state.balances[a.id] = a.balance; });
       LOS.state.nextCaptureInstant = !!data.nextCaptureInstant;

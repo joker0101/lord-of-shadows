@@ -1735,3 +1735,5 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .machine-activity-legend { font-size: 11px; color: #7fb99b; margin: 4px 0 8px; }
 .machine-losthelp { border: 1px solid #ffb020; background: rgba(255,176,32,.08); padding: 8px 10px; margin: 10px 0; }
 .machine-ransom-hint { opacity: .85; }
+/* --- v1.1.16: читы отладки в настройках --- */
+.settings-cheat-head { margin-top: 14px; padding: 6px 8px; border: 1px solid #ffb020; color: #ffb020; font-weight: bold; letter-spacing: .08em; background: rgba(255,176,32,.08); }

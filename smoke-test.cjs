@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.15: штамп сборки', LOS.BUILD === 'v1.1.15');
+    check('v1.1.16: штамп сборки', LOS.BUILD === 'v1.1.16');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3479,6 +3479,44 @@ function finish() {
     const clearedOnRecapture = nd.owned === true && nd.lost === false && nd.countdownSec === null;
     check('v1.1.15: терминал открывается под отчётом; удаление/перезахват сбрасывают countdownSec',
       termOk && clearedOnDelete && clearedOnRecapture, [termOk, clearedOnDelete, clearedOnRecapture].join('/'));
+  })();
+
+
+  // ============================ v1.1.16: читы отладки в настройках ============================
+  console.log('\n== v1.1.16 ==');
+  (() => {
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    const defOff = !LOS.state.cheats.infCpu && !LOS.state.cheats.god && !LOS.state.cheats.instant;
+    // 1) Бесконечный CPU + знак ∞ в HUD
+    LOS.setCheat('infCpu', true);
+    LOS.bus.emit('state:change');
+    const infOk = LOS.state.cpu >= 999999999;
+    const hudInf = !LOS.ui.hudRefs.cpu || LOS.ui.hudRefs.cpu.textContent === '∞';
+    LOS.setCheat('infCpu', false);
+    LOS.state.cpu = 500;
+    // 2) Режим Бога: удаление заблокировано (AV и скрытие), без чита — работает
+    const ng = LOS.state.nodes['PC-01'];
+    ng.owned = true; ng.lost = false; LOS.ensureAvNode(ng); ng.countdownSec = 5; ng.countdown = 1;
+    LOS.setCheat('god', true);
+    LOS.avDeleteCopy('PC-01');
+    const godAv = ng.lost === false && ng.countdownSec === null;
+    LOS.hidingFail('PC-01');
+    const godHide = ng.lost === false;
+    LOS.setCheat('god', false);
+    LOS.avDeleteCopy('PC-01');
+    const noGodDeletes = ng.lost === true;
+    // 3) Мгновенный захват: обычный узел, кольцо и провайдер без дуэли
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.setCheat('instant', true);
+    const ringNode = LOS.state.nodes['PC-05'];
+    const capRing = LOS.tryCaptureNode('PC-05') === true && ringNode.owned === true && ringNode.lost === false;
+    const capIsp = LOS.tryCaptureNode('ISP-1') === true && LOS.state.nodes['ISP-1'].owned === true && LOS.state.ringRevealed === true;
+    LOS.setCheat('instant', false);
+    check('v1.1.16: читы — ∞ CPU в HUD, Режим Бога блокирует удаление, мгновенный захват без мини-игр',
+      defOff && infOk && hudInf && godAv && godHide && noGodDeletes && capRing && capIsp,
+      [defOff, infOk, hudInf, godAv, godHide, noGodDeletes, capRing, capIsp].join('/'));
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
