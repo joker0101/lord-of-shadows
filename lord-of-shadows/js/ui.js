@@ -94,10 +94,32 @@
         if (LOS.ui.pausePanel && LOS.ui.pausePanel.classList.contains('is-open')) {
           setPaused(false);
         } else if (LOS.state.screen === 'game') {
-          if (LOS.ui.machinePanel && LOS.ui.machinePanel.classList.contains('is-open')) {
-            if (LOS.ui.selectedNodeId) { LOS.ui.selectedNodeId = null; clearSelection(); }
-            closeMachinePanel();
-          } else if (!anyGameModalOpen() && !(LOS.intro && LOS.intro.running)) {
+          // v1.1.17: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
+          // машина, музыка, о паузе, скрытие, настройки, окно программы) — раньше закрывалась
+          // только панель машины, и «зависшее» окно эволюции было нечем убрать
+          var escClosed = false;
+          var escPanels = [LOS.ui.dispatcherModal, LOS.terminal && LOS.terminal.modal, LOS.ui.evolutionPanel,
+            LOS.ui.machinePanel, LOS.ui.musicPanel, LOS.ui.aboutPanel, LOS.ui.hidingModal];
+          for (var ei = 0; ei < escPanels.length && !escClosed; ei++) {
+            var ep = escPanels[ei];
+            if (ep && ep.classList && ep.classList.contains('is-open')) {
+              if (ep === LOS.ui.machinePanel && LOS.ui.selectedNodeId) { LOS.ui.selectedNodeId = null; clearSelection(); }
+              var ebtn = ep.querySelector && ep.querySelector('.modal__close');
+              if (ebtn && ebtn.click) ebtn.click(); else ep.classList.remove('is-open');
+              escClosed = true;
+            }
+          }
+          if (!escClosed && global.document && global.document.querySelector) {
+            var setModal = global.document.querySelector('.modal.settings-modal');
+            if (setModal && setModal.classList.contains('is-open')) {
+              var sbtn = setModal.querySelector && setModal.querySelector('.modal__close');
+              if (sbtn && sbtn.click) sbtn.click();
+              else if (setModal.parentNode) setModal.parentNode.removeChild(setModal);
+              escClosed = true;
+            }
+          }
+          if (!escClosed && LOS.ui.programWindowEl) { closeProgramWindow(); escClosed = true; }
+          if (!escClosed && !anyGameModalOpen() && !(LOS.intro && LOS.intro.running)) {
             setPaused(true);
           }
         }
@@ -606,7 +628,7 @@
       });
     }
     LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
-    // v1.1.16: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
+    // v1.1.17: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
     // механизм updatePrinceLife паркует его сбоку от окна ВНУТРИ полосы (как в v1.1.8.3)
     LOS.ui.renderPrinceFace();
     return screen;
@@ -1301,7 +1323,7 @@
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      openMachinePanel(node.id); // v1.1.16: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
+      openMachinePanel(node.id); // v1.1.17: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -1416,7 +1438,7 @@
   // --- HUD / лог / сводка -----------------------------------------------------
   function updateHud() {
     var refs = LOS.ui.hudRefs;
-    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.16 чит ∞
+    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.17 чит ∞
     if (refs.btc) refs.btc.textContent = String(Math.round(LOS.state.btc));
     if (refs.data) refs.data.textContent = String(Math.round(LOS.state.data));
     if (refs.influence) refs.influence.textContent = String(Math.round(LOS.state.influence));
@@ -1547,7 +1569,7 @@
     renderRow.appendChild(sel);
     body.appendChild(renderRow);
 
-    // --- ЧИТЫ · ОТЛАДКА (v1.1.16) ---
+    // --- ЧИТЫ · ОТЛАДКА (v1.1.17) ---
     body.appendChild(el('div', 'settings-cheat-head', '🧪 ЧИТЫ · ОТЛАДКА'));
     function cheatRow(key, label, hint) {
       var row = el('div', 'settings-row');
@@ -2096,7 +2118,7 @@
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.16: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.1.17: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -2471,7 +2493,7 @@
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
-  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.16 п.16-18) ---
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.17 п.16-18) ---
   LOS.ui.programWindowEl = null;
   function closeProgramWindow() {
     if (LOS.ui._programBootTimer) { global.clearInterval(LOS.ui._programBootTimer); LOS.ui._programBootTimer = null; }
@@ -2607,7 +2629,7 @@
   LOS.ui.openProgramWindow = openProgramWindow;
   LOS.bus.on('program:open', openProgramWindow);
 
-  LOS.ui._testSvg = svgSchema; // v1.1.16: тест миниатюр
+  LOS.ui._testSvg = svgSchema; // v1.1.17: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {

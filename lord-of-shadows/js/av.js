@@ -30,7 +30,7 @@
     _cleanups: [],
     patch: { active: false, progress: 0, hits: 0, head: 0, last: null, startedAt: 0, endAt: 0,
       paidAt: 0, accrued: 0, stage: -1, lines: [], flash: '' },
-    filter: { active: false, packets: [], gates: [], integrity: 100, maxIntegrity: 100, lines: [], flash: '', endsAt: 0, nextSpawnAt: 0, durationMs: 0 } // v1.1.16
+    filter: { active: false, packets: [], gates: [], integrity: 100, maxIntegrity: 100, lines: [], flash: '', endsAt: 0, nextSpawnAt: 0, durationMs: 0 } // v1.1.17
   };
 
   var patchTimer = null;
@@ -215,10 +215,10 @@
     LOS.av.action = actions[Math.floor(Math.random() * actions.length)];
     renderWave();
     if (LOS.audio && LOS.audio.sfx) LOS.audio.sfx('avAlarm', 0.5);
-    startFilterWave(); // v1.1.16: вместо A/D-самопатча — фильтрация трафика
+    startFilterWave(); // v1.1.17: вместо A/D-самопатча — фильтрация трафика
   }
 
-  // --- v1.1.16: дуэль = фильтрация трафика (гейты 4 линий) --------------------
+  // --- v1.1.17: дуэль = фильтрация трафика (гейты 4 линий) --------------------
   function laneTrackEl(i) {
     return LOS.av.bodyEl && LOS.av.bodyEl.querySelector('#av-lane-track-' + i);
   }
@@ -515,7 +515,7 @@
     if (retreat && inDuel) LOS.avRetreat();
   };
 
-  // v1.1.16: клавиши 1–4 — переключение гейтов линий во время волны.
+  // v1.1.17: клавиши 1–4 — переключение гейтов линий во время волны.
   function onKey(e) {
     if (!LOS.av.filter.active) return;
     var k = e.key;

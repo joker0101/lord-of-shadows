@@ -409,6 +409,9 @@ body {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
+  position: sticky; /* v1.1.17: заголовок с крестиком не уезжает при прокрутке окна */
+  top: 0;
+  z-index: 6;
 }
 
 .modal__title {
@@ -1676,7 +1679,6 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 
 /* --- v1.1.15: Князь всегда на своей полосе (без «плавающей карточки» v1.1.14);
    полоса поверх модалок (z 80), лицо паркуется сбоку от окна внутри полосы --- */
-.prince-strip { position: relative; z-index: 120; }
 
 /* --- v1.1.14: окна программ справа, AltaVista, ICQ, глитч паузы, Князь сбоку --- */
 .program-window { position: fixed; right: 14px; top: 118px; width: 400px; max-width: calc(100vw - 28px); max-height: calc(100vh - 140px); overflow: auto; z-index: 1200; background: #0c1512; border: 2px solid #00ff9c; box-shadow: 0 0 0 2px #04231a, 0 14px 44px rgba(0,0,0,.8); color: #c8f5dc; }
@@ -1737,3 +1739,5 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .machine-ransom-hint { opacity: .85; }
 /* --- v1.1.16: читы отладки в настройках --- */
 .settings-cheat-head { margin-top: 14px; padding: 6px 8px; border: 1px solid #ffb020; color: #ffb020; font-weight: bold; letter-spacing: .08em; background: rgba(255,176,32,.08); }
+/* v1.1.17: крестик окна крупнее и всегда достижим */
+.modal__close { padding: 6px 12px; font-size: 18px; line-height: 1; }

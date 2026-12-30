@@ -99,7 +99,7 @@
         : 'Машина отключена: терминал недоступен.');
       return;
     }
-    // v1.1.16: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
+    // v1.1.17: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
     // машины и чипом атаки; раньше редирект в диспетчер блокировал вход в ПК под отчётом)
     if (!LOS.terminal.modal) {
       var modal = doc.createElement('div');
@@ -407,7 +407,7 @@
   LOS.terminal.bankGameTry = bankGameTry;
 
   LOS.terminal.close = function () {
-    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.1.16: окно программы не висит после закрытия терминала
+    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.1.17: окно программы не висит после закрытия терминала
     if (LOS.terminal.modal) {
       LOS.terminal.modal.classList.remove('is-open');
       LOS.terminal.openNodeId = null;

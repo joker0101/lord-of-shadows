@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.16: штамп сборки', LOS.BUILD === 'v1.1.16');
+    check('v1.1.17: штамп сборки', LOS.BUILD === 'v1.1.17');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3517,6 +3517,45 @@ function finish() {
     check('v1.1.16: читы — ∞ CPU в HUD, Режим Бога блокирует удаление, мгновенный захват без мини-игр',
       defOff && infOk && hudInf && godAv && godHide && noGodDeletes && capRing && capIsp,
       [defOff, infOk, hudInf, godAv, godHide, noGodDeletes, capRing, capIsp].join('/'));
+  })();
+
+
+  // ============================ v1.1.17: окна закрываются (Esc, крестик не уезжает), Князь ниже окон ============================
+  console.log('\n== v1.1.17 ==');
+  (() => {
+    const cssSrc = fs.readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const headRule = cssSrc.slice(cssSrc.indexOf('.modal__head {'), cssSrc.indexOf('.modal__head {') + 500);
+    const cssOk = headRule.indexOf('position: sticky') >= 0 && cssSrc.indexOf('.prince-strip { position: relative; z-index: 120') < 0;
+
+    LOS.newGame();
+    LOS.state.screen = 'game'; LOS.state.paused = false;
+    if (LOS.intro) LOS.intro.running = false;
+    [LOS.ui.machinePanel, LOS.ui.evolutionPanel, LOS.ui.musicPanel, LOS.ui.aboutPanel, LOS.ui.hidingModal, LOS.ui.dispatcherModal].forEach((p) => { if (p) p.classList.remove('is-open'); });
+    if (LOS.terminal && LOS.terminal.modal) LOS.terminal.modal.classList.remove('is-open');
+    if (LOS.ui.pausePanel) LOS.ui.pausePanel.classList.remove('is-open');
+    LOS.state.paused = false;
+
+    // Эволюция открывается, Esc её закрывает; второй Esc ставит паузу
+    if (LOS.ui.hudRefs.action_evolution) LOS.ui.hudRefs.action_evolution.dispatchEvent({ type: 'click' });
+    const evoOpened = !!(LOS.ui.evolutionPanel && LOS.ui.evolutionPanel.classList.contains('is-open'));
+    const keyHandlers = listeners['keydown'] || [];
+    keyHandlers.forEach((fn) => fn({ key: 'Escape', target: {} }));
+    const evoClosedByEsc = evoOpened && LOS.ui.evolutionPanel && !LOS.ui.evolutionPanel.classList.contains('is-open');
+    keyHandlers.forEach((fn) => fn({ key: 'Escape', target: {} }));
+    const escPauses = LOS.state.paused === true;
+    keyHandlers.forEach((fn) => fn({ key: 'Escape', target: {} }));
+    const escUnpauses = LOS.state.paused === false;
+
+    // Читы не сбрасываются новой игрой
+    LOS.setCheat('infCpu', true);
+    LOS.newGame();
+    const cheatPersists = LOS.state.cheats.infCpu === true && LOS.state.cpu >= 999999999;
+    LOS.setCheat('infCpu', false);
+    LOS.state.cpu = 500;
+
+    check('v1.1.17: крестик sticky, полоса Князя ниже окон, Esc закрывает эволюцию и ставит паузу, читы переживают новую игру',
+      cssOk && evoOpened && evoClosedByEsc && escPauses && escUnpauses && cheatPersists,
+      'css=' + cssOk + ' evo=' + evoOpened + '/' + evoClosedByEsc + ' esc=' + escPauses + '/' + escUnpauses + ' cheat=' + cheatPersists);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
