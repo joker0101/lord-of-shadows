@@ -1451,7 +1451,7 @@
   function updateHud() {
     var refs = LOS.ui.hudRefs;
     if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.2.0 чит ∞
-    if (refs.btc) refs.btc.textContent = String(Math.round(LOS.state.btc));
+    if (refs.btc) refs.btc.textContent = String(Math.round((LOS.state.btc || 0) * 100) / 100); // v1.3.0: BTC дробный
     if (refs.data) refs.data.textContent = String(Math.round(LOS.state.data));
     if (refs.influence) refs.influence.textContent = String(Math.round(LOS.state.influence));
     if (refs.detection) {
@@ -1471,6 +1471,22 @@
       }
     }
     if (refs.money) refs.money.textContent = String(Math.round(LOS.state.money || 0)); // v1.1.10
+    if (refs.cpu && refs.cpu.parentNode && refs.cpu.parentNode.parentNode && LOS.computeCapacity) {
+      if (!refs.computeWrap) {
+        var cwrap = global.document.createElement('div');
+        cwrap.className = 'hud-compute';
+        cwrap.innerHTML = '<span class="hud-compute__text"></span><div class="hud-compute__bar"><span class="hud-compute__mark"></span></div>';
+        refs.cpu.parentNode.parentNode.appendChild(cwrap);
+        refs.computeWrap = cwrap;
+        refs.computeText = cwrap.querySelector('.hud-compute__text');
+        refs.computeMark = cwrap.querySelector('.hud-compute__mark');
+      }
+      var capNow = LOS.computeCapacity(), reqNow = LOS.computeRequired();
+      var zoneNow = LOS.computeZone();
+      refs.computeText.textContent = 'FLOPS ' + capNow + '/' + reqNow;
+      refs.computeText.className = 'hud-compute__text hud-compute__text--' + zoneNow.id;
+      refs.computeMark.style.left = (reqNow > 0 ? Math.min(100, Math.round((capNow / (reqNow * 1.25)) * 100)) : 100) + '%';
+    }
     if (refs.clock) refs.clock.textContent = LOS.state.year + ' · ' + LOS.state.week;
     if (refs.action_speed1) {
       refs.action_speed1.classList.toggle('action-btn--active', LOS.state.speed === 1);
@@ -2238,9 +2254,12 @@
         '<div class="machine-drain machine-cpu">',
         '  <label>' + M.minerPct + ' <span class="machine-cpu-total-val">' + totalNow + '%</span></label>',
         '  <input type="range" id="machine-cpu-slider" min="' + bgNow + '" max="100" step="1" value="' + totalNow + '"' + (installedNow ? '' : ' disabled') + '>',
+        '  <label style="margin-top:8px">Разгон CPU <span class="machine-oc-val">' + ((LOS.state.overclock || {})[nodeId] || 0) + '%</span></label>',
+        '  <input type="range" id="machine-oc-slider" min="0" max="50" step="5" value="' + ((LOS.state.overclock || {})[nodeId] || 0) + '">',
+        '  <div class="machine-drain-hint">Разгон: больше FLOPS (⚡ +' + Math.round((node.power || 0) * ((LOS.state.overclock || {})[nodeId] || 0)) + ' с этого ПК), но выше температура и заметность.</div>',
         '  <div class="console-scale"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>',
         '  <div class="machine-drain-hint">' + M.cpuBase + ' ~' + LOS.baseOsPct(nodeId) + '% · ' + M.cpuOwner + ' ~' + LOS.ownerAvgPct(nodeId) + '% · ' + M.cpuYou + ' <b id="machine-cpu-you">' + wNow + '%</b></div>',
-        '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-cpu-yield">+' + LOS.minerYield(nodeId) + ' CPU/нед</b> · ' +
+        '  <div class="machine-drain-hint">' + M.minerYieldLabel + ' <b id="machine-cpu-yield">' + (installedNow ? ('+' + (LOS.minerYield(nodeId) / 250).toFixed(2) + ' BTC/нед') : ('+' + LOS.minerYield(nodeId) + ' CPU/нед')) + '</b> · ' +
           M.minerRiskLabel + ' <b id="machine-cpu-risk">' + (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед</b></div>',
         (installedNow ? '' : '  <div class="machine-drain-hint">' + M.minerNotInstalled + '</div>'),
         '  <div id="machine-install-anim" class="machine-install-anim" style="display:none"></div>',
@@ -2384,6 +2403,18 @@
     body.innerHTML = bodyHtml;
     Array.prototype.forEach.call(body.querySelectorAll('input[type="range"]'), paintRange);
     // Единая загрузка CPU: ползунок TOTAL — доход/риск/температура пересчитываются живьём
+    var ocSlider = body.querySelector('#machine-oc-slider');
+    if (ocSlider) {
+      ocSlider.addEventListener('input', function () {
+        paintRange(ocSlider);
+        var ocV = LOS.setOverclock(nodeId, Number(ocSlider.value));
+        var ocVal = body.querySelector('.machine-oc-val');
+        if (ocVal) ocVal.textContent = ocV + '%';
+        var thNow2 = LOS.thermal(node);
+        var tEl3 = body.querySelector('#machine-temp-val'); if (tEl3) tEl3.textContent = thNow2.temp + '°C';
+        var fEl3 = body.querySelector('#machine-fan-val'); if (fEl3) fEl3.textContent = thNow2.fanActive ? M.cpuFanOn.replace('{n}', String(thNow2.fanRpm)) : M.cpuFanPassive;
+      });
+    }
     var cpuSlider = body.querySelector('#machine-cpu-slider');
     if (cpuSlider) {
       cpuSlider.addEventListener('input', function () {
@@ -2399,7 +2430,7 @@
         var youEl = body.querySelector('#machine-cpu-you');
         if (youEl) youEl.textContent = w + '%';
         var yEl = body.querySelector('#machine-cpu-yield');
-        if (yEl) yEl.textContent = '+' + LOS.minerYield(nodeId) + ' CPU/нед';
+        if (yEl) yEl.textContent = '+' + (LOS.minerYield(nodeId) / 250).toFixed(2) + ' BTC/нед'; // v1.3.0: майнер → BTC
         var rEl = body.querySelector('#machine-cpu-risk');
         if (rEl) rEl.textContent = (100 * LOS.minerRisk(nodeId)).toFixed(2) + '%/нед';
         var th2 = LOS.thermal(node);
@@ -2769,11 +2800,12 @@
         html += '<svg class="evo-icon" viewBox="0 0 20 20"><path d="' + DATA.evolution.icons[mod.icon] + '" fill="none" stroke="' + branch.color + '" stroke-width="1.5"/></svg>';
         html += '<div class="evo-card__name">' + mod.name + '</div>';
         html += '<div class="evo-card__desc">' + mod.desc + '</div>';
-        html += '<div class="evo-card__cost">' + price + ' CPU' + (mod.dynamic ? ' (живая цена)' : '') + '</div>';
-        if (installed) html += '<div class="evo-card__state">Установлено</div>';
+        html += '<div class="evo-card__cost">' + price + ' CPU' + (mod.dynamic ? ' (живая цена)' : '') + ' · ⚡' + LOS.moduleFlops(mod) + ' FLOPS</div>'; // v1.3.0
+        if (installed) html += LOS.moduleActive(mod.id) ? '<div class="evo-card__state">Установлено</div>' : '<div class="evo-card__state evo-card__state--off">Заглушён · не хватает FLOPS</div>'; // v1.3.0
         else if (!reqMet) {
           var reqMod = mod.req ? LOS.moduleById(mod.req) : null;
           var reqText = reqMod ? reqMod.name : ('DATA ≥ ' + (mod.dataReq || 0));
+          if (mod.yearReq && (LOS.state.year || 1995) < mod.yearReq) reqText = 'видеокарты · ' + mod.yearReq + ' год'; // v1.3.0
           if (mod.req && mod.dataReq) reqText += ' · DATA ≥ ' + mod.dataReq;
           html += '<div class="evo-card__state">🔒 сначала: ' + reqText + '</div>';
         }
@@ -2782,6 +2814,20 @@
       });
       html += '</div></div>';
     });
+    // v1.3.0: мощность + инфраструктура (ЦОДы за ₽, наёмники за BTC, обменник)
+    var capE = LOS.computeCapacity(), reqE = LOS.computeRequired(), zoneE = LOS.computeZone();
+    html += '<div class="evo-infra"><div class="evo-infra-title">⚡ Вычислительная мощность</div>' +
+      '<div class="machine-row"><span>Мощность / нужно модулям</span><b>' + capE + ' / ' + reqE + ' FLOPS · ' + zoneE.label + '</b></div>' +
+      '<div class="machine-row"><span>Дата-центры · подземные ЦОДы</span><b>' + (LOS.state.dc || 0) + ' · ' + (LOS.state.bunker || 0) + '</b></div>' +
+      '<div class="machine-row"><span>Наёмники · вооружение</span><b>' + (LOS.state.army || 0) + ' отр. · ур. ' + (LOS.state.armyGear || 0) + '</b></div>' +
+      '<div class="machine-row"><span>Средства</span><b>' + Math.floor(LOS.state.money || 0) + ' ₽ · ' + (LOS.state.btc || 0).toFixed(2) + ' BTC</b></div>' +
+      '<div class="evo-infra-btns">' +
+      '<button type="button" class="btn" data-infra="dc">Дата-центр · 60000 ₽ (+2500 FLOPS)</button>' +
+      '<button type="button" class="btn" data-infra="bunker">Подземный ЦОД · 220000 ₽ (+7000 FLOPS)</button>' +
+      '<button type="button" class="btn" data-infra="squad">Отряд наёмников · 0.25 BTC</button>' +
+      '<button type="button" class="btn" data-infra="gear">Оружие отряду · 0.4 BTC</button>' +
+      '<button type="button" class="btn" data-infra="sell">Обменник: продать все BTC</button>' +
+      '</div><div class="machine-drain-hint">Не хватает FLOPS — захватывай узлы, разгоняй CPU в панели машины (тепло и заметность растут) или строй ЦОДы. Майнеры дают BTC: доход/250 в неделю.</div></div>';
     // ЯДРО КНЯЗЯ
     html += '<div class="evo-kernel"><div class="evo-kernel-title">' + DATA.evolution.kernelTitle + '</div><pre class="evo-kernel-src" id="evo-kernel-src"></pre></div>';
     body.innerHTML = html;
@@ -2794,6 +2840,14 @@
           if (LOS.audio) LOS.audio.sfx('inject', 0.6);
           renderEvolutionBody();
         }
+      });
+    });
+    body.querySelectorAll('[data-infra]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var kind = btn.getAttribute('data-infra');
+        var ok = kind === 'dc' ? LOS.buyDC('dc') : kind === 'bunker' ? LOS.buyDC('bunker') : kind === 'squad' ? LOS.buyMercSquad() : kind === 'gear' ? LOS.buyMercGear() : LOS.sellBtc();
+        if (ok && LOS.audio) LOS.audio.sfx('success', 0.5);
+        renderEvolutionBody();
       });
     });
     body.querySelectorAll('[data-mod]').forEach(function (card) {

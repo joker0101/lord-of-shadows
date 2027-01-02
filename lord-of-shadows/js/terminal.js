@@ -49,7 +49,8 @@
 
   // процедурная пиксель-картинка в SVG (без растров)
   LOS.terminal.renderPixelImage = function (entry) {
-    var img = LOS.proceduralPixelArt(entry.seed, 32, 24);
+    var vision = !!(LOS.canVision && LOS.canVision()); // v1.3.0: машинное зрение = настоящее изображение
+    var img = LOS.proceduralPixelArt(entry.seed, vision ? 64 : 32, vision ? 48 : 24);
     var w = img[0].length, h = img.length;
     var rects = [];
     for (var y = 0; y < h; y += 1) {
@@ -58,10 +59,10 @@
       }
     }
     return [
-      '<svg class="term-pixel-art" viewBox="0 0 ' + (w * 8) + ' ' + (h * 8) + '" xmlns="http://www.w3.org/2000/svg">',
+      '<svg class="term-pixel-art' + (vision ? ' term-vision-art' : '') + '" viewBox="0 0 ' + (w * 8) + ' ' + (h * 8) + '" xmlns="http://www.w3.org/2000/svg">',
       rects.join(''),
       '</svg>',
-      '<div class="term-note">▸ Декодан: ' + LOS.util.escapeHtml(entry.note || 'скрытое изображение') + '</div>'
+      '<div class="term-note">▸ ' + LOS.util.escapeHtml(vision ? ('Машинное зрение: распознано — ' + (entry.note || entry.name) + (entry.content && entry.content.length ? ' · текст скана: «' + entry.content.join(' ').slice(0, 90) + '»' : '')) : ('Декодан: ' + (entry.note || 'скрытое изображение'))) + '</div>'
     ].join('');
   };
 
@@ -243,6 +244,16 @@
     if (LOS.ransomLocked && LOS.ransomLocked(path)) {
       LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
         LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nФАЙЛ ЗАШИФРОВАН\nВладелец должен заплатить выкуп (баннер ниже).') + '</pre>' + bannerHtml;
+      return;
+    }
+    if (entry.type === 'camera') { // v1.3.0: видеокамера — фид только с машинным зрением
+      if (LOS.canVision && LOS.canVision()) {
+        LOS.terminal.paneEl.innerHTML = '<div class="term-camera"><div class="term-camera__feed"></div><div class="term-camera__meta">● REC · ' + LOS.util.escapeHtml(entry.name) + ' · LIVE</div></div>' +
+          '<pre class="term-content">' + LOS.util.escapeHtml(entry.name + '\n----------------------------------------\n' + (entry.content || []).join('\n') + '\nМашинное зрение: человек в кадре опознан, маршрут записан.') + '</pre>' + bannerHtml;
+      } else {
+        LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' + LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nВИДЕОПОТОК: только шум и помехи.\nНужна «Машинное зрение · уровень 1» (Эволюция → Манипуляция, с 1999 года — видеокарты).') + '</pre>';
+      }
+      addStealButton(path);
       return;
     }
     // декодер: старые картинки рисуются, личные фото раскрываются только текстом

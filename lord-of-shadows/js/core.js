@@ -16,7 +16,7 @@
   LOS.DATA = DATA;
   LOS.initialized = false;
   LOS._cleanups = [];
-  LOS.BUILD = 'v1.2.0';
+  LOS.BUILD = 'v1.3.0';
 
   // --- шина событий ---------------------------------------------------------
   var handlers = Object.create(null);
@@ -128,7 +128,13 @@
     agents: {},             // v1.2.0: нанятые через ICQ агенты id -> {week}
     finaleWon: false,       // v1.2.0: финал «Господство Князя» достигнут
     finaleHintShown: false, // v1.2.0: строка цели показана
-    heroldNext: 0           // v1.2.0: weekIndex следующего события HEROLD (0 = не запланировано)
+    heroldNext: 0,          // v1.2.0: weekIndex следующего события HEROLD (0 = не запланировано)
+    overclock: {},          // v1.3.0: разгон CPU по узлам, % (0–50)
+    moduleOrder: [],        // v1.3.0: порядок установки модулей (для FLOPS-бюджета)
+    dc: 0,                  // v1.3.0: дата-центры (+2500 FLOPS)
+    bunker: 0,              // v1.3.0: подземные ЦОДы (+7000 FLOPS)
+    army: 0,                // v1.3.0: отряды наёмников (чёрный рынок, BTC)
+    armyGear: 0             // v1.3.0: вооружение наёмников (0–3)
   };
 
   LOS.camera = null;
@@ -260,6 +266,12 @@
     LOS.state.finaleWon = false;
     LOS.state.finaleHintShown = false;
     LOS.state.heroldNext = 0;
+    LOS.state.overclock = {};
+    LOS.state.moduleOrder = [];
+    LOS.state.dc = 0;
+    LOS.state.bunker = 0;
+    LOS.state.army = 0;
+    LOS.state.armyGear = 0;
     LOS.state.nextCaptureInstant = false;
     LOS.state.markedId = null;
     LOS.state.miners = {};
@@ -343,7 +355,7 @@
     var base = cfg.noticeBase * Math.pow(drain / 10, 2) * (0.7 + 0.3 * node.defense);
     // модификаторы стелс-модулей
     var m = LOS.moduleMods();
-    return Math.max(0, base * (1 - m.noticeMult) * (LOS.agentHired('darkcoder') ? 0.7 : 1)); // v1.2.0: хакер
+    return Math.max(0, base * (1 - m.noticeMult) * (LOS.agentHired('darkcoder') ? 0.7 : 1) * (1 + (((LOS.state.overclock || {})[node.id]) || 0) / 100)); // v1.3.0: разгон заметнее
   };
 
   // --- Единая загрузка CPU и майнинг-контур (v1.1.6) -------------------------------
@@ -516,12 +528,14 @@
     var fanActive = year >= th.fanYear;
     var heatK = fanActive ? 0.9 : 1.4;
     var temp = Math.min(120, Math.round(30 + total * 0.5 + Math.max(0, total - th.noisyTotal) * heatK));
+    var ocNow = (LOS.state.overclock && n && LOS.state.overclock[n.id]) || 0; // v1.3.0: разгон греет
+    temp = Math.min(120, temp + Math.round(ocNow * 0.7));
     var rpm = 0;
     if (fanActive) {
       rpm = total <= 25 ? 850 : Math.round(850 + ((total - 25) / 75) * 4350);
       if (year >= th.quietYear) rpm = Math.round(rpm * 0.8);
     }
-    return { total: total, temp: temp, fanActive: fanActive, fanRpm: rpm, noisy: fanActive && total > th.noisyTotal };
+    return { total: total, temp: temp, fanActive: fanActive, fanRpm: rpm, noisy: fanActive && (total > th.noisyTotal || ocNow >= 30) };
   };
   LOS.noiseRisk = function (node) {
     var th = DATA.balance.thermal;
@@ -584,17 +598,17 @@
       avCostMult: 1,         // −10% (cheap)
       counterWindow: 0       // +0.5с/ур (window)
     };
-    if (mods['mod_spread_01']) m.captureMult *= 0.85;
-    if (mods['mod_thread_02']) m.captureSlots += 1;
-    if (mods['mod_read_02']) m.avChanceBonus += 0.05;
-    if (mods['mod_quiet_03']) m.captureDetection += 1;
-    if (mods['mod_resist_04']) m.failPenaltyMult *= 0.90;
-    if (mods['mod_decay_01']) m.detectionDecay += 0.05;
-    if (mods['mod_false_02']) m.detectionGrowMult *= 0.80;
-    if (mods['mod_crypt_03']) m.detectionGrowMult *= 0.90;
-    if (mods['mod_sig_04']) { m.detectionDecay += 0.10; m.noticeMult += 0.15; }
-    if (mods['mod_cheap_03']) m.avCostMult *= 0.90;
-    if (mods['mod_window_04']) m.counterWindow += 0.5;
+    if (LOS.moduleActive('mod_spread_01')) m.captureMult *= 0.85;
+    if (LOS.moduleActive('mod_thread_02')) m.captureSlots += 1;
+    if (LOS.moduleActive('mod_read_02')) m.avChanceBonus += 0.05;
+    if (LOS.moduleActive('mod_quiet_03')) m.captureDetection += 1;
+    if (LOS.moduleActive('mod_resist_04')) m.failPenaltyMult *= 0.90;
+    if (LOS.moduleActive('mod_decay_01')) m.detectionDecay += 0.05;
+    if (LOS.moduleActive('mod_false_02')) m.detectionGrowMult *= 0.80;
+    if (LOS.moduleActive('mod_crypt_03')) m.detectionGrowMult *= 0.90;
+    if (LOS.moduleActive('mod_sig_04')) { m.detectionDecay += 0.10; m.noticeMult += 0.15; }
+    if (LOS.moduleActive('mod_cheap_03')) m.avCostMult *= 0.90;
+    if (LOS.moduleActive('mod_window_04')) m.counterWindow += 0.5;
     return m;
   };
 
@@ -690,7 +704,7 @@
   LOS.launchProgram = function (fileId, nodeId) {
     var n = nodeById(nodeId);
     if (!n || !n.owned || n.lost) return false;
-    if (!LOS.state.modules['mod_launch_01']) { LOS.addLog('📺 Нужен модуль «Запуск программ» (Эволюция → Манипуляция) — 2300 CPU.'); return false; }
+    if (!LOS.moduleActive('mod_launch_01')) { LOS.addLog('📺 Нужен активный модуль «Запуск программ» (Эволюция → Манипуляция) — 2300 CPU и достаточно FLOPS.'); return false; }
     var f = null;
     (n.files || []).forEach(function (x) { if (x.id === fileId) f = x; });
     if (!f && DATA.terminal && DATA.terminal.files) f = DATA.terminal.files[fileId] || null;
@@ -791,6 +805,106 @@
     LOS.bus.emit('state:change');
     return true;
   };
+
+  // --- v1.3.0: вычислительная мощность (FLOPS), разгон, ЦОДы, биткоины, наёмники ---
+  LOS.BTC_RATE = 45000; // ₽ за 1 BTC в обменнике
+  LOS.nodeFlops = function (node) {
+    if (!node || !node.owned || node.lost || node.offline || node.hidden) return 0;
+    var oc = (LOS.state.overclock && LOS.state.overclock[node.id]) || 0;
+    return Math.round((node.power || 0) * 100 * (1 + oc / 100));
+  };
+  LOS.computeCapacity = function () {
+    var sum = (LOS.state.dc || 0) * 2500 + (LOS.state.bunker || 0) * 7000;
+    Object.keys(LOS.state.nodes).forEach(function (id) { sum += LOS.nodeFlops(LOS.state.nodes[id]); });
+    return sum;
+  };
+  LOS.moduleFlops = function (mod) {
+    if (!mod) return 0;
+    if (mod.flops) return mod.flops;
+    return Math.max(200, Math.min(3200, Math.round((mod.cost || 250) * 0.8 / 100) * 100));
+  };
+  LOS.moduleOrderList = function () {
+    var ord = (LOS.state.moduleOrder || []).filter(function (id) { return !!LOS.state.modules[id]; });
+    Object.keys(LOS.state.modules).forEach(function (id) { if (ord.indexOf(id) < 0) ord.push(id); });
+    return ord;
+  };
+  LOS.computeRequired = function () {
+    var sum = 0;
+    LOS.moduleOrderList().forEach(function (id) { sum += LOS.moduleFlops(LOS.moduleById(id)); });
+    return sum;
+  };
+  // модуль активен, если в порядке покупки его потребность укладывается в мощность
+  LOS.moduleActive = function (id) {
+    if (!LOS.state.modules[id]) return false;
+    var cap = LOS.computeCapacity(), acc = 0, ord = LOS.moduleOrderList();
+    for (var k = 0; k < ord.length; k += 1) {
+      var need = LOS.moduleFlops(LOS.moduleById(ord[k]));
+      if (ord[k] === id) return acc + need <= cap;
+      acc += need;
+    }
+    return false;
+  };
+  LOS.computeZone = function () {
+    var req = LOS.computeRequired();
+    if (req <= 0) return { id: 'green', label: 'OK', ratio: 99 };
+    var r = LOS.computeCapacity() / req;
+    if (r >= 1.25) return { id: 'green', label: 'OK ×' + r.toFixed(2), ratio: r };
+    if (r >= 1) return { id: 'yellow', label: 'Впритык ×' + r.toFixed(2), ratio: r };
+    return { id: 'red', label: 'ДЕФИЦИТ ×' + r.toFixed(2), ratio: r };
+  };
+  LOS.setOverclock = function (nodeId, pct) {
+    var v = Math.max(0, Math.min(50, Math.round(Number(pct) || 0)));
+    if (!LOS.state.overclock) LOS.state.overclock = {};
+    if (v > 0) LOS.state.overclock[nodeId] = v; else delete LOS.state.overclock[nodeId];
+    LOS.bus.emit('state:change');
+    return v;
+  };
+  LOS.buyDC = function (kind) {
+    var isBunker = kind === 'bunker';
+    var cost = isBunker ? 220000 : 60000;
+    var caps = isBunker ? 3 : 6;
+    var cur = isBunker ? (LOS.state.bunker || 0) : (LOS.state.dc || 0);
+    if (cur >= caps) { LOS.addLog('🏭 Лимит «' + (isBunker ? 'подземных ЦОДов' : 'дата-центров') + '» достигнут (' + caps + ').'); return false; }
+    if ((LOS.state.money || 0) < cost) { LOS.addLog('🏭 Не хватает денег: ' + (isBunker ? 'подземный ЦОД' : 'дата-центр') + ' стоит ' + cost + ' ₽, у тебя ' + Math.floor(LOS.state.money || 0) + ' ₽.'); return false; }
+    LOS.state.money -= cost;
+    if (isBunker) LOS.state.bunker = cur + 1; else LOS.state.dc = cur + 1;
+    LOS.addLog('🏭 Построен ' + (isBunker ? 'подземный ЦОД' : 'дата-центр') + ' за ' + cost + ' ₽: +' + (isBunker ? 7000 : 2500) + ' FLOPS. Вычислительная мощность: ' + LOS.computeCapacity() + ' FLOPS.');
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.buyMercSquad = function () {
+    if ((LOS.state.army || 0) >= 12) { LOS.addLog('🎖 Лимит отрядов наёмников — 12.'); return false; }
+    if ((LOS.state.btc || 0) < 0.25) { LOS.addLog('🎖 Отряд наёмников на чёрном рынке стоит 0.25 BTC. Сейчас у тебя ' + (LOS.state.btc || 0).toFixed(2) + ' BTC — добывай майнерами.'); return false; }
+    LOS.state.btc = Math.round(((LOS.state.btc || 0) - 0.25) * 100) / 100;
+    LOS.state.army = (LOS.state.army || 0) + 1;
+    LOS.addLog('🎖 Нанят отряд наёмников за 0.25 BTC (чёрный рынок). Отрядов: ' + LOS.state.army + '. Они будут срывать AV-атаки на твоих узлах.');
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.buyMercGear = function () {
+    if ((LOS.state.armyGear || 0) >= 3) { LOS.addLog('🎖 Вооружение наёмников уже максимальное.'); return false; }
+    if ((LOS.state.btc || 0) < 0.4) { LOS.addLog('🎖 Оружие отряду стоит 0.4 BTC. Сейчас у тебя ' + (LOS.state.btc || 0).toFixed(2) + ' BTC.'); return false; }
+    LOS.state.btc = Math.round(((LOS.state.btc || 0) - 0.4) * 100) / 100;
+    LOS.state.armyGear = (LOS.state.armyGear || 0) + 1;
+    LOS.addLog('🎖 Вооружение наёмников усилено (уровень ' + LOS.state.armyGear + ') за 0.4 BTC.');
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.sellBtc = function () {
+    var b = LOS.state.btc || 0;
+    if (b <= 0) { LOS.addLog('💱 Обменник: биткоинов нет. Майнеры добывают BTC из нагрузки узлов.'); return false; }
+    var gain = Math.round(b * LOS.BTC_RATE);
+    LOS.state.btc = 0;
+    LOS.state.money = (LOS.state.money || 0) + gain;
+    LOS.addLog('💱 Обменник: продано ' + b.toFixed(2) + ' BTC за ' + gain + ' ₽ (курс ' + LOS.BTC_RATE + ' ₽/BTC).');
+    LOS.bus.emit('state:change');
+    LOS.save();
+    return true;
+  };
+  LOS.canVision = function () { return LOS.moduleActive('mod_vision_01'); };
 
   LOS.tryCaptureNode = function (nodeId) {
     var n = nodeById(nodeId);
@@ -1314,6 +1428,7 @@
 
   LOS.moduleReqMet = function (mod) {
     if (!mod) return false;
+    if (mod.yearReq && (LOS.state.year || 1995) < mod.yearReq) return false; // v1.3.0: видеокарты = 1999+
     if (mod.dataReq && LOS.state.data < mod.dataReq) return false;
     return !mod.req || !!LOS.state.modules[mod.req];
   };
@@ -1331,6 +1446,8 @@
     if (LOS.state.cpu < price) return false;
     LOS.state.cpu -= price;
     LOS.state.modules[modId] = true;
+    if (!LOS.state.moduleOrder) LOS.state.moduleOrder = [];
+    if (LOS.state.moduleOrder.indexOf(modId) < 0) LOS.state.moduleOrder.push(modId); // v1.3.0: FLOPS-очередь
     // вплетение в исходник ядра
     LOS.state.kernelSrc.push('#include <' + mod.id + '.asm>'); // стабильный id, не человеческое имя
     LOS.state.kernelSrc.push('patch("' + mod.id + '");');
@@ -1556,7 +1673,7 @@
   };
 
   // --- шантаж: шифрование ценных файлов и баннер выкупа (v1.2.0) ---
-  LOS.ransomModuleInstalled = function () { return !!LOS.state.modules['mod_ransom_02']; };
+  LOS.ransomModuleInstalled = function () { return LOS.moduleActive('mod_ransom_02'); }; // v1.3.0: FLOPS-гейт
   LOS.valuableFilesFor = function (nodeId) {
     return Object.keys(DATA.terminal.files).filter(function (pth) {
       var f = DATA.terminal.files[pth];
@@ -1752,7 +1869,7 @@
 
   // --- декодирование изображений (procedural pixel-art, без растров) --------
   LOS.canDecode = function () {
-    return !!(LOS.state.modules['mod_decode_01'] && LOS.state.data >= 3);
+    return !!(LOS.moduleActive('mod_decode_01') && LOS.state.data >= 3); // v1.3.0: работает только при достаточном FLOPS
   };
 
   LOS.decodeImage = function (entry) {
@@ -1975,20 +2092,25 @@
       }
     });
     // доход owned-узлов
-    var inc = 0;
+    var inc = 0, btcInc = 0; // v1.3.0: майнеры дают BTC (труднее: yield/250), остальные узлы — CPU
     Object.keys(LOS.state.nodes).forEach(function (id) {
       var n = LOS.state.nodes[id];
       if (n.owned && !n.hidden && !n.lost && !n.offline) {
-        var i = (LOS.state.minerSchedule[id] && LOS.minerInstalled(id)) ? LOS.weekMinerYield(id) : LOS.nodeIncome(n);
-        inc += i;
+        var isMinerNode = !!(LOS.state.minerSchedule[id] && LOS.minerInstalled(id));
+        var i = isMinerNode ? LOS.weekMinerYield(id) : LOS.nodeIncome(n);
+        if (isMinerNode) btcInc += i / 250; else inc += i;
         if (n.quiet > 0) n.quiet -= 1;
       }
     });
     // ТИШИНА: ТИШИНА режет доход недели вдвое (floor по сумме); M2: метка +3 после этого множителя
-    if (LOS.state.ghost) inc = Math.floor(inc * 0.5);
+    if (LOS.state.ghost) { inc = Math.floor(inc * 0.5); btcInc *= 0.5; }
     if (LOS.throttleActive()) inc = Math.floor(inc * DATA.balance.throttle.incomeMult);
     if (inc > 0) {
       LOS.state.cpu += inc;
+      LOS.bus.emit('state:change');
+    }
+    if (btcInc > 0) {
+      LOS.state.btc = Math.round(((LOS.state.btc || 0) + btcInc) * 100) / 100;
       LOS.bus.emit('state:change');
     }
     // детекция: прирост × модификатор, спад от decay-модулей
@@ -2051,6 +2173,24 @@
     }
     LOS.tickCaptures();
     if (LOS.state.patchLoad > 0) LOS.state.patchLoad -= 1; // нагрузка после самопатча держится 1 тик
+    // v1.3.0: наёмники срывают живые AV-атаки на наших узлах
+    if ((LOS.state.army || 0) > 0) {
+      var disruptCh = Math.min(0.85, LOS.state.army * (0.15 + 0.10 * (LOS.state.armyGear || 0)));
+      Object.keys(LOS.state.nodes).forEach(function (id) {
+        var an = LOS.state.nodes[id];
+        if (an.owned && !an.lost && an.countdownSec !== null && an.countdownSec !== undefined && an.countdownSec > 0 && Math.random() < disruptCh) {
+          an.countdownSec = null; an.countdown = null; an._avWarned5 = false;
+          LOS.addLog('🎖 Наёмники сорвали AV-атаку на ' + an.name + ' (засада у входа в узел сработала).');
+          LOS.bus.emit('av:dispatchwin', { nodeId: id, mask: 'raw' });
+        }
+      });
+    }
+    // v1.3.0: переход в красную зону мощности — предупреждение один раз
+    var flopsZoneNow = LOS.computeZone().id;
+    if (flopsZoneNow === 'red' && LOS.state._flopsZone !== 'red') {
+      LOS.addLog('🔋 Не хватает вычислительной мощности (' + LOS.computeCapacity() + '/' + LOS.computeRequired() + ' FLOPS): последние модули заглушены. Захватывайте узлы, разгоняйте CPU или стройте ЦОДы.');
+    }
+    LOS.state._flopsZone = flopsZoneNow;
     // v1.2.0: зарплата агентов — нечем платить, агент уходит
     Object.keys(LOS.state.agents || {}).forEach(function (aid) {
       var sal = LOS.agentSalary(aid);
@@ -2174,6 +2314,12 @@
         finaleWon: !!LOS.state.finaleWon,
         finaleHintShown: !!LOS.state.finaleHintShown,
         heroldNext: LOS.state.heroldNext || 0,
+        overclock: LOS.state.overclock || {},
+        moduleOrder: LOS.state.moduleOrder || [],
+        dc: LOS.state.dc || 0,
+        bunker: LOS.state.bunker || 0,
+        army: LOS.state.army || 0,
+        armyGear: LOS.state.armyGear || 0,
         nodes: {}
       };
       Object.keys(LOS.state.nodes).forEach(function (id) {
@@ -2255,6 +2401,12 @@
       LOS.state.finaleWon = !!data.finaleWon;
       LOS.state.finaleHintShown = !!data.finaleHintShown;
       LOS.state.heroldNext = data.heroldNext || 0;
+      LOS.state.overclock = data.overclock || {};
+      LOS.state.moduleOrder = data.moduleOrder || [];
+      LOS.state.dc = data.dc || 0;
+      LOS.state.bunker = data.bunker || 0;
+      LOS.state.army = data.army || 0;
+      LOS.state.armyGear = data.armyGear || 0;
       if (typeof data.autoMode === 'boolean') LOS.settings.autoMode = data.autoMode;
       if (LOS.audio) LOS.audio.setAutoMode(LOS.settings.autoMode !== false);
       if (data.nodes) {

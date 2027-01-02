@@ -828,7 +828,7 @@ function finish() {
   check('тихий: доход ×0.5', LOS.nodeIncome(pc) === 0.5 || LOS.nodeIncome(pc) === 1, String(LOS.nodeIncome(pc)));
 
   // эволюция-модули
-  check('эволюция: 22 модуля (v1.1.14: +«Запуск программ»)', DATA.evolution.modules.length === 22);
+  check('эволюция: 23 модуля (v1.3.0: +«Машинное зрение»)', DATA.evolution.modules.length === 23);
   check('эволюция: модуль thread locked (требует spread)', LOS.moduleReqMet(LOS.moduleById('mod_thread_02')) === false);
   LOS.state.cpu = 5000;
   const before = LOS.state.cpu;
@@ -1326,7 +1326,7 @@ function finish() {
 
     // Блок 5: все desc человеческие и реально попадают в панель эволюции.
     fresh(); LOS.state.cpu = 10000; LOS.state.data = 3;
-    check('v1.1.1: у 22 модулей есть понятное desc', DATA.evolution.modules.length === 22 && DATA.evolution.modules.every((m) =>
+    check('v1.1.1: у 23 модулей есть понятное desc', DATA.evolution.modules.length === 23 && DATA.evolution.modules.every((m) =>
       typeof m.desc === 'string' && m.desc.length >= 25 && !/\/ур|detect/i.test(m.desc)));
     check('v1.1.1: DATA ≥3 действительно требуется декодеру', LOS.moduleReqMet(LOS.moduleById('mod_decode_01')));
     LOS.state.data = 0;
@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.2.0: штамп сборки', LOS.BUILD === 'v1.2.0');
+    check('v1.3.0: штамп сборки', LOS.BUILD === 'v1.3.0');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -1985,14 +1985,14 @@ function finish() {
     check('v1.1.4: подпись «LOST», offline снят', label('PC-02') === 'PC-02 · LOST' && LOS.state.nodes['PC-02'].offline === false, label('PC-02'));
 
     // профили и файлы
-    const TYPES = ['text', 'image', 'program', 'archive'];
+    const TYPES = ['text', 'image', 'program', 'archive', 'camera']; // v1.3.0: видеокамеры
     check('v1.1.4: профиль у каждого PC-01…PC-09', pcs.every((id) => P[id] && P[id].owner && P[id].bio) &&
       new Set(pcs.map((id) => P[id].owner)).size === pcs.length);
     check('v1.1.4: ≥6 файлов у каждого, поля name/type/valuable/content',
       pcs.every((id) => P[id].files.length >= 6 && P[id].files.every((f) =>
         f.name && TYPES.indexOf(f.type) >= 0 && typeof f.valuable === 'boolean' && f.content.length > 0)));
     check('v1.1.4: у каждого ПК 1–2 ценных файла',
-      pcs.every((id) => { const n = P[id].files.filter((f) => f.valuable).length; return n >= 1 && n <= 2; }));
+      pcs.every((id) => { const n = P[id].files.filter((f) => f.valuable).length; return n >= 1 && n <= (id === 'PC-01' ? 3 : 2); })); // v1.3.0: у PC-01 +камера (ценная)
     const names = [].concat(...pcs.map((id) => P[id].files.map((f) => f.name)));
     const bodies = [].concat(...pcs.map((id) => P[id].files.map((f) => f.content.join('|'))));
     check('v1.1.4: личные файлы разных ПК не повторяются (имена и тексты)',
@@ -3657,6 +3657,81 @@ function finish() {
     LOS.newGame();
     check('v1.2.0 B: новая игра сбрасывает агентов/финал/HEROLD-график',
       !LOS.agentHired('sysadminz') && LOS.state.finaleWon === false && !LOS.state.heroldNext);
+  })();
+
+
+  // ============================ v1.3.0 (этап 9): FLOPS, разгон, BTC-майнеры, ЦОДы/наёмники, машинное зрение ============================
+  console.log('\n== v1.3.0 ==');
+  (() => {
+    const cssSrc30 = fs.readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    const uiSrc30 = fs.readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    check('v1.3.0 A: HUD-шкала FLOPS и ползунок разгона в UI',
+      cssSrc30.indexOf('.hud-compute') >= 0 && uiSrc30.indexOf('machine-oc-slider') >= 0 && uiSrc30.indexOf('hud-compute__text--') >= 0);
+    // стартовая мощность: PC-01..03 (power=10) + SW-LAN (50) = 8000
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    check('v1.3.0 A: стартовая мощность = сумма owned-узлов ×100', LOS.computeCapacity() === 8000, 'cap=' + LOS.computeCapacity());
+    check('v1.3.0 A: FLOPS модулей ~0.8× цены, округление до сотен',
+      LOS.moduleFlops(LOS.moduleById('mod_decode_01')) === 200 && LOS.moduleFlops(LOS.moduleById('mod_launch_01')) === 1800,
+      LOS.moduleFlops(LOS.moduleById('mod_decode_01')) + '/' + LOS.moduleFlops(LOS.moduleById('mod_launch_01')));
+    // порядок и глушение при дефиците: только PC-01 (1000 FLOPS)
+    Object.keys(LOS.state.nodes).forEach((id) => { const nn = LOS.state.nodes[id]; nn.owned = (id === 'PC-01'); nn.drain = 0; });
+    LOS.state.modules = { 'mod_decode_01': true, 'mod_launch_01': true, 'mod_miner_01': true };
+    LOS.state.moduleOrder = ['mod_decode_01', 'mod_launch_01', 'mod_miner_01'];
+    check('v1.3.0 A: при дефиците FLOPS поздние модули заглушены, зона красная',
+      LOS.moduleActive('mod_decode_01') === true && LOS.moduleActive('mod_launch_01') === false && LOS.computeZone().id === 'red',
+      LOS.computeZone().label);
+    LOS.state.nodes['SW-LAN'].owned = true;
+    check('v1.3.0 A: захват узла поднимает мощность и оживляет модуль', LOS.moduleActive('mod_launch_01') === true);
+    // разгон CPU
+    const pc1 = LOS.state.nodes['PC-01'];
+    pc1.drain = 50; // заметность считается от нагрузки майнера
+    const t0 = LOS.thermal(pc1).temp;
+    const n0 = LOS.nodeNoticeChance(pc1);
+    LOS.setOverclock('PC-01', 50);
+    check('v1.3.0 A: разгон +50% — больше FLOPS, жарче и заметнее',
+      LOS.nodeFlops(pc1) === 1500 && LOS.thermal(pc1).temp > t0 && n0 > 0 && Math.abs(LOS.nodeNoticeChance(pc1) / n0 - 1.5) < 0.001,
+      'flops=' + LOS.nodeFlops(pc1) + ' t ' + t0 + '->' + LOS.thermal(pc1).temp + ' notice ' + n0 + '->' + LOS.nodeNoticeChance(pc1));
+    // майнеры добывают BTC, а не CPU
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    Object.keys(LOS.state.nodes).forEach((id) => { const nn = LOS.state.nodes[id]; nn.owned = (id === 'PC-01'); nn.drain = 0; });
+    const mp1 = LOS.state.nodes['PC-01']; mp1.drain = 80;
+    LOS.state.miners['PC-01'] = true;
+    LOS.state.minerSchedule['PC-01'] = [80, 80, 80, 80];
+    LOS.state.cpu = 0; LOS.state.btc = 0;
+    LOS.tickWeek();
+    check('v1.3.0 B: майнер даёт BTC (yield/250), а не CPU',
+      LOS.state.btc > 0 && LOS.state.btc < 0.05 && LOS.state.cpu === 0, 'btc=' + LOS.state.btc + ' cpu=' + LOS.state.cpu);
+    // обменник, ЦОД за ₽, отряд и оружие за BTC
+    LOS.state.btc = 2; LOS.state.money = 10000;
+    const sellOk = LOS.sellBtc() === true && LOS.state.btc === 0 && LOS.state.money === 100000;
+    LOS.state.money = 70000;
+    const capBeforeDc = LOS.computeCapacity();
+    const dcOk = LOS.buyDC('dc') === true && LOS.state.dc === 1 && LOS.computeCapacity() === capBeforeDc + 2500 && LOS.state.money === 10000;
+    const dcFail = LOS.buyDC('dc') === false;
+    LOS.state.btc = 0.3;
+    const sqOk = LOS.buyMercSquad() === true && LOS.state.army === 1 && Math.abs(LOS.state.btc - 0.05) < 1e-9;
+    LOS.state.btc = 0.5;
+    const gearOk = LOS.buyMercGear() === true && LOS.state.armyGear === 1;
+    check('v1.3.0 B/C: обменник BTC→₽, ЦОД за ₽, отряд и оружие за BTC', sellOk && dcOk && dcFail && sqOk && gearOk,
+      'sell=' + sellOk + ' dc=' + dcOk + '/' + dcFail + ' sq=' + sqOk + ' gear=' + gearOk);
+    // машинное зрение: видеокарты (1999+) + декодер
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.state.cpu = 100000; LOS.state.data = 10; LOS.state.year = 1998;
+    LOS.state.modules = { 'mod_decode_01': true }; LOS.state.moduleOrder = ['mod_decode_01'];
+    const vis98 = LOS.buyModule('mod_vision_01');
+    LOS.state.year = 1999;
+    const vis99 = LOS.buyModule('mod_vision_01');
+    check('v1.3.0 D: «Машинное зрение» доступно с 1999 и при декодере',
+      vis98 === false && vis99 === true && LOS.canVision() === true, '98=' + vis98 + ' 99=' + vis99);
+    // сейв: разгон/ЦОДы/наёмники переживают; новая игра сбрасывает
+    LOS.newGame(); LOS.state.screen = 'game';
+    LOS.setOverclock('PC-02', 25); LOS.state.dc = 2; LOS.state.army = 3;
+    LOS.save(); LOS.load();
+    check('v1.3.0: сейв хранит разгон, ЦОДы и наёмников',
+      (LOS.state.overclock['PC-02'] || 0) === 25 && LOS.state.dc === 2 && LOS.state.army === 3);
+    LOS.newGame();
+    check('v1.3.0: новая игра сбрасывает разгон/ЦОДы/наёмников',
+      !LOS.state.dc && !LOS.state.army && Object.keys(LOS.state.overclock).length === 0);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));
