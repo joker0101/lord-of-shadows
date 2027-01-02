@@ -1954,7 +1954,7 @@ function finish() {
     const P = DATA.terminal.personas;
     if (LOS.av.open) LOS.av.close(false);
     LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
-    check('v1.1.18: штамп сборки', LOS.BUILD === 'v1.1.18');
+    check('v1.2.0: штамп сборки', LOS.BUILD === 'v1.2.0');
 
     // статусы
     const label = (id) => { LOS.bus.emit('network:change'); LOS.ui.updateLabels(); return LOS.ui.labels[id].textContent; };
@@ -3587,6 +3587,76 @@ function finish() {
       ui118.indexOf("classList.toggle('node-attacked'") >= 0 && css118.indexOf('@keyframes nodeAttackedBlink') >= 0);
     check('v1.1.18 п.8: пауза центрирована — pauseJitter не теряет translate(-50%,-50%)',
       css118.indexOf('@keyframes pauseJitter') >= 0 && css118.indexOf('translate(-50%,-50%)') >= 0);
+  })();
+
+  // ============================ v1.2.0 (этап 8): агенты ICQ, финал, HEROLD, фикс мигания/ползунков ============================
+  console.log('\n== v1.2.0 ==');
+  (() => {
+    const uiSrc20 = fs.readFileSync('lord-of-shadows/js/ui.js', 'utf8');
+    const cssSrc20 = fs.readFileSync('lord-of-shadows/css/style.css', 'utf8');
+    check('v1.2.0 A: мигание только при живом отсчёте (условие по состоянию + !!, синхронизация countdown в сцену; ползунки крупнее)',
+      uiSrc20.indexOf('!!(stNode && stNode.owned') >= 0 && uiSrc20.indexOf('sn.countdownSec = n.countdownSec') >= 0 &&
+      cssSrc20.indexOf('width: 20px; height: 28px') >= 0 && uiSrc20.indexOf('_rangeDrag') >= 0);
+    // агенты: найм/увольнение/зарплата/эффекты
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.paused = false;
+    LOS.state.cpu = 100000;
+    const node20 = LOS.state.nodes['PC-01'];
+    node20.owned = true; node20.lost = false; node20.offline = false; node20.quiet = 0; node20.drain = 50;
+    const incNoAgent = LOS.nodeIncome(node20);
+    const noticeNoAgent = LOS.nodeNoticeChance(node20);
+    const hireOk = LOS.hireAgent('darkcoder') === true && LOS.agentHired('darkcoder') && LOS.state.cpu === 98500;
+    const hireAgain = LOS.hireAgent('darkcoder') === false;
+    const noticeHacker = LOS.nodeNoticeChance(node20);
+    const buhOk = LOS.hireAgent('buhgalter') === true && LOS.nodeIncome(node20) === Math.round(incNoAgent * 1.15);
+    const guardOk = LOS.hireAgent('nightguard') === true && LOS.effDefense(node20) === Math.min(6, node20.defense + 1);
+    check('v1.2.0 B: агенты — найм за CPU, хакер −30% заметности, бухгалтер +15% доход, охранник +1 эфф. защита',
+      hireOk && hireAgain && buhOk && guardOk && noticeNoAgent > 0 && Math.abs(noticeHacker / noticeNoAgent - 0.7) < 0.001,
+      'notice ' + noticeNoAgent + '->' + noticeHacker + ' inc ' + incNoAgent);
+    check('v1.2.0 B: увольнение бесплатно и снимает эффекты',
+      LOS.fireAgent('buhgalter') === true && !LOS.agentHired('buhgalter') && LOS.nodeIncome(node20) === incNoAgent);
+    // зарплата в weekly-tick: drain=0 → доход 0, CPU меняется ровно на −зарплату sysadmin (100)
+    LOS.fireAgent('darkcoder'); LOS.fireAgent('nightguard');
+    LOS.state.cpu = 100000; node20.drain = 0;
+    Object.keys(LOS.state.nodes).forEach((id) => { const nn = LOS.state.nodes[id]; if (id !== 'PC-01') { nn.owned = false; nn.drain = 0; } });
+    const sysOk = LOS.hireAgent('sysadminz') === true;
+    const cpuBeforeSal = LOS.state.cpu;
+    LOS.tickWeek();
+    check('v1.2.0 B: зарплата сисадмина 100 CPU/нед списывается в тике',
+      sysOk && LOS.state.cpu === cpuBeforeSal - 100, 'cpu ' + cpuBeforeSal + '->' + LOS.state.cpu);
+    // сисадмин: старт AV-атаки ×1.5 к отсчёту
+    LOS.state.year = 1998; LOS.state.cpu = 100000;
+    node20.countdownSec = null; node20.countdown = null; node20.nextUpdate = 1; node20.defense = 2;
+    LOS.tickAv();
+    const expectCd = Math.round(Math.max(18, 48 - 4 * (2 - 1)) * 1.5);
+    check('v1.2.0 B: сисадмин — AV-отсчёт при старте ×1.5', node20.countdownSec === expectCd, 'cdSec=' + node20.countdownSec + ' expect=' + expectCd);
+    // HEROLD по расписанию
+    LOS.newGame(); LOS.state.screen = 'game';
+    LOS.state.year = 1997;
+    LOS.state.weekIndex = 100;
+    LOS.state.heroldNext = 100;
+    const cand20 = LOS.state.nodes['PC-03'];
+    cand20.owned = false; cand20.lost = false; cand20.hidden = false; cand20.visible = true;
+    Object.keys(LOS.state.nodes).forEach((id) => { const nn = LOS.state.nodes[id]; if (id !== 'PC-03' && (nn.kind === 'pc' || nn.kind === 'switch')) nn.owned = true; });
+    LOS.tickWeek();
+    const heroldNodes = Object.keys(LOS.state.nodes).filter((id) => LOS.state.nodes[id].herold);
+    check('v1.2.0 D: HEROLD захватил свободный узел по тику', heroldNodes.length === 1 && heroldNodes[0] === 'PC-03' && LOS.state.heroldNext > LOS.state.weekIndex, heroldNodes.join(','));
+    // финал
+    LOS.newGame(); LOS.state.screen = 'game';
+    Object.keys(LOS.state.nodes).forEach((id) => { const n = LOS.state.nodes[id]; if (n.kind === 'isp') { n.owned = true; n.lost = false; n.hidden = false; } });
+    LOS.state.nodes['BANK-1'].owned = true; LOS.state.nodes['BANK-1'].lost = false; LOS.state.nodes['BANK-1'].hidden = false;
+    check('v1.2.0 C: финал при всех провайдерах + BANK-1, один раз',
+      LOS.checkFinale() === true && LOS.state.finaleWon === true && LOS.checkFinale() === false);
+    // сейв: агенты + herold + финал переживают
+    LOS.newGame(); LOS.state.screen = 'game'; LOS.state.cpu = 100000;
+    LOS.hireAgent('sysadminz');
+    LOS.state.nodes['PC-05'].herold = true;
+    LOS.save(); LOS.load();
+    check('v1.2.0 B/D: сейв хранит агентов и метку HEROLD',
+      LOS.agentHired('sysadminz') === true && LOS.state.nodes['PC-05'].herold === true);
+    LOS.fireAgent('sysadminz');
+    LOS.newGame();
+    check('v1.2.0 B: новая игра сбрасывает агентов/финал/HEROLD-график',
+      !LOS.agentHired('sysadminz') && LOS.state.finaleWon === false && !LOS.state.heroldNext);
   })();
 
   console.log('\n' + (failures === 0 ? 'Все проверки пройдены ✓' : failures + ' проверок провалено ✗'));

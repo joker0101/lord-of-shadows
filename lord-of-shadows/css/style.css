@@ -409,7 +409,7 @@ body {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
-  position: sticky; /* v1.1.18: заголовок с крестиком не уезжает при прокрутке окна */
+  position: sticky; /* v1.2.0: заголовок с крестиком не уезжает при прокрутке окна */
   top: 0;
   z-index: 6;
 }
@@ -958,7 +958,7 @@ body {
 .machine-svg {
   width: 100%;
   height: auto;
-  max-width: none; /* v1.1.18 п.3: миниатюра заполняет окошко */
+  max-width: none; /* v1.2.0 п.3: миниатюра заполняет окошко */
 }
 .machine-stats {
   display: flex;
@@ -998,9 +998,10 @@ body {
 /* v1.1.7: единый консольный ползунок — тёмная дорожка, зелёная заливка --fill, квадратный бегунок */
 input[type="range"] {
   -webkit-appearance: none; appearance: none;
-  width: 100%; height: 22px; background: transparent; cursor: pointer;
+  width: 100%; height: 32px; background: transparent; cursor: grab; /* v1.1.19: крупная зона захвата */
   --fill: 50%;
 }
+input[type="range"]:active { cursor: grabbing; }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 10px;
   background:
@@ -1011,7 +1012,7 @@ input[type="range"]::-webkit-slider-runnable-track {
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
-  width: 12px; height: 20px; margin-top: -6px;
+  width: 20px; height: 28px; margin-top: -10px; /* v1.1.19: бегунок шире — удобно хвататься */
   background: #00ff9c; border: 1px solid #baffd9; border-radius: 0;
   box-shadow: 0 0 8px rgba(0,255,156,0.8);
 }
@@ -1020,7 +1021,7 @@ input[type="range"]::-moz-range-track {
 }
 input[type="range"]::-moz-range-progress { height: 10px; background: #00ff9c; }
 input[type="range"]::-moz-range-thumb {
-  width: 12px; height: 20px; background: #00ff9c; border: 1px solid #baffd9; border-radius: 0;
+  width: 20px; height: 28px; background: #00ff9c; border: 1px solid #baffd9; border-radius: 0; cursor: grab;
 }
 input[type="range"]:disabled { cursor: not-allowed; opacity: 0.45; }
 input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-shadow: none; }
@@ -1725,7 +1726,7 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .srv-light--amber { animation-delay: .7s; }
 @keyframes srvBlink { 0%, 45% { opacity: 1; } 50%, 95% { opacity: .15; } }
 .pause-glitch .pause-box, .pause-glitch .menu-box { animation: pauseJitter .18s infinite; }
-@keyframes pauseJitter { 0% { transform: translate(-50%,-50%); } 25% { transform: translate(calc(-50% + 1px), calc(-50% - 1px)); } 50% { transform: translate(calc(-50% - 1px), calc(-50% + 1px)); } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 1px)); } 100% { transform: translate(-50%,-50%); } } /* v1.1.18 п.8: центрирование не теряется в анимации */
+@keyframes pauseJitter { 0% { transform: translate(-50%,-50%); } 25% { transform: translate(calc(-50% + 1px), calc(-50% - 1px)); } 50% { transform: translate(calc(-50% - 1px), calc(-50% + 1px)); } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 1px)); } 100% { transform: translate(-50%,-50%); } } /* v1.2.0 п.8: центрирование не теряется в анимации */
 .hud-chip__zone { margin-left: 6px; font-size: 10px; font-weight: bold; padding: 1px 5px; border-radius: 2px; letter-spacing: .05em; }
 .hud-zone--safe { background: #0d3d24; color: #3fd27a; }
 .hud-zone--attention { background: #4a3a05; color: #ffd23f; }
@@ -1739,17 +1740,23 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: #3d5a4a; box-sh
 .machine-ransom-hint { opacity: .85; }
 /* --- v1.1.16: читы отладки в настройках --- */
 .settings-cheat-head { margin-top: 14px; padding: 6px 8px; border: 1px solid #ffb020; color: #ffb020; font-weight: bold; letter-spacing: .08em; background: rgba(255,176,32,.08); }
-/* v1.1.18: крестик окна крупнее и всегда достижим */
+/* v1.2.0: крестик окна крупнее и всегда достижим */
 .modal__close { padding: 6px 12px; font-size: 18px; line-height: 1; }
 
-/* v1.1.18: захваченный узел под атакой AV мигает красным (п.7) */
+/* v1.2.0: захваченный узел под атакой AV мигает красным (п.7) */
 .node-label.node-attacked { animation: nodeAttackedBlink .55s steps(2, end) infinite; }
 @keyframes nodeAttackedBlink {
   0% { background: rgba(255,45,70,.95); color: #fff !important; box-shadow: 0 0 14px rgba(255,45,70,.9); }
   50% { background: rgba(60,0,10,.85); color: #ff8fa0 !important; box-shadow: none; }
   100% { background: rgba(255,45,70,.95); color: #fff !important; box-shadow: 0 0 14px rgba(255,45,70,.9); }
 }
-/* v1.1.18 п.6: программа внутри панели терминала — на всю ширину, без fixed-позиции */
+/* v1.2.0 п.6: программа внутри панели терминала — на всю ширину, без fixed-позиции */
 .program-window--inpane { position: static; width: 100%; max-width: none; max-height: none; overflow: visible; z-index: auto; box-shadow: none; margin: 0; }
-/* v1.1.18 п.4: баннер выкупа под информацией о файле */
+/* v1.2.0 п.4: баннер выкупа под информацией о файле */
 .term-banner-pane { margin: 10px 12px 14px; padding: 12px 14px; border: 2px solid #ff4d5e; background: #2a050c; color: #ffd7dd; font-family: monospace; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+
+/* v1.2.0: ICQ найм агентов + окно финала */
+.icq-hire { display: block; width: 100%; margin: 2px 0 8px; padding: 6px 8px; background: #123528; color: #7dffb0; border: 1px solid #1d5c3d; cursor: pointer; font-family: monospace; font-size: 12px; }
+.icq-hire:hover { background: #1a4a36; }
+.finale-body { padding: 14px 16px 18px; line-height: 1.5; }
+.finale-body p { margin: 0 0 10px; }

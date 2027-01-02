@@ -99,7 +99,7 @@
         : 'Машина отключена: терминал недоступен.');
       return;
     }
-    // v1.1.18: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
+    // v1.2.0: терминал открывается ВСЕГДА на живом owned-узле (диспетчер — кнопкой в панели
     // машины и чипом атаки; раньше редирект в диспетчер блокировал вход в ПК под отчётом)
     if (!LOS.terminal.modal) {
       var modal = doc.createElement('div');
@@ -239,7 +239,7 @@
 
   function renderEntry(entry, path) {
     var bannerText = LOS.ransomBannerText ? LOS.ransomBannerText(LOS.terminal.openNodeId) : '';
-    var bannerHtml = bannerText ? '<div class="term-banner-pane">' + LOS.util.escapeHtml(bannerText) + '</div>' : ''; // v1.1.18 п.4: баннер прямо под информацией о файле
+    var bannerHtml = bannerText ? '<div class="term-banner-pane">' + LOS.util.escapeHtml(bannerText) + '</div>' : ''; // v1.2.0 п.4: баннер прямо под информацией о файле
     if (LOS.ransomLocked && LOS.ransomLocked(path)) {
       LOS.terminal.paneEl.innerHTML = '<pre class="term-content term-hex">' +
         LOS.util.escapeHtml(entry.name + '\n----------------------------------------\nФАЙЛ ЗАШИФРОВАН\nВладелец должен заплатить выкуп (баннер ниже).') + '</pre>' + bannerHtml;
@@ -409,7 +409,7 @@
   LOS.terminal.bankGameTry = bankGameTry;
 
   LOS.terminal.close = function () {
-    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.1.18: окно программы не висит после закрытия терминала
+    if (LOS.ui && LOS.ui.closeProgramWindow) LOS.ui.closeProgramWindow(); // v1.2.0: окно программы не висит после закрытия терминала
     if (LOS.terminal.modal) {
       LOS.terminal.modal.classList.remove('is-open');
       LOS.terminal.openNodeId = null;

@@ -45,7 +45,7 @@
       avUpdate: {
         minTicks: 40, maxTicks: 120, minSpan: 12,
         defStep: 6, detStep: 10, detEvery: 25, yearStep: 8,
-        countdownBase: 48, countdownPerDef: 4, countdownMin: 18, // v1.1.18: секунды реального времени
+        countdownBase: 48, countdownPerDef: 4, countdownMin: 18, // v1.2.0: секунды реального времени
         quietTicks: 20, winDetection: 2, sigPenalty: 0.06,
         processes: ['explorer.exe', 'systray.exe', 'mprexe.exe', 'spool32.exe', 'msgsrv32.exe', 'rnapp.exe', 'avguard.exe', 'avsvc.exe', 'avwatch.exe'],
         fields: ['имя процесса', 'память', 'CPU', 'родитель', 'тип файла']
@@ -189,7 +189,7 @@
       payChance: { default: 0.25, 'PC-01': 0.35, 'PC-02': 0.1, 'PC-04': 0.5, 'PC-07': 0.6, 'PC-08': 0.45, 'OFF-1': 0.55, 'BC-1': 0.5 }
     },
 
-    // --- веб 1995 года: поисковик AltaVista и пейджер ICQ (v1.1.18) ---
+    // --- веб 1995 года: поисковик AltaVista и пейджер ICQ (v1.2.0) ---
     webpages: [
       { title: 'AV-GUARD 2.1 — антивирус нового поколения', url: 'http://www.avguard.ru/', snippet: 'Сигнатурные базы обновляются по сети. Watchdog avwatch.exe следит за ключом Run и службами.', text: 'AV-GUARD 2.1\nСигнатурные базы обновляются по таймеру узла. Сторожевой avwatch.exe перезапускает службу, если её остановить. Глубокая инспекция сверяет контрольные суммы драйверов.', keys: ['av', 'антивирус', 'guard', 'базы', 'watchdog'] },
       { title: 'МОСТЕЛЕКОМ: выделенная линия и тарифы', url: 'http://www.mostelecom.ru/tariffs', snippet: 'Аналоговый модемный пул, выделенные линии для фирм. 1995: от 300$ в месяц.', text: 'МОСТЕЛЕКОМ\nВыделенные линии, модемный пул 28.8k. Сервер провайдера — главный узел сети: без него кольцо не работает.', keys: ['провайдер', 'мостелеком', 'тариф', 'isp', 'линия'] },
@@ -473,7 +473,7 @@
           lockedHint: 'Откроется после чтения /sys/av.log' }
       ],
       waves: 3,
-      // v1.1.18: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
+      // v1.2.0: дуэль = фильтрация трафика по 4 линиям (гейты 1–4)
       filter: {
         lanes: 4, waveBaseSec: 16, waveSecPerWave: 3,
         spawnBaseMs: 900, spawnWaveStepMs: 130,
@@ -1144,7 +1144,7 @@
     });
   }
 
-  // v1.1.18: поисковик AltaVista на части ПК, ICQ — на случайных (PC-02, CAFE-1)
+  // v1.2.0: поисковик AltaVista на части ПК, ICQ — на случайных (PC-02, CAFE-1)
   ['PC-02', 'UNI-1', 'CAFE-1'].forEach(function (nid) {
     var wp = global.LOS_DATA.terminal.personas[nid];
     if (wp) wp.files.push({ name: 'AltaVista (поиск в WWW)', type: 'text', valuable: false, websearch: true, content: ['Ярлык поисковой системы AltaVista (запуск — кликом по файлу).'] });

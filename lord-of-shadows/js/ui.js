@@ -63,6 +63,11 @@
     } catch (e) { /* mock-DOM без CSSOM — заливка не критична */ }
   }
   LOS.ui.paintRange = paintRange;
+  // v1.1.19: пока ползунок тащат — панель машины не перерендеривается под курсором
+  LOS.ui._rangeDrag = false;
+  global.addEventListener('pointerdown', function (e) { if (e.target && e.target.type === 'range') LOS.ui._rangeDrag = true; }, true);
+  global.addEventListener('pointerup', function () { LOS.ui._rangeDrag = false; }, true);
+  global.addEventListener('pointercancel', function () { LOS.ui._rangeDrag = false; }, true);
 
   // --- каркас экранов --------------------------------------------------------
   LOS.ui.mount = function (root) {
@@ -94,7 +99,7 @@
         if (LOS.ui.pausePanel && LOS.ui.pausePanel.classList.contains('is-open')) {
           setPaused(false);
         } else if (LOS.state.screen === 'game') {
-          // v1.1.18: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
+          // v1.2.0: Esc закрывает любое открытое окно (диспетчер, терминал, эволюция,
           // машина, музыка, о паузе, скрытие, настройки, окно программы) — раньше закрывалась
           // только панель машины, и «зависшее» окно эволюции было нечем убрать
           var escClosed = false;
@@ -628,7 +633,7 @@
       });
     }
     LOS.bus.on('state:change', function () { LOS.ui.renderPrinceFace(); });
-    // v1.1.18: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
+    // v1.2.0: лицо Князя всегда на своей полосе-консоли; при открытом окне родной
     // механизм updatePrinceLife паркует его сбоку от окна ВНУТРИ полосы (как в v1.1.8.3)
     LOS.ui.renderPrinceFace();
     return screen;
@@ -831,7 +836,8 @@
       if (!sn) {
         sn = { id: id, kind: n.kind, name: n.name, x: n.x, y: n.y, z: n.z,
           owned: n.owned, hidden: n.hidden, visible: n.visible, capturing: false, lost: n.lost, offline: n.offline,
-          offlineReason: n.offlineReason, offlineWeeks: n.offlineWeeks, income: n.income };
+          offlineReason: n.offlineReason, offlineWeeks: n.offlineWeeks, income: n.income,
+          countdown: n.countdown, countdownSec: n.countdownSec, herold: n.herold };
         scene.addNode(sn);
       } else {
         sn.owned = n.owned;
@@ -842,6 +848,9 @@
         sn.offline = n.offline;
         sn.offlineReason = n.offlineReason;
         sn.offlineWeeks = n.offlineWeeks;
+        sn.countdown = n.countdown;
+        sn.countdownSec = n.countdownSec;
+        sn.herold = n.herold;
       }
     });
     // убираем узел, которого нет в состоянии
@@ -906,6 +915,7 @@
       var col = '#9fb4c0';
       if (n.lost) col = '#ff4d5e';
       else if (n.owned) col = '#00ff9c';
+      else if (n.herold) col = '#b07cff'; // v1.2.0: HEROLD
       else if (n.capturing) col = '#ffb020';
       else if (n.kind === 'isp') col = '#ff5c7a';
       else if (n.kind === 'ring') col = '#b07cff';
@@ -933,7 +943,8 @@
       lbl.classList.toggle('is-capturing', !!n.capturing || (n.id === LOS.ui._dialingNodeId && !!LOS.ui._dialing));
       lbl.classList.toggle('is-offline', !!n.offline);
       lbl.classList.toggle('is-countdown', !!n.countdown && n.countdown > 0 && !n.lost); // v1.1.12
-      lbl.classList.toggle('node-attacked', !!n.owned && !n.lost && ((n.countdownSec !== null && n.countdownSec !== undefined && n.countdownSec > 0) || (n.countdown && n.countdown > 0))); // v1.1.18 п.7: мигание красным на всём отсчёте
+      var stNode = LOS.state.nodes[n.id];
+      lbl.classList.toggle('node-attacked', !!(stNode && stNode.owned && !stNode.lost && ((stNode.countdownSec != null && stNode.countdownSec > 0) || (stNode.countdown != null && stNode.countdown > 0)))); // v1.1.19: мигание только при живом отсчёте; !! обязателен — undefined у toggle флипает класс
     }
     // прячем подписи узлов, которые более не видны
     Object.keys(LOS.ui.labels).forEach(function (id) {
@@ -1324,7 +1335,7 @@
       // клик по своей машине или по утерянной с бэкапом → панель
       LOS.ui.selectedNodeId = node.id;
       if (LOS.ui.labels[node.id]) LOS.ui.labels[node.id].classList.add('is-selected');
-      openMachinePanel(node.id); // v1.1.18: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
+      openMachinePanel(node.id); // v1.2.0: в свой ПК вход всегда через панель; диспетчер — кнопкой в панели/чипом
     } else if (node.kind === 'isp') {
       clearSelection();
       LOS.ui.selectedNodeId = node.id;
@@ -1439,7 +1450,7 @@
   // --- HUD / лог / сводка -----------------------------------------------------
   function updateHud() {
     var refs = LOS.ui.hudRefs;
-    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.1.18 чит ∞
+    if (refs.cpu) refs.cpu.textContent = (LOS.state.cheats && LOS.state.cheats.infCpu) ? '∞' : String(Math.round(LOS.state.cpu)); // v1.2.0 чит ∞
     if (refs.btc) refs.btc.textContent = String(Math.round(LOS.state.btc));
     if (refs.data) refs.data.textContent = String(Math.round(LOS.state.data));
     if (refs.influence) refs.influence.textContent = String(Math.round(LOS.state.influence));
@@ -1570,7 +1581,7 @@
     renderRow.appendChild(sel);
     body.appendChild(renderRow);
 
-    // --- ЧИТЫ · ОТЛАДКА (v1.1.18) ---
+    // --- ЧИТЫ · ОТЛАДКА (v1.2.0) ---
     body.appendChild(el('div', 'settings-cheat-head', '🧪 ЧИТЫ · ОТЛАДКА'));
     function cheatRow(key, label, hint) {
       var row = el('div', 'settings-row');
@@ -2116,10 +2127,11 @@
     if (!panel || !nodeId || !panel.classList.contains('is-open')) return;
     var node = LOS.state.nodes[nodeId];
     var cell = panel.querySelector('#machine-status');
+    if (rerender && LOS.ui._rangeDrag) { if (cell) cell.textContent = machineStatus(node); return; } // v1.1.19: не сносить ползунок под курсором во время драга
     if (rerender) renderMachineBody(nodeId);
     else if (cell) cell.textContent = machineStatus(node);
   }
-  // v1.1.18: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
+  // v1.2.0: заметное предупреждение об атаке AV — чип с обратным отсчётом (клик → диспетчер)
   function refreshAvAlert() {
     var doc = global.document;
     var el = LOS.ui.avAlertEl;
@@ -2156,7 +2168,7 @@
         if (ln.owned && !ln.lost && lcd !== null && lcd > 0) lab.classList.add('node-attacked');
         else lab.classList.remove('node-attacked');
       });
-    } // v1.1.18 п.7: красное мигание подписи узла под атакой
+    } // v1.2.0 п.7: красное мигание подписи узла под атакой
     if (!LOS.ui._avPulseTimer) {
       LOS.ui._avPulseTimer = global.setInterval(function () {
         if (!LOS.state || !LOS.state.nodes || LOS.state.screen !== 'game' || LOS.state.paused) return;
@@ -2489,7 +2501,7 @@
         + '<rect x="58" y="140" width="10" height="6" fill="#2f6f8f"/><rect x="152" y="140" width="10" height="6" fill="#2f6f8f"/>'
         + '<text x="110" y="150" text-anchor="middle" fill="#57a982" font-size="9" font-family="monospace">' + (nodeId || 'SERVER') + '</text></svg>';
     }
-    // v1.1.18: CRT перерисован по референсу — глубокий корпус, экран с кодом и прогрессом,
+    // v1.2.0: CRT перерисован по референсу — глубокий корпус, экран с кодом и прогрессом,
     // ряд кнопок, системный блок с флоппи-дисководом, широкая клавиатура с нампадом, мышь с кабелем
     var keys = '';
     for (var r = 0; r < 3; r++) {
@@ -2527,24 +2539,55 @@
   }
 
   // --- панель «ЭВОЛУЦИЯ — МОДУЛИ ЯДРА» (пункт 4) -----------------------------
-  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.1.18 п.16-18) ---
+  // --- запуск программ: окно справа от ПК, сначала бегут строки кода (v1.2.0 п.16-18) ---
   LOS.ui.programWindowEl = null;
   function closeProgramWindow() {
     if (LOS.ui._programBootTimer) { global.clearInterval(LOS.ui._programBootTimer); LOS.ui._programBootTimer = null; }
     var progParent = null;
     if (LOS.ui.programWindowEl && LOS.ui.programWindowEl.parentNode) { progParent = LOS.ui.programWindowEl.parentNode; progParent.removeChild(LOS.ui.programWindowEl); }
-    if (progParent && progParent.id === 'term-pane') progParent.innerHTML = '<pre class="term-content">Программа закрыта. Выберите файл в дереве слева.</pre>'; // v1.1.18 п.6
+    if (progParent && progParent.id === 'term-pane') progParent.innerHTML = '<pre class="term-content">Программа закрыта. Выберите файл в дереве слева.</pre>'; // v1.2.0 п.6
     LOS.ui.programWindowEl = null;
     if (LOS.ui.parkPrinceSide) LOS.ui.parkPrinceSide();
   }
   LOS.ui.closeProgramWindow = closeProgramWindow;
+
+  // --- v1.2.0: окно финала «Господство Князя» ---
+  LOS.ui.finaleModal = null;
+  function openFinaleModal() {
+    var doc = global.document;
+    if (LOS.ui.finaleModal) LOS.ui.finaleModal.remove();
+    var ownedCount = 0;
+    Object.keys(LOS.state.nodes).forEach(function (id) { var n = LOS.state.nodes[id]; if (n.owned && !n.lost) ownedCount += 1; });
+    var m = doc.createElement('div');
+    m.className = 'modal finale-modal';
+    m.innerHTML = '<div class="modal__box">' +
+      '<div class="modal__head"><span class="modal__title">👑 ГОСПОДСТВО КНЯЗЯ</span>' +
+      '<button type="button" class="modal__close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="finale-body">' +
+      '<p>Все провайдеры и BANK-1 захвачены. Сеть принадлежит Тьме, Князь правит безраздельно.</p>' +
+      '<div class="machine-row"><span>Дата</span><b>' + LOS.state.year + ' год, неделя ' + LOS.state.week + '</b></div>' +
+      '<div class="machine-row"><span>Захвачено узлов</span><b>' + ownedCount + '</b></div>' +
+      '<div class="machine-row"><span>CPU</span><b>' + Math.floor(LOS.state.cpu || 0) + '</b></div>' +
+      '<div class="machine-row"><span>Деньги на своих счетах</span><b>' + Math.floor(LOS.state.money || 0) + ' ₽</b></div>' +
+      '<p class="machine-drain-hint">Игра продолжается: сеть растёт, HEROLD не дремлет, а Князь всегда голоден.</p>' +
+      '<button type="button" class="btn finale-continue">Продолжить игру</button>' +
+      '</div></div>';
+    doc.body.appendChild(m);
+    m.classList.add('is-open');
+    LOS.ui.finaleModal = m;
+    function closeF() { m.remove(); if (LOS.ui.finaleModal === m) LOS.ui.finaleModal = null; }
+    m.querySelector('.modal__close').addEventListener('click', closeF);
+    m.querySelector('.finale-continue').addEventListener('click', closeF);
+    if (LOS.audio) LOS.audio.sfx('success', 0.6);
+  }
+  LOS.bus.on('finale:win', function () { openFinaleModal(); });
 
   function openProgramWindow(detail) {
     var doc = global.document;
     var file = (detail && detail.file) || {};
     var nodeId = detail && detail.nodeId;
     closeProgramWindow();
-    var inPane = !!(LOS.terminal && LOS.terminal.paneEl && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open')); // v1.1.18 п.6: программа — в том же окне терминала
+    var inPane = !!(LOS.terminal && LOS.terminal.paneEl && LOS.terminal.modal && LOS.terminal.modal.classList.contains('is-open')); // v1.2.0 п.6: программа — в том же окне терминала
     var win = doc.createElement('div');
     win.className = 'program-window' + (inPane ? ' program-window--inpane' : '');
     var title = file.websearch ? 'AltaVista — поиск по WWW' : file.icq ? 'ICQ — интернет-пейджер' : (file.name || 'Программа');
@@ -2619,8 +2662,10 @@
       var contacts = ((DATA.icq || {}).contacts || []);
       var html = '<div class="icq-ui"><div class="icq-contacts"><div class="icq-contacts-title">Контакты (UIN-список)</div>';
       contacts.forEach(function (c, i) {
+        var hiredNow = LOS.agentHired && LOS.agentHired(c.id);
         html += '<button type="button" class="icq-contact" data-contact="' + i + '">' + LOS.util.escapeHtml(c.nick) +
-          '<span class="icq-role">' + LOS.util.escapeHtml(c.role) + ' · ' + c.price + ' CPU</span></button>';
+          '<span class="icq-role">' + LOS.util.escapeHtml(c.role) + ' · ' + c.price + ' CPU' + (hiredNow ? ' · НАНЯТ ✓' : '') + '</span></button>' +
+          '<button type="button" class="icq-hire" data-hire="' + i + '">' + (hiredNow ? 'Уволить' : 'Нанять · ' + c.price + ' CPU') + '</button>';
       });
       html += '</div><div class="icq-chat"><div class="icq-peer">Выберите контакт слева. Пишите: «привет», «сколько стоит», «нужно нанять».</div>' +
         '<div class="icq-msgs"></div>' +
@@ -2630,6 +2675,16 @@
       var peerEl = box.querySelector('.icq-peer');
       var msgs = box.querySelector('.icq-msgs');
       var input = box.querySelector('.icq-input');
+      Array.prototype.forEach.call(box.querySelectorAll('[data-hire]'), function (btn) {
+        btn.addEventListener('click', function () {
+          var c = contacts[Number(btn.getAttribute('data-hire'))];
+          if (!c) return;
+          if (LOS.agentHired && LOS.agentHired(c.id)) { if (LOS.fireAgent) LOS.fireAgent(c.id); }
+          else if (LOS.hireAgent) { LOS.hireAgent(c.id); }
+          if (LOS.audio) LOS.audio.sfx('success', 0.5);
+          renderIcq(box);
+        });
+      });
       Array.prototype.forEach.call(box.querySelectorAll('[data-contact]'), function (btn) {
         btn.addEventListener('click', function () {
           var c = contacts[Number(btn.getAttribute('data-contact'))];
@@ -2667,7 +2722,7 @@
   LOS.ui.openProgramWindow = openProgramWindow;
   LOS.bus.on('program:open', openProgramWindow);
 
-  LOS.ui._testSvg = svgSchema; // v1.1.18: тест миниатюр
+  LOS.ui._testSvg = svgSchema; // v1.2.0: тест миниатюр
   LOS.ui.evolutionPanel = null;
 
   function openEvolutionPanel() {
